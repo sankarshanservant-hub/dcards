@@ -4,7 +4,7 @@ import { lang } from '../i18n.js';
 import { QUESTION_FORMATS } from '../content.js';
 import { openViewer, icons } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timeline, stepsBar, ic, showQr, refreshSession } from '../ui.js';
-import { langName, LANG_NAMES, priceText } from './meetings.js';
+import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
 const tzCity = (tz) => String(tz).split('/').pop().replace(/_/g, ' ');
@@ -30,7 +30,7 @@ const mPill = (s) => { const x = MSTATUS[s] || [s, s, '']; return `<span class="
 function nextDateLine(m, nowIso) {
   const next = m.dates.find((d) => d.startsAt >= nowIso && d.status === 'active');
   const when = next ? `${fmtTz(next.startsAt, m.timezone, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${tt(`${next.taken} из ${next.capacity} мест занято`, `${next.taken} of ${next.capacity} seats taken`)}` : tt('нет будущих дат', 'no upcoming dates');
-  return `<span class="small">${esc(m.city)}, ${esc(m.country)} · ${esc(langName(m.language))} · ${esc(priceText(m))}</span><span class="small">${esc(tt('Ближайшая:', 'Next:'))} ${esc(when)}</span>`;
+  return `<span class="small">${esc(whereText(m))} · ${esc(langName(m.language))} · ${esc(priceText(m))}</span><span class="small">${esc(tt('Ближайшая:', 'Next:'))} ${esc(when)}</span>`;
 }
 
 // Проведения (отдельные даты) фасилитатора: предстоящие — будущие действующие даты не снятых встреч (скрытые помечены);
@@ -51,7 +51,10 @@ export async function cabinet(ctx) {
   loading(ctx.main);
   let cols; let mts;
   let lv = { sessions: [] };
-  try { [cols, mts, lv] = await Promise.all([api('/api/collections'), api('/api/fac/meetings'), api('/api/fac/live').catch(() => ({ sessions: [] }))]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  let chg = { changes: [], unreadRemoved: 0, unseen: 0 };
+  let pr = { request: null };
+  try { [cols, mts, lv, chg] = await Promise.all([api('/api/collections'), api('/api/fac/meetings'), api('/api/fac/live').catch(() => ({ sessions: [] })), api('/api/fac/changes').catch(() => ({ changes: [], unreadRemoved: 0, unseen: 0 }))]);
+    pr = await api('/api/fac/print-request').catch(() => ({ request: null })); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   const occ = occurrences(mts.meetings);
   const kpi = (href, n, label) => `<a class="kpi kpi-link" href="${u(href)}"><b>${n}</b><span>${esc(label)}</span></a>`;
@@ -60,25 +63,67 @@ export async function cabinet(ctx) {
     ${lv.sessions.filter((x) => x.status !== 'ended').map((x) => `<a class="notice live-on" href="${u('/facilitator/live/' + x.id)}">${ic.people} <b>${esc(tt('Идёт встреча по телефонам', 'A phone meeting is on'))}: ${esc(x.title)}</b> · ${esc(tt(`участников: ${x.people}`, `participants: ${x.people}`))} · ${esc(tt('открыть пульт', 'open console'))} →</a>`).join('')}
     <div class="row"><a class="btn yellow" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>
       <a class="btn" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a></div>
-    <div><a class="chat-link" href="${u('/chats')}">${ic.chat}<span>${esc(tt('Написать в чат', 'Write in a chat'))}</span></a></div>
+    ${chg.unreadRemoved ? `<a class="notice red fac-removed" href="${u('/bell')}"><b>${esc(tt(`Карты удалены из коллекции: ${chg.unreadRemoved}`, `Cards removed from the collection: ${chg.unreadRemoved}`))}</b> · ${esc(tt('Пожалуйста, исключите их распечатанные версии из своих материалов', 'Please remove printed copies of them from your materials'))} →</a>` : ''}
+    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a></div>
+    <a class="fac-changes" href="${u('/facilitator/changes')}">${ic.cards}<span class="fc-t"><b>${esc(tt('Изменения в коллекции', 'Collection changes'))}</b><span class="small muted">${esc(tt('Новые карты, версии и удалённые карты', 'New cards, versions and removed cards'))}</span></span>${chg.unseen ? `<span class="fc-dot" aria-label="${esc(tt(`Непросмотренных: ${chg.unseen}`, `Unseen: ${chg.unseen}`))}">${chg.unseen > 99 ? '99+' : chg.unseen}</span>` : ''}<span aria-hidden="true">→</span></a>
     <div class="kpis three">
       ${kpi('/facilitator/collections', cols.collections.length, tt('Подборки', 'Selections'))}
       ${kpi('/facilitator/meetings?when=upcoming', occ.upcoming.length, tt('Предстоящие встречи', 'Upcoming meetings'))}
       ${kpi('/facilitator/meetings?when=past', occ.past.length, tt('Прошедшие встречи', 'Past meetings'))}</div>
-    <div class="card-ui flat stack" id="print-box"><b>${esc(tt('Нужна печатная колода?', 'Need a printed deck?'))}</b>
-      <span class="small muted">${esc(tt('Если вам нужна печатная колода для встреч Dialogue Flow, отправьте запрос команде проекта.', 'If you need a printed deck for Dialogue Flow meetings, send a request to the project team.'))}</span>
-      <div id="print-ui"><button class="linkbtn" type="button" id="print-open">${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</button></div></div>
+    <section class="card-ui flat stack" id="print-box" aria-labelledby="print-h"></section>
   </div>`;
-  ctx.main.querySelector('#print-open').addEventListener('click', () => {
-    const box = ctx.main.querySelector('#print-ui');
-    box.innerHTML = `<form class="form" id="pf"><label class="field">${esc(tt('Комментарий', 'Note'))} <span class="hint">${esc(tt('по желанию: сколько колод, для какой встречи, как с вами связаться', 'optional: how many decks, for which meeting, how to reach you'))}</span><textarea name="note" maxlength="1000" rows="3"></textarea></label>
-      <div class="row"><button class="btn dark sm" type="submit">${esc(tt('Отправить запрос', 'Send request'))}</button><button class="linkbtn" type="button" id="pc">${esc(tt('Отмена', 'Cancel'))}</button></div></form>`;
-    box.querySelector('#pc').onclick = () => ctx.rerender();
-    box.querySelector('#pf').addEventListener('submit', async (e) => {
+  printBox(ctx, ctx.main.querySelector('#print-box'), pr.request, ctx.query.get('print') === '1');
+}
+
+// ---------- предварительная заявка на печатные колоды (26.11.2026): колод пока нет, собираем спрос ----------
+const PRINT_INTRO = () => tt('Сейчас мы собираем предварительные заявки. Печатных колод пока нет, а сроки печати ещё не определены. Когда появится возможность заказать колоды, мы проверим возможность доставки в ваш город и свяжемся с вами в приложении.',
+  'We are currently collecting preliminary requests. There are no printed decks yet, and printing dates have not been set. When decks become available to order, we will check whether delivery to your city is possible and contact you in the app.');
+const decksText = (n) => (lang === 'en' ? `${n} ${n === 1 ? 'deck' : 'decks'}` : `${n} ${ruPlural(n, 'колода', 'колоды', 'колод')}`);
+function printBox(ctx, box, req, open) {
+  const contact = `<p class="small muted" style="margin:0">${esc(tt('Вопросы по заявке', 'Questions about the request'))} — <a href="${u('/me/messages')}">${esc(tt('написать администрации', 'contact the administration'))}</a></p>`;
+  const summary = (r) => `<div class="pr-sum"><b>${esc(tt('Ваша заявка', 'Your request'))}</b>
+      <span>${esc(decksText(r.count || 0))} · ${esc([r.city, r.country].filter(Boolean).join(', '))}</span>
+      ${r.comment ? `<span class="small muted">${esc(r.comment)}</span>` : ''}
+      <span class="small muted">${esc(tt('Отправлена', 'Sent'))} ${esc(fmtDate(r.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${esc(r.status === 'new' ? tt('предварительная заявка', 'preliminary request') : tt('обработана', 'processed'))}</span></div>`;
+  const closed = () => {
+    box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Нужна печатная колода?', 'Need a printed deck?'))}</h2>
+      ${req ? summary(req) : `<p class="small muted" style="margin:0">${esc(tt('Печатных колод пока нет. Можно оставить предварительную заявку.', 'There are no printed decks yet. You can leave a preliminary request.'))}</p>`}
+      <div class="row"><button class="btn light sm" type="button" id="print-open">${esc(req && req.status === 'new' ? tt('Изменить заявку', 'Edit the request') : tt('Оставить заявку', 'Leave a request'))}</button></div>
+      ${req ? contact : ''}`;
+    box.querySelector('#print-open').addEventListener('click', form);
+  };
+  const form = () => {
+    const cur = req && req.status === 'new' ? req : {};
+    box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Заявка на печатные колоды', 'Request for printed decks'))}</h2>
+      <p style="margin:0">${esc(PRINT_INTRO())}</p>
+      <form class="form" id="pf" novalidate>
+        <label class="field">${esc(tt('Количество колод', 'Number of decks'))}<input name="count" type="number" inputmode="numeric" min="1" step="1" required value="${esc(cur.count != null ? String(cur.count) : '')}"></label>
+        <label class="field">${esc(tt('Страна доставки', 'Delivery country'))}<input name="country" required autocomplete="country-name" maxlength="100" value="${esc(cur.country || '')}"></label>
+        <label class="field">${esc(tt('Город доставки', 'Delivery city'))}<input name="city" required autocomplete="address-level2" maxlength="100" value="${esc(cur.city || '')}"></label>
+        <label class="field">${esc(tt('Комментарий', 'Comment'))} <span class="hint">${esc(tt('необязательно: пожелания и вопросы', 'optional: wishes and questions'))}</span><textarea name="comment" rows="3" maxlength="2000">${esc(cur.comment || '')}</textarea></label>
+        <p class="small err" id="pf-err" role="alert" hidden></p>
+        <div class="row"><button class="btn yellow" type="submit">${esc(tt('Оставить заявку', 'Leave a request'))}</button><button class="linkbtn" type="button" id="pc">${esc(tt('Отмена', 'Cancel'))}</button></div></form>`;
+    box.querySelector('#pc').onclick = closed;
+    const f = box.querySelector('#pf'); const err = box.querySelector('#pf-err');
+    f.count.focus({ preventScroll: true });
+    f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { const r = await api('/api/fac/print-request', { method: 'POST', body: { note: e.target.note.value } }); box.innerHTML = `<p class="small" style="margin:0"><b>${esc(r.already ? tt('Ваш запрос уже у команды проекта.', 'Your request is already with the project team.') : tt('Запрос отправлен команде проекта.', 'Request sent to the project team.'))}</b></p>`; } catch (x) { toast(errorText(x)); }
+      const n = f.count.value.trim(); const bad = (m, el) => { err.textContent = m; err.hidden = false; el.focus(); };
+      if (!/^\d+$/.test(n) || Number(n) < 1) return bad(tt('Укажите количество колод — целое число от 1.', 'Enter the number of decks — a whole number from 1.'), f.count);
+      if (!f.country.value.trim()) return bad(tt('Укажите страну доставки.', 'Enter the delivery country.'), f.country);
+      if (!f.city.value.trim()) return bad(tt('Укажите город доставки.', 'Enter the delivery city.'), f.city);
+      const btn = f.querySelector('[type=submit]'); btn.disabled = true; err.hidden = true;
+      try {
+        const r = await api('/api/fac/print-request', { method: 'POST', body: { count: Number(n), country: f.country.value, city: f.city.value, comment: f.comment.value } });
+        req = r.request;
+        box.innerHTML = `<div class="pr-done" role="status"><p><b>${esc(tt('Спасибо, ваша заявка принята!', 'Thank you, your request has been received!'))}</b></p>
+          <p>${esc(tt('Мы сообщим вам в этом приложении, когда появится возможность заказать печатные колоды, и уточним наличие доставки в ваш город.', 'We will let you know in this app when printed decks become available to order and will check delivery to your city.'))}</p>
+          <p>${esc(tt('Оставайтесь на связи!', 'Stay in touch!'))}</p></div>${summary(req)}<div class="row"><button class="btn light sm" type="button" id="print-open">${esc(tt('Изменить заявку', 'Edit the request'))}</button></div>${contact}`;
+        box.querySelector('#print-open').addEventListener('click', form);
+      } catch (x) { btn.disabled = false; err.textContent = errorText(x); err.hidden = false; }
     });
-  });
+  };
+  if (open) form(); else closed();
 }
 
 // ---------- Мои встречи: предстоящие и прошедшие проведения ----------
@@ -94,14 +139,13 @@ export async function meetingsList(ctx) {
   const list = occ[when];
   const row = (d) => `<a class="item" href="${u('/facilitator/m/' + d.m.id)}"><span class="cal" style="min-width:58px"><b>${esc(fmtTz(d.startsAt, d.m.timezone, { day: 'numeric' }))}</b><span>${esc(fmtTz(d.startsAt, d.m.timezone, { month: 'short' }))}</span></span>
     <span class="body"><b>${esc(d.m.title)} ${demoPill(d.m.isDemo)}${d.m.status === 'unpublished' ? ` <span class="pill">${esc(tt('Скрыта', 'Hidden'))}</span>` : ''}</b>
-      <span class="small">${esc(fmtTz(d.startsAt, d.m.timezone, { weekday: 'long', hour: '2-digit', minute: '2-digit' }))} · ${esc(d.m.city)}</span>
+      <span class="small">${esc(fmtTz(d.startsAt, d.m.timezone, { weekday: 'long', hour: '2-digit', minute: '2-digit' }))} · ${esc(whereText(d.m))}</span>
       <span class="small">${esc(tt(`${d.taken} из ${d.capacity} мест занято`, `${d.taken} of ${d.capacity} seats taken`))}</span></span><span aria-hidden="true">→</span></a>`;
   ctx.main.innerHTML = `<div class="wrap page stack">
-    <a class="small" href="${u('/facilitator')}">← ${esc(tt('Кабинет фасилитатора', 'Facilitator space'))}</a>
     <div class="page-head"><h1>${esc(tt('Мои встречи', 'My meetings'))}</h1></div>
     <div class="row between"><div class="seg" role="tablist">${[['upcoming', tt(`Предстоящие · ${occ.upcoming.length}`, `Upcoming · ${occ.upcoming.length}`)], ['past', tt(`Прошедшие · ${occ.past.length}`, `Past · ${occ.past.length}`)]].map(([k, lab]) => `<a role="tab" aria-selected="${k === when}" href="${u('/facilitator/meetings?when=' + k)}" style="text-decoration:none;padding:8px 14px;border-radius:999px;font-weight:600;font-size:.9rem;${k === when ? 'background:var(--accent);color:var(--on-accent)' : ''}">${esc(lab)}</a>`).join('')}</div>
-      <a class="btn yellow sm" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a></div>
-    ${list.length ? `<div class="list">${list.map(row).join('')}</div>` : `<div class="empty stack" style="justify-items:center"><span>${esc(when === 'upcoming' ? tt('Предстоящих встреч нет.', 'No upcoming meetings.') : tt('Прошедших встреч пока нет.', 'No past meetings yet.'))}</span>${when === 'upcoming' ? `<a class="btn sm" href="${u('/facilitator/m/new')}">${esc(tt('Создать встречу', 'Create a meeting'))}</a>` : ''}</div>`}
+      <a class="btn sm y-line" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a></div>
+    ${list.length ? `<div class="list">${list.map(row).join('')}</div>` : `<div class="empty stack" style="justify-items:center"><span>${esc(when === 'upcoming' ? tt('Предстоящих встреч пока нет', 'No upcoming meetings yet') : tt('Прошедших встреч пока нет.', 'No past meetings yet.'))}</span></div>`}
     ${mts.meetings.length ? `<details class="more card-ui flat"><summary>${esc(tt(`Все мои встречи (с датами) · ${mts.meetings.length}`, `All my meetings (with dates) · ${mts.meetings.length}`))}</summary>
       <div class="list" style="margin-top:8px">${mts.meetings.map((m) => `<a class="item" href="${u('/facilitator/m/' + m.id)}"><span class="ic">${ic.calendar}</span><span class="body"><b>${esc(m.title)} ${demoPill(m.isDemo)}</b>${nextDateLine(m, new Date().toISOString())}</span>${mPill(m.status)}</a>`).join('')}</div></details>` : ''}
   </div>`;
@@ -120,10 +164,17 @@ export async function meetingEditor(ctx, id) {
   } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   // Часовой пояс вручную не выбирается: его определяет сервер по городу встречи. Время вводится местное для этого города.
-  const blank = { title: '', description: '', country: '', city: '', venue: '', lat: null, lng: null, language: 'ru', timezone: '', priceType: 'free', priceAmount: null, currency: '', priceNote: '', durationMin: null, capacity: 12, askContact: false, format: 'standalone' };
+  const blank = { mode: 'live', address: '', platform: '', joinInfo: '', title: '', description: '', country: '', city: '', venue: '', lat: null, lng: null, language: 'ru', timezone: '', priceType: 'free', priceAmount: null, currency: '', priceNote: '', durationMin: null, capacity: 12, askContact: false, format: 'standalone' };
   // из пустого поиска встреч: город и страна подставлены в форму
   const qp = new URL(location.href).searchParams;
-  const v = m || (src ? { ...blank, ...pick(src, Object.keys(blank)) } : { ...blank, city: (qp.get('city') || '').slice(0, 80), country: (qp.get('country') || '').slice(0, 80) });
+  const v = m || (src ? { ...blank, ...pick(src, Object.keys(blank)) } : { ...blank, city: (qp.get('city') || '').slice(0, 80), country: (qp.get('country') || '').slice(0, 80), mode: qp.get('mode') === 'online' ? 'online' : 'live' });
+  // Онлайн-встреча (22.11.2026): платформа, данные подключения (их видят только записавшиеся) и часовой пояс — выбирает фасилитатор.
+  const online0 = v.mode === 'online';
+  const PLATFORMS = ['Zoom', 'Google Meet', 'Telegram', 'Microsoft Teams', 'Skype', 'Jitsi Meet'];
+  const platKnown = PLATFORMS.includes(v.platform);
+  let tzList = []; try { tzList = Intl.supportedValuesOf('timeZone'); } catch { tzList = ['UTC', 'Europe/Moscow', 'Europe/Berlin', 'Europe/London', 'Asia/Bangkok', 'Asia/Almaty', 'America/New_York']; }
+  const tz0 = online0 && v.timezone ? v.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!tzList.includes(tz0)) tzList = [tz0, ...tzList];
   const whenBlock = `<fieldset class="fs"><legend>${esc(tt('Когда', 'When'))}</legend>
       ${m ? '' : `${datePickerHtml('mf')}<span class="hint small muted" id="datehint"></span>
       ${repeatBlock('mf')}<p class="small muted" style="margin:0">${esc(tt('Нерегулярные даты можно добавить после публикации.', 'Irregular dates can be added after publishing.'))}</p>`}
@@ -140,11 +191,23 @@ export async function meetingEditor(ctx, id) {
     <input id="mf-title" type="text" name="title" required maxlength="140" value="${esc(v.title)}" aria-describedby="mf-title-hint" style="margin-top:-6px">
     <span class="small muted" id="mf-title-hint" style="margin-top:-6px">${esc(tt('Укажите название вашего события. Если Dialogue Flow — часть программы, расскажите об этом в описании', 'Enter the name of your event. If Dialogue Flow is part of the programme, say so in the description'))}</span>
     <label class="field">${esc(tt('Описание', 'Description'))} <span class="hint">${esc(tt('необязательно', 'optional'))}</span><textarea name="description" maxlength="3000">${esc(v.description)}</textarea></label>
-    <fieldset class="fs"><legend>${esc(tt('Где', 'Where'))}</legend>
+    <fieldset class="fs"><legend>${esc(tt('Как проходит', 'How it takes place'))}</legend>
+      <div class="radio-list mode-pick">
+        <label class="radio"><input type="radio" name="mode" value="live" ${online0 ? '' : 'checked'}><span>${esc(tt('Живая встреча', 'Live meeting'))}</span></label>
+        <label class="radio"><input type="radio" name="mode" value="online" ${online0 ? 'checked' : ''}><span>${esc(tt('Онлайн-встреча', 'Online meeting'))}</span></label>
+      </div></fieldset>
+    <fieldset class="fs" id="online-where" ${online0 ? '' : 'hidden'}><legend>${esc(tt('Подключение', 'Joining'))}</legend>
+      <label class="field">${esc(tt('Платформа', 'Platform'))} *<select name="platformPick">${PLATFORMS.map((x) => `<option ${x === v.platform ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other" ${v.platform && !platKnown ? 'selected' : ''}>${esc(tt('Другая', 'Other'))}</option></select></label>
+      <label class="field" id="plat-other" ${v.platform && !platKnown ? '' : 'hidden'}>${esc(tt('Название платформы', 'Platform name'))}<input type="text" name="platformOther" maxlength="80" value="${esc(platKnown ? '' : v.platform)}"></label>
+      <label class="field">${esc(tt('Данные подключения', 'Joining details'))} <span class="hint">${esc(tt('ссылка, идентификатор, пароль — их увидят только записавшиеся', 'link, ID, password — only registered participants see them'))}</span><textarea name="joinInfo" maxlength="500" rows="3">${esc(v.joinInfo || '')}</textarea></label>
+      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone">${tzList.map((z) => `<option ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
+      <span class="small muted">${esc(tt('Время встречи вводится в этом поясе. Участники увидят его и в своём поясе.', 'Enter the time in this zone. Participants will also see it in their own time zone.'))}</span></fieldset>
+    <fieldset class="fs" id="live-where" ${online0 ? 'hidden' : ''}><legend>${esc(tt('Где', 'Where'))}</legend>
       <div class="cols-2"><label class="field">${esc(tt('Город встречи', 'Meeting city'))} *<input type="text" name="city" required maxlength="80" autocomplete="off" value="${esc(v.city)}"></label>
         <label class="field">${esc(tt('Страна', 'Country'))} <span class="hint">${esc(tt('подставится по городу', 'filled in from the city'))}</span><input type="text" name="country" maxlength="80" autocomplete="off" value="${esc(v.country)}"></label></div>
       <div class="place-status" id="place" aria-live="polite"></div>
-      <label class="field">${esc(tt('Место и адрес', 'Venue and address'))}<input type="text" name="venue" maxlength="300" value="${esc(v.venue)}" placeholder="${esc(tt('например, кафе «Ромашка», ул. Ленина, 5', 'e.g. Café Daisy, 5 Main St'))}"></label>
+      <div class="cols-2"><label class="field">${esc(tt('Площадка', 'Venue'))}<input type="text" name="venue" maxlength="300" value="${esc(v.venue)}" placeholder="${esc(tt('например, кафе «Ромашка»', 'e.g. Café Daisy'))}"></label>
+        <label class="field">${esc(tt('Адрес', 'Address'))}<input type="text" name="address" maxlength="300" value="${esc(v.address || '')}" placeholder="${esc(tt('например, ул. Ленина, 5', 'e.g. 5 Main St'))}"></label></div>
       <input type="hidden" name="lat" value="${v.lat ?? ''}"><input type="hidden" name="lng" value="${v.lng ?? ''}">
       <div class="stack" style="gap:6px" id="pt"></div>
       <div id="geo" class="stack" style="gap:6px"></div></fieldset>
@@ -182,7 +245,7 @@ export async function meetingEditor(ctx, id) {
         <a class="btn" href="${u('/facilitator/m/new?from=' + m.id)}">${esc(tt('Повторить встречу', 'Repeat meeting'))}</a>
         ${hidden ? `<button class="btn" type="button" id="republish">${esc(tt('Опубликовать снова', 'Publish again'))}</button>` : `<details class="more-menu"><summary class="btn sm light">${esc(tt('Ещё', 'More'))}</summary><div class="menu-pop"><button class="linkbtn danger" type="button" id="hide-ask">${esc(tt('Скрыть встречу', 'Hide meeting'))}</button></div></details>`}</div>
       <div id="hide-slot"></div>
-      <form class="card-ui stack" id="addd" hidden novalidate><h2 style="margin:0">${esc(tt('Новая дата', 'New date'))}</h2><span class="small muted">${esc(enterTimeHint(m.city))}</span>
+      <form class="card-ui stack" id="addd" hidden novalidate><h2 style="margin:0">${esc(tt('Новая дата', 'New date'))}</h2><span class="small muted">${esc(m.mode === 'online' ? tt(`Время — по поясу ${m.timezone}`, `Time in the ${m.timezone} zone`) : enterTimeHint(m.city))}</span>
         ${datePickerHtml('ad')}${repeatBlock('ad')}
         <div class="tz-preview" id="addprev" aria-live="polite"></div><p class="form-error" id="aderr" role="alert"></p>
         <div class="row"><button class="btn yellow" type="submit">${esc(tt('Добавить дату', 'Add date'))}</button><button class="linkbtn" type="button" id="addd-cancel">${esc(tt('Отмена', 'Cancel'))}</button></div></form>` : ''}
@@ -191,6 +254,8 @@ export async function meetingEditor(ctx, id) {
   </div>`;
   const mf = ctx.main.querySelector('#mf');
   const placeBox = ctx.main.querySelector('#place'); const dateHint = ctx.main.querySelector('#datehint');
+  const isOnline = () => mf.querySelector('input[name=mode]:checked').value === 'online';
+  const platform = () => (mf.platformPick.value === '__other' ? mf.platformOther.value.trim() : mf.platformPick.value);
   // Город встречи: { placeId, city, country, timezone } — когда город определён однозначно.
   let place = (m || src) && v.timezone ? { placeId: '', city: v.city, country: v.country, timezone: v.timezone } : null;
   let lastQuery = place ? `${v.city}|${v.country}` : '';
@@ -204,9 +269,17 @@ export async function meetingEditor(ctx, id) {
       placeBox.innerHTML = `<span class="warn">${esc(tt('Не удалось определить город. Уточните название и страну или укажите ближайший крупный город.', 'Could not identify the city. Check the name and country, or enter the nearest large city.'))}</span>${options.length ? `<div class="chips">${options.map(optBtn).join('')}</div>` : ''}`;
     } else if (state === 'loading') placeBox.innerHTML = `<span class="muted small">${esc(tt('Определяем город…', 'Looking up the city…'))}</span>`;
     else placeBox.innerHTML = '';
-    if (dateHint) dateHint.textContent = place ? enterTimeHint(place.city) : tt('Сначала укажите город — время вводится местное', 'Enter the city first — the time is local to it');
+    if (dateHint) dateHint.textContent = isOnline() ? tt(`Время — по поясу ${mf.timezone.value}`, `Time in the ${mf.timezone.value} zone`) : place ? enterTimeHint(place.city) : tt('Сначала укажите город — время вводится местное', 'Enter the city first — the time is local to it');
     preview();
   };
+  const syncMode = () => {
+    ctx.main.querySelector('#online-where').hidden = !isOnline(); ctx.main.querySelector('#live-where').hidden = isOnline();
+    mf.city.required = !isOnline();
+    drawPlace(isOnline() ? 'empty' : place ? 'ok' : 'empty');
+  };
+  mf.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', syncMode));
+  mf.platformPick.addEventListener('change', () => { ctx.main.querySelector('#plat-other').hidden = mf.platformPick.value !== '__other'; if (mf.platformPick.value === '__other') mf.platformOther.focus(); });
+  mf.timezone.addEventListener('change', () => drawPlace(isOnline() ? 'empty' : place ? 'ok' : 'empty'));
   let timer = null; let nfTimer = null; let seq = 0;
   const lookup = () => {
     const q = `${mf.city.value.trim()}|${mf.country.value.trim()}`;
@@ -259,7 +332,7 @@ export async function meetingEditor(ctx, id) {
     box.innerHTML = `<span class="muted small">${esc(tt('Участники увидят:', 'Participants will see:'))}</span><br><b>${esc(localLabel(local, 0, dur))} · ${esc(city)}</b>`
       + (n > 1 ? `<br><span class="small muted">${esc(tt(`Еженедельно, всего встреч: ${n}; последняя — ${localLabel(local, n - 1, dur)}`, `Weekly, ${n} meetings; the last — ${localLabel(local, n - 1, dur)}`))}</span>` : '');
   };
-  const preview = () => { if (mf.firstDate) previewFor(ctx.main.querySelector('#tzprev'), mf.firstDate.value, place && place.city, repeatCount(mf)); };
+  const preview = () => { if (mf.firstDate) previewFor(ctx.main.querySelector('#tzprev'), mf.firstDate.value, isOnline() ? tt(`онлайн · ${mf.timezone.value}`, `online · ${mf.timezone.value}`) : place && place.city, repeatCount(mf)); };
   const paidBox = ctx.main.querySelector('#paid-fields');
   const syncPaid = () => { paidBox.hidden = mf.priceType.value !== 'paid'; };
   mf.priceType.addEventListener('change', () => { syncPaid(); if (!paidBox.hidden && !mf.currency.value && place && CC_CURRENCY[place.cc]) mf.currency.value = CC_CURRENCY[place.cc]; });
@@ -267,7 +340,8 @@ export async function meetingEditor(ctx, id) {
   if (mf.firstDate) wireRepeat(mf, preview);
   mf.durationMin.addEventListener('change', preview);
   drawPlace(place ? 'ok' : 'empty');
-  if (!place && mf.city.value.trim()) lookup();
+  if (!place && mf.city.value.trim() && !isOnline()) lookup();
+  syncMode();
   mf.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(mf).entries());
@@ -275,8 +349,11 @@ export async function meetingEditor(ctx, id) {
     if (!m && !mf.firstDate.value) { errEl.textContent = tt('Выберите дату и время встречи.', 'Choose the meeting date and time.'); mf.querySelector('[data-pick-date]').focus(); return; }
     if (!mf.title.value.trim()) { errEl.textContent = tt('Укажите название события.', 'Enter the event title.'); mf.title.focus(); return; }
     if (!(Number(mf.capacity.value) >= 1)) { errEl.textContent = tt('Укажите количество мест.', 'Enter the number of seats.'); mf.capacity.focus(); return; }
-    if (!place) { ctx.main.querySelector('#err').textContent = tt('Уточните город встречи: по нему определяется местное время.', 'Specify the meeting city: the local time depends on it.'); placeBox.scrollIntoView({ block: 'center' }); return; }
-    const body = { ...fd, priceAmount: mf.priceAmount.value, currency: mf.currency.value, city: place.city, country: place.country, placeId: place.placeId || '', sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) };
+    if (isOnline() && !platform()) { errEl.textContent = tt('Укажите платформу онлайн-встречи.', 'Enter the platform of the online meeting.'); (mf.platformPick.value === '__other' ? mf.platformOther : mf.platformPick).focus(); return; }
+    if (!isOnline() && !place) { ctx.main.querySelector('#err').textContent = tt('Уточните город встречи: по нему определяется местное время.', 'Specify the meeting city: the local time depends on it.'); placeBox.scrollIntoView({ block: 'center' }); return; }
+    const body = isOnline()
+      ? { ...fd, mode: 'online', platform: platform(), joinInfo: mf.joinInfo.value, timezone: mf.timezone.value, city: '', country: '', venue: '', address: '', priceAmount: mf.priceAmount.value, currency: mf.currency.value, sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) }
+      : { ...fd, mode: 'live', priceAmount: mf.priceAmount.value, currency: mf.currency.value, city: place.city, country: place.country, placeId: place.placeId || '', sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) };
     try {
       if (m) { await api(`/api/fac/meetings/${id}`, { method: 'PUT', body }); toast(tt('Сохранено', 'Saved')); ctx.rerender(); }
       else { const r = await api('/api/fac/meetings', { method: 'POST', body }); toast(tt('Встреча опубликована', 'Meeting published')); ctx.navigate('/facilitator/m/' + r.id); }
@@ -324,7 +401,7 @@ export async function meetingEditor(ctx, id) {
   // ---------- добавить дату (произвольную; при необходимости — еженедельно) ----------
   const addd = ctx.main.querySelector('#addd'); const addGo = ctx.main.querySelector('#add-date-go');
   if (addd) {
-    const pv = () => previewFor(ctx.main.querySelector('#addprev'), addd.firstDate.value, m.city, repeatCount(addd));
+    const pv = () => previewFor(ctx.main.querySelector('#addprev'), addd.firstDate.value, m.mode === 'online' ? tt(`онлайн · ${m.timezone}`, `online · ${m.timezone}`) : m.city, repeatCount(addd));
     wireDatePicker(addd, pv); wireRepeat(addd, pv);
     addGo.addEventListener('click', () => { addd.hidden = false; addd.scrollIntoView({ block: 'nearest' }); addd.querySelector('[data-pick-date]').focus(); });
     ctx.main.querySelector('#addd-cancel').onclick = () => { addd.hidden = true; addGo.focus(); };
@@ -504,7 +581,7 @@ export async function apply(ctx) {
           <div class="ch-body">${audioHtml(i)}${d.chapters ? d.chapters[i].map(block).join('') : `<p class="muted">${esc(tt('Текст этой главы пока не загружен.', 'This chapter’s text is not uploaded yet.'))}</p>`}
             <div class="row" style="margin-top:10px"><button class="btn ${done.has(i) ? 'light' : 'yellow'} sm" type="button" data-read="${i}" aria-pressed="${done.has(i)}">${esc(done.has(i) ? tt('Отметить как непрочитанную', 'Mark as unread') : tt('Я прочитал(а)', 'I have read it'))}</button></div></div></details>`).join('')}
           ${d.extra.map((x) => `<details class="chapter optional"><summary><span class="state" aria-hidden="true"></span><span class="grow"><b>${esc(x.title)}</b><br><span class="small muted">${esc(tt('Приложение · необязательно, на проверку не влияет', 'Appendix · optional, not part of the quiz'))}</span></span></summary><div class="ch-body">${x.blocks.map(block).join('')}</div></details>`).join('')}</div></section>
-      ${allRead ? `<section class="card-ui stack" aria-labelledby="s2"><h2 id="s2" style="margin:0">${icons.check} ${esc(tt('Всё прочитано', 'All read'))}</h2>
+      ${allRead ? `<section class="card-ui stack" aria-labelledby="s2"><h2 id="s2" class="ic-h" style="margin:0">${icons.check}<span>${esc(tt('Всё прочитано', 'All read'))}</span></h2>
         <p class="muted" style="margin:0">${esc(a.quiz && a.quiz.passed ? tt('Проверка пройдена — осталось отправить заявку.', 'The quiz is passed — now send the application.') : tt('Теперь пройдите короткую проверку знаний по руководству. После неё — заявка.', 'Now take a short quiz on the guide. The application comes after it.'))}</p>
         <div><a class="btn yellow" href="${u('/facilitator/quiz')}">${esc(a.quiz && a.quiz.passed ? tt('К заявке', 'To the application') : tt('Пройти проверку', 'Take the quiz'))}</a></div></section>` : ''}`;
   } else body = facStatusBody(a);
@@ -617,4 +694,35 @@ export async function quiz(ctx) {
     try { await api('/api/fac/application/manual', { method: 'POST', body: fields() }); toast(tt('Отправлено на ручную проверку', 'Sent for manual review')); ctx.rerender(); }
     catch (x) { mb.disabled = false; ctx.main.querySelector('#err').textContent = errorText(x); }
   });
+}
+
+// ---------- «Изменения в коллекции» (25.11.2026): добавленные, обновлённые и удалённые карты ----------
+// У удалённых — только номер, версия и дата (без изображения). Сверка распечатанных карт — по номеру карты и версии.
+export async function changes(ctx) {
+  if (!session.user) return needLogin(ctx.main, tt('Кабинет фасилитатора.', 'Facilitator space.'));
+  if (!hasRole('facilitator')) return noRole(ctx.main, tt('фасилитатор', 'facilitator'));
+  loading(ctx.main);
+  let d; try { d = await api('/api/fac/changes'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  api('/api/fac/changes/seen', { method: 'POST' }).catch(() => {}); // просмотрено — точка в кабинете гаснет
+  // Три вида событий (26.11.2026): новая карта — можно включить в подборку; новое изображение — новая версия той же карты
+  // (прежняя версия этим не запрещается); удалена карта или версия — печатную копию больше не использовать.
+  const KIND = {
+    added: [tt('Добавлена новая карта', 'New card added'), tt('Можно включить в подборку.', 'You can add it to a selection.'), ''],
+    updated: [tt('Обновлено изображение', 'Image updated'), tt('Новая версия той же карты. Прежняя версия при этом не запрещена.', 'A new version of the same card. The previous version is not withdrawn by this.'), ''],
+    removed: [tt('Карта удалена', 'Card removed'), tt('Прекратите использование её печатной копии.', 'Stop using its printed copy.'), 'red'],
+    version_revoked: [tt('Версия удалена', 'Version removed'), tt('Прекратите использование печатной копии этой версии.', 'Stop using the printed copy of this version.'), 'red'],
+  };
+  const ver = (x) => (x.kind === 'updated' && x.prevVersion ? `${esc(tt('было', 'was'))} ${esc(x.prevVersion)} → ${esc(tt('стало', 'now'))} ${esc(x.version)}` : x.version ? `${esc(tt('версия', 'version'))} ${esc(x.version)}` : '');
+  ctx.main.innerHTML = `<div class="wrap page narrow stack">
+    <div class="page-head"><h1>${esc(tt('Изменения в коллекции', 'Collection changes'))}</h1>
+      <p class="sub">${esc(tt('Новые карты и версии, а также карты и версии, печатные копии которых больше нельзя использовать.', 'New cards and versions, and cards and versions whose printed copies can no longer be used.'))}</p></div>
+    <p class="notice">${esc(tt('Если карта или её версия удалена, исключите печатную копию из используемых материалов.', 'If a card or its version has been removed, take the printed copy out of the materials you use.'))}</p>
+    <p class="small muted" style="margin:0">${esc(tt('При небольших доработках изображения номер карты сохраняется. Новая работа получает новый номер.', 'Small refinements of the image keep the card number. A new work gets a new number.'))}</p>
+    ${d.changes.length ? `<ul class="cc-list">${d.changes.map((x) => { const k = KIND[x.kind] || [x.kind, '', '']; return `<li class="${k[2]}">
+      <span class="cc-k">${esc(k[0])}</span>
+      <b class="cc-n">${x.current ? `<a href="${u('/library?card=' + encodeURIComponent(x.code))}">№${esc(x.number)}</a>` : `№${esc(x.number)}`}</b>${ver(x) ? ` <span class="small">${ver(x)}</span>` : ''}
+      <span class="small muted cc-d">${esc(fmtDate(x.at, { day: 'numeric', month: 'long', year: 'numeric' }))}</span>
+      <span class="small cc-h">${esc(k[1])}${x.current ? ` <a href="${u('/library?card=' + encodeURIComponent(x.code))}">${esc(tt('Открыть карту →', 'Open the card →'))}</a>` : ''}</span></li>`; }).join('')}</ul>` : `<p class="empty">${esc(tt('Изменений пока нет.', 'No changes yet.'))}</p>`}
+  </div>`;
 }

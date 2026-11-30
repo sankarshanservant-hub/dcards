@@ -23,6 +23,7 @@ const events = require('./events');
 const exchanges = require('./exchanges');
 const xgroups = require('./xgroups');
 const personal = require('./personal');
+const pcshare = require('./pcshare');
 const safe = (fn) => { try { fn(); } catch (e) { console.error('event:', e.message); } }; // событие не должно ломать основное действие
 const demo = require('./demo');
 const choices = require('./choices');
@@ -37,7 +38,8 @@ cards.syncSeed();
 if (auth.checkOwnerPasswordRotation()) console.log('Owner password changed: owner sessions revoked.');
 if (config.demoMode) for (const u of auth.DEMO_USERS) auth.demoUser(u.key);
 
-const B = config.basePath;
+const site = require('./site');
+const feedback = require('./feedback');
 const app = express();
 // Адрес клиента: nginx на этом же сервере (127.0.0.1) дописывает его в X-Forwarded-For; верим только ему,
 // иначе первый адрес списка мог бы прислать сам клиент. TRUST_PROXY — для другой схемы (например, контейнер за своим прокси).
@@ -52,6 +54,7 @@ app.use((req, res, next) => {
   next();
 });
 const r = express.Router();
+r.use(site.middleware); // какой вход: dialogue.cards или портал (server/site.js)
 r.use(express.json({ limit: '200kb' }));
 r.use(cookieParser());
 r.use(auth.loadUser);
@@ -60,22 +63,20 @@ r.use(auth.loadUser);
 // обоих заголовков тоже отклоняется (так поступает только не браузер — а ему cookie сессии ни к чему). Запросы гостей
 // без cookie (их узнают по заголовку X-DC-Visitor, который чужая страница прислать не может) работают как раньше.
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const ownOrigins = (req) => {
-  const list = [`${req.protocol}://${req.get('host')}`];
-  if (config.publicUrl) { try { list.push(new URL(config.publicUrl).origin); } catch { /* неверный PUBLIC_URL */ } }
-  return list;
-};
 r.use((req, res, next) => {
   if (!MUTATING.has(req.method) || !req.path.startsWith('/api/')) return next();
   const origin = req.get('origin');
-  const site = req.get('sec-fetch-site');
-  if (origin) return ownOrigins(req).includes(origin) ? next() : bad(res, 'bad_origin', 403);
-  if (site) return site === 'same-origin' ? next() : bad(res, 'bad_origin', 403);
+  const fetchSite = req.get('sec-fetch-site');
+  // свои источники — оба входа (dialogue.cards, в том числе www, и портал) и адрес самого запроса: site.ownOrigin
+  if (origin) return site.ownOrigin(req, origin) ? next() : bad(res, 'bad_origin', 403);
+  if (fetchSite) return fetchSite === 'same-origin' ? next() : bad(res, 'bad_origin', 403);
   if (req.cookies && req.cookies[auth.COOKIE]) return bad(res, 'bad_origin', 403);
   next();
 });
 // Гость: случайный идентификатор этого браузера (заголовок X-DC-Visitor) — привязка его обменов, колокольчика, записей.
 r.use((req, res, next) => { const v = String(req.get('x-dc-visitor') || ''); req.visitor = /^[A-Za-z0-9-]{16,64}$/.test(v) ? v : null; next(); });
+// язык интерфейса вошедшего человека — для push-уведомлений (только ru/en; хранится последний выбранный)
+r.use((req, res, next) => { const l = String(req.get('x-dc-lang') || ''); if (req.user && (l === 'ru' || l === 'en') && req.user.lang !== l) { try { db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(l, req.user.id); req.user.lang = l; } catch { /* */ } } next(); });
 
 const VISITOR_RE = /^[A-Za-z0-9-]{16,64}$/;
 // ---------- квоты на записи без входа (limits.js): по IP и по браузеру/аккаунту ----------
@@ -93,7 +94,7 @@ const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip
 const roomQuota = limits.guard((req) => [[Q.roomIpH, req.ip], [Q.roomIpD, req.ip], [Q.roomWhoH, who(req)]]);
 const chooseQuota = limits.guard((req) => [[Q.chooseIp, req.ip], [Q.chooseWho, who(req)]]);
 const CODE_RE = /^DC-\d{4,6}$/;
-const baseUrl = (req) => config.publicUrl || `${req.protocol}://${req.get('host')}`;
+const baseUrl = (req) => req.site.origin; // адрес входа, с которого пришёл человек (server/site.js)
 const bad = (res, error, status = 400, extra = {}) => res.status(status).json({ error, ...extra });
 const out = (res, result, okStatus = 200) => (result && result.error
   ? bad(res, result.error, result.error === 'not_found' ? 404 : result.error === 'forbidden' ? 403 : 400, result)
@@ -114,7 +115,7 @@ const upload = multer({
   limits: { fileSize: 60 * 1024 * 1024, files: 20 },
   fileFilter: (req, file, cb) => cb(null, /^image\/(jpeg|png|webp|tiff)$/.test(file.mimetype)),
 });
-// Работы художников: только JPEG или PNG (условие проекта); неподходящий файл — понятная ошибка, а не молчаливый пропуск.
+// Работы авторов: только JPEG или PNG (условие проекта); неподходящий файл — понятная ошибка, а не молчаливый пропуск.
 const artistUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 60 * 1024 * 1024, files: 20 },
@@ -131,14 +132,14 @@ r.get('/media/:kind(full|thumb)/:file', (req, res) => {
   const privateOk = isStaff(req) || (req.user && info.artist_id === req.user.id);
   if (!publicOk && !privateOk) return res.sendStatus(404);
   res.set('Cache-Control', publicOk && !info.is_demo ? 'public, max-age=86400' : 'private, no-store');
-  res.sendFile(path.join(config.mediaDir, req.params.kind, file));
+  res.sendFile(path.join(config.mediaDir, req.params.kind, file), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 });
 // Работы на рассмотрении: автору, кураторам и администраторам.
 r.get('/media/works/:kind(full|thumb)/:file', (req, res) => {
   const file = path.basename(req.params.file);
   if (!works.workMediaAllowed(file, req.user, req.roles)) return res.sendStatus(404);
   res.set('Cache-Control', 'private, no-store');
-  res.sendFile(path.join(config.mediaDir, 'works', req.params.kind, file));
+  res.sendFile(path.join(config.mediaDir, 'works', req.params.kind, file), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 });
 
 // ---------- общее ----------
@@ -146,8 +147,8 @@ r.get('/media/works/:kind(full|thumb)/:file', (req, res) => {
 // На сервере (NODE_ENV=production) без SMTP он выключен: иначе войти можно было бы под чужим адресом.
 const emailLoginEnabled = () => mail.connected() || !config.isProduction;
 r.get('/api/config', (req, res) => res.json({
-  demoMode: config.demoMode, mailConnected: mail.connected(), emailLogin: emailLoginEnabled(), siteLogin: !!config.siteAuthUrl, translationConnected: false,
-  termsVersion: config.termsVersion, basePath: B, maxCollectionSize: config.maxCollectionSize, languages: meetings.LANGS, meetingConfirm: meetings.confirmOn(),
+  demoMode: config.demoMode, ownerLogin: auth.ownerLoginOpen(), mailConnected: mail.connected(), emailLogin: emailLoginEnabled(), siteLogin: !!config.siteAuthUrl && req.site.portal, translationConnected: false,
+  termsVersion: config.termsVersion, authorTerms: terms.active() ? { active: true, editionId: (terms.current('ru') || {}).id } : { active: false }, basePath: req.site.base, maxCollectionSize: config.maxCollectionSize, languages: meetings.LANGS, meetingConfirm: meetings.confirmOn(),
 }));
 r.get('/api/me', (req, res) => res.json({ user: auth.publicUser(req.user), demoMode: config.demoMode, showDemo: !!req.showDemo, sessions: req.user ? auth.sessionCount(req.user.id) : 0 }));
 r.patch('/api/me', auth.requireUser, (req, res) => {
@@ -194,12 +195,19 @@ r.post('/api/auth/site/link', auth.requireUser, wrap(async (req, res) => {
   res.json({ ok: true, detached: x.detached, user: auth.publicUser(auth.userById(req.user.id)) });
 }));
 r.post('/api/auth/owner', (req, res) => {
+  if (!auth.ownerLoginOpen()) return bad(res, 'owner_login_closed', 403);
   const c = auth.checkOwnerPassword(req, req.body && req.body.password);
   if (!c.ok) return bad(res, c.error, c.error === 'too_many_attempts' ? 429 : 401);
   const u = auth.ownerUser();
   auth.issue(res, req, u.id, 'password');
   res.json({ user: auth.publicUser(u) });
 });
+// «?» — вопрос, идея или ошибка из приложения → общая сводка сообщений (server/feedback.js); можно и без входа
+r.post('/api/feedback', wrap(async (req, res) => {
+  const r2 = await feedback.submit(req.body, { who: req.user ? (req.user.public_name || req.user.name || '') : '', ip: req.ip, origin: baseUrl(req), ua: req.get('user-agent') || '' });
+  if (r2.error) return bad(res, r2.error, r2.status || 400);
+  res.json(r2);
+}));
 r.post('/api/auth/logout', (req, res) => { auth.logout(req, res); res.json({ ok: true }); });
 // «Выйти на всех устройствах»: все сессии аккаунта, включая эту, перестают действовать.
 r.post('/api/auth/logout-all', auth.requireUser, (req, res) => { auth.revokeAll(req.user.id); auth.clear(res); res.json({ ok: true }); });
@@ -210,13 +218,13 @@ r.post('/api/demo/login', wrap(async (req, res) => {
   if (!u) return bad(res, 'unknown_role');
   try { await demo.ensure(); } catch (e) { console.error('demo seed', e); } // демо-данные создаются при первом входе в демо
   auth.issue(res, req, u.id, 'demo');
-  res.cookie(auth.DEMO_COOKIE, '1', { sameSite: 'lax', path: auth.CPATH, maxAge: 30 * 24 * 3600 * 1000 });
+  res.cookie(auth.DEMO_COOKIE, '1', { sameSite: 'lax', path: auth.cpath(), maxAge: 30 * 24 * 3600 * 1000 });
   res.json({ user: auth.publicUser(u) });
 }));
 r.post('/api/demo/view', (req, res) => {
   if (!config.demoMode) return bad(res, 'demo_disabled', 403);
-  if (req.body.on) res.cookie(auth.DEMO_COOKIE, '1', { sameSite: 'lax', path: auth.CPATH, maxAge: 30 * 24 * 3600 * 1000 });
-  else res.clearCookie(auth.DEMO_COOKIE, { path: auth.CPATH });
+  if (req.body.on) res.cookie(auth.DEMO_COOKIE, '1', { sameSite: 'lax', path: auth.cpath(), maxAge: 30 * 24 * 3600 * 1000 });
+  else res.clearCookie(auth.DEMO_COOKIE, { path: auth.cpath() });
   res.json({ ok: true });
 });
 
@@ -263,6 +271,14 @@ r.post('/api/cards/:code/comments', auth.requireUser, (req, res) => {
 r.delete('/api/comments/:id', auth.requireUser, (req, res, next) => (demoOnly(req, res, isDemoRow('comments', 'id', Number(req.params.id)) || !req.has('admin')) ? next() : undefined), (req, res) => out(res, community.deleteComment(Number(req.params.id), req.user, req.has('admin'))));
 r.get('/api/criteria', (req, res) => res.json({ criteria: works.criteriaList() }));
 r.get('/api/terms', (req, res) => res.json({ version: config.termsVersion, draft: true }));
+// ---------- соглашение с авторами (25.11.2026) ----------
+const terms = require('./terms');
+// действующая редакция (если опубликована) — на языке читателя или русский оригинал, пока перевод на проверке
+r.get('/api/terms/authors', (req, res) => { const e = terms.forReader(req.query.lang === 'en' ? 'en' : 'ru'); res.set('Cache-Control', 'no-store').json({ active: terms.active(), edition: e }); });
+// конкретная редакция (например, принятая автором) — опубликованные открыты, черновики — только администрации
+r.get('/api/terms/editions/:id', (req, res) => { const e = terms.editionText(req.params.id, req.user, req.has && req.has('admin')); if (!e) return bad(res, 'not_found', 404); res.json({ edition: e }); });
+r.post('/api/artist/consent', auth.requireUser, (req, res) => { const b = req.body || {}; out(res, terms.accept(req.user, { editionId: b.editionId, purpose: b.purpose, target: b.target }), 201); });
+r.get('/api/artist/consents', auth.requireUser, (req, res) => res.json({ consents: terms.mine(req.user.id) }));
 
 // ---------- подборка на встрече (участник, без аккаунта) ----------
 function loadCollection(req, res) {
@@ -304,7 +320,7 @@ r.post('/api/c/:slug/unselect', (req, res) => {
 });
 r.get('/api/c/:slug/qr.:fmt(svg|png)', wrap(async (req, res) => {
   const f = loadCollection(req, res); if (!f) return;
-  const url = `${baseUrl(req)}${B}/s/${f.col.slug}`;
+  const url = `${site.shareUrl()}/s/${f.col.slug}`; // QR — для других людей: dialogue.cards
   const opts = { errorCorrectionLevel: 'M', margin: 2, color: { dark: '#0f1430', light: '#ffffff' } };
   if (req.params.fmt === 'svg') return res.type('image/svg+xml').send(await QRCode.toString(url, { ...opts, type: 'svg' }));
   const size = Math.min(Math.max(Number(req.query.size) || 1024, 256), 2048);
@@ -313,8 +329,21 @@ r.get('/api/c/:slug/qr.:fmt(svg|png)', wrap(async (req, res) => {
 }));
 
 // ---------- встречи (публично) ----------
+// Справочник городов для подписки на новые встречи — открытый, только названия (без пояса и координат).
+r.get('/api/places/search', (req, res) => res.json({ places: places.search(String(req.query.q || '').slice(0, 80), String(req.query.country || '').slice(0, 80)) }));
 r.get('/api/meetings/places', (req, res) => res.json({ places: meetings.places(req.showDemo) }));
-r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ country: req.query.country, city: req.query.city }, req.showDemo) }));
+r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ country: req.query.country, city: req.query.city, mode: req.query.mode, language: req.query.language, from: req.query.from }, req.showDemo) }));
+// Подписки на новые встречи (22.11.2026): аккаунт или гость (этот браузер)
+const msubs = require('./meeting-subs');
+// Предварительные заявки на онлайн-занятия (28.11.2026): без регистрации; повтор — та же заявка.
+const workshops = require('./workshops');
+r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
+r.post('/api/workshops', (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
+const subWho = (req, res) => { if (!req.user && !req.visitor) { bad(res, 'bad_visitor'); return false; } return true; };
+r.get('/api/meeting-subs', (req, res) => res.json({ subs: msubs.list(req.user, req.visitor) }));
+r.post('/api/meeting-subs', (req, res) => { if (subWho(req, res)) out(res, msubs.create(req.user, req.visitor, req.body || {}), 201); });
+r.patch('/api/meeting-subs/:id', (req, res) => { if (subWho(req, res)) out(res, msubs.update(req.user, req.visitor, req.params.id, req.body || {})); });
+r.delete('/api/meeting-subs/:id', (req, res) => { if (subWho(req, res)) out(res, msubs.remove(req.user, req.visitor, req.params.id)); });
 r.get('/api/meetings/dates/:id', (req, res) => {
   const d = meetings.datePublic(Number(req.params.id), req.showDemo, req.user ? { id: req.user.id, isAdmin: req.has('admin') } : null);
   if (!d) return bad(res, 'not_found', 404);
@@ -346,29 +375,36 @@ r.get('/api/registrations/:token/ics', (req, res) => {
 });
 r.post('/api/registrations/:token/cancel', (req, res) => { const r0 = meetings.cancelByToken(String(req.params.token)); if (r0.ok && !r0.already) safe(() => events.registrationCancelled(String(req.params.token))); out(res, r0); });
 
-// ---------- художник ----------
-// Роль художника выдаётся автоматически при первой подаче работ (правила выдачи ролей ещё уточняются).
+// ---------- автор ----------
+// Роль автора выдаётся автоматически при первой подаче работ (правила выдачи ролей ещё уточняются).
 r.get('/api/artist/works', auth.requireUser, (req, res) => res.json({ works: works.myWorks(req.user.id), cards: works.myCards(req.user.id), criteria: works.criteriaList() }));
 r.post('/api/artist/works', auth.requireUser, artistUpload.array('images', 20), wrap(async (req, res) => {
   const notes = [].concat(req.body.notes || []);
-  const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey });
+  const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, consentId: req.body.consentId });
   if (!result.error) auth.grant(req.user.id, 'artist');
   if (!result.error && !result.repeated) safe(() => events.worksQueued(!!req.user.is_demo, req.user.id));
   out(res, result, 201);
 }));
 r.post('/api/artist/works/:id/versions', auth.requireUser, artistUpload.single('image'), wrap(async (req, res) => {
   if (!req.file) return bad(res, 'no_image');
-  const r0 = await works.addVersion(req.user, Number(req.params.id), req.file, req.body.note);
+  const r0 = await works.addVersion(req.user, Number(req.params.id), req.file, req.body.note, req.body.consentId);
   if (r0.ok) safe(() => events.worksQueued(!!req.user.is_demo, req.user.id));
   out(res, r0);
 }));
 r.post('/api/artist/cards/:code/replace', auth.requireUser, artistUpload.single('image'), wrap(async (req, res) => {
   if (!req.file) return bad(res, 'no_image');
-  const r0 = await works.proposeReplacement(req.user, req.params.code, req.file, { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, note: req.body.note });
+  const r0 = await works.proposeReplacement(req.user, req.params.code, req.file, { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, note: req.body.note, consentId: req.body.consentId });
   if (r0.id) safe(() => events.worksQueued(!!req.user.is_demo, req.user.id));
   out(res, r0, 201);
 }));
 r.post('/api/artist/cards/:code/withdraw', auth.requireUser, (req, res) => out(res, works.withdrawCard(req.user, req.params.code)));
+r.post('/api/artist/cards/:code/versions/:vid/revoke', auth.requireUser, (req, res) => out(res, works.revokeOldVersion(req.user, req.params.code, req.params.vid)));
+r.post('/api/artist/works/:id/withdraw', auth.requireUser, (req, res) => out(res, works.withdrawWork(req.user, Number(req.params.id))));
+// ---------- изменения в коллекции: история для фасилитаторов ----------
+const collection = require('./collection');
+const printRequests = require('./print-requests');
+r.get('/api/fac/changes', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json({ changes: collection.history(req.showDemo), unseen: collection.unseen(req.user.id, req.showDemo), unreadRemoved: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'collection_removed' AND read_at IS NULL").get(req.user.id).n }); });
+r.post('/api/fac/changes/seen', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json(collection.markSeen(req.user.id)); });
 r.get('/api/works/:id', auth.requireUser, (req, res) => {
   const id = Number(req.params.id);
   if (!works.canSee(req.user, req.roles, id)) return bad(res, 'not_found', 404);
@@ -407,6 +443,12 @@ async function chatImage(buf) {
 }
 const roomGuard = (req, res, next) => {
   const room = req.params.room;
+  const owner = community.dmOwner(room);
+  if (owner) { // личная переписка с администрацией: сам участник или администратор
+    if (owner !== req.user.id && !req.has('admin')) return bad(res, 'forbidden', 403);
+    if (!db.prepare('SELECT id FROM users WHERE id = ?').get(owner)) return bad(res, 'not_found', 404);
+    return next();
+  }
   if (!community.ROOMS[room]) return bad(res, 'not_found', 404);
   if (!community.canRoom(room, req.has)) return bad(res, 'forbidden', 403);
   next();
@@ -417,7 +459,10 @@ r.get('/guide/dialogue-flow-guide.docx', (req, res) => {
   res.set('Cache-Control', 'no-cache');
   res.download(f, 'Dialogue Flow — руководство фасилитатора.docx');
 });
-r.get('/api/chats', auth.requireUser, (req, res) => res.json({ rooms: community.rooms(req.has, req.user.id, req.showDemo) }));
+r.get('/api/chats', auth.requireUser, (req, res) => res.json({ rooms: community.rooms(req.has, req.user.id, req.showDemo),
+  direct: { unread: community.dmUnread(req.user.id), ...(req.has('admin') ? { adminThreads: community.dmUnreadAdmin(req.user.id, req.showDemo) } : {}) } }));
+// Личная переписка с администрацией (28.11.2026): участник видит свою; сообщения администрации подписаны «Администрация».
+r.get('/api/messages', auth.requireUser, (req, res) => res.json({ room: 'dm-' + req.user.id, messages: community.dmForOwner(req.user.id, req.showDemo), unread: community.dmUnread(req.user.id) }));
 r.get('/api/chats/:room', auth.requireUser, roomGuard, (req, res) => res.json({
   messages: community.chat(req.params.room, req.showDemo, { id: req.user.id, isAdmin: req.has('admin') }),
   members: community.members(req.params.room), people: community.people(req.params.room, req.showDemo),
@@ -439,7 +484,7 @@ r.get('/api/admin/chat-log', auth.requireUser, (req, res) => (req.has('admin') ?
 r.get('/api/push', auth.requireUser, (req, res) => res.json({ ...push.status(req.user), demo: !!req.user.is_demo }));
 r.post('/api/push/subscribe', auth.requireUser, (req, res) => out(res, push.subscribe(req.user, (req.body || {}).subscription, req.get('user-agent') || '')));
 r.post('/api/push/unsubscribe', auth.requireUser, (req, res) => out(res, push.unsubscribe(req.user, (req.body || {}).endpoint)));
-r.put('/api/push/prefs', auth.requireUser, (req, res) => { const b = req.body || {}; const v = (x) => (typeof x === 'boolean' ? x : undefined); res.json({ prefs: push.setPrefs(req.user.id, { enabled: v(b.enabled), replies: v(b.replies), mentions: v(b.mentions), works: v(b.works) }) }); });
+r.put('/api/push/prefs', auth.requireUser, (req, res) => { const b = req.body || {}; const patch = {}; for (const k of ['enabled', ...push.CATS]) if (typeof b[k] === 'boolean') patch[k] = b[k]; res.json({ prefs: push.setPrefs(req.user.id, patch) }); });
 r.post('/api/push/test', auth.requireUser, wrap(async (req, res) => { const sent = await push.test(req.user); res.json({ sent }); }));
 r.post('/api/chats/:room', auth.requireUser, roomGuard, chatUpload.array('images', 6), wrap(async (req, res) => {
   const b = req.body || {};
@@ -464,14 +509,14 @@ r.get('/api/chats/:room/media/:kind(full|thumb)/:file', auth.requireUser, roomGu
 const fac = auth.requireRole('facilitator');
 const ownsCollection = (req, id) => collections.ownerOf(id) === req.user.id || (req.has('admin') && (!req.user.is_demo || isDemoRow('collections', 'id', id)));
 r.get('/api/collections', fac, (req, res) => res.json({
-  collections: collections.listAll(req.has('admin') ? null : req.user.id).filter((c) => (req.user.is_demo ? c.isDemo : !c.isDemo || req.showDemo)), baseUrl: baseUrl(req) + B,
+  collections: collections.listAll(req.has('admin') ? null : req.user.id).filter((c) => (req.user.is_demo ? c.isDemo : !c.isDemo || req.showDemo)), baseUrl: site.shareUrl(),
 }));
 r.post('/api/collections', fac, (req, res) => res.json({ id: collections.create(req.body && req.body.title, !!(req.body && req.body.isTest), req.user.id, !!req.user.is_demo) }));
 r.get('/api/collections/:id', fac, (req, res) => {
   const id = Number(req.params.id);
   if (!collections.exists(id) || !ownsCollection(req, id)) return bad(res, 'not_found', 404);
   const d = collections.adminDetail(id);
-  res.json({ ...d, url: `${baseUrl(req)}${B}/s/${d.slug}` });
+  res.json({ ...d, url: `${site.shareUrl()}/s/${d.slug}` });
 });
 r.patch('/api/collections/:id', fac, (req, res) => {
   const id = Number(req.params.id);
@@ -508,7 +553,7 @@ async function geocodeOnce(q, cc, lang) {
   const wait = geoSlot(); if (wait < 0) throw Object.assign(new Error('busy'), { busy: true });
   if (wait) await new Promise((r2) => setTimeout(r2, wait));
   const url = `${process.env.GEOCODER_URL || 'https://nominatim.openstreetmap.org/search'}?${new URLSearchParams({ format: 'jsonv2', limit: '5', q, 'accept-language': lang, ...(cc ? { countrycodes: cc } : {}) })}`;
-  const rr = await fetch(url, { headers: { 'User-Agent': 'DialogueCards/1.0 (+https://harekrishna.info/dialogue-cards/)' }, signal: AbortSignal.timeout(8000) });
+  const rr = await fetch(url, { headers: { 'User-Agent': 'DialogueCards/1.0 (+https://dialogue.cards/)' }, signal: AbortSignal.timeout(8000) });
   if (!rr.ok) throw new Error('geocoder ' + rr.status);
   return (await rr.json()).slice(0, 5).map((x) => ({ label: String(x.display_name || '').slice(0, 300), lat: Number(x.lat), lng: Number(x.lon) })).filter((x) => Number.isFinite(x.lat) && Number.isFinite(x.lng));
 }
@@ -539,6 +584,8 @@ r.get('/api/places/resolve', fac, (req, res) => res.json(places.resolve({ city: 
  */
 function meetingPlace(req, existing) {
   const b = req.body || {};
+  // онлайн-встреча: города нет, пояс выбирает фасилитатор (время вводится в этом поясе)
+  if (b.mode === 'online') return meetings.validTz(String(b.timezone || '')) ? { city: '', country: '', timezone: String(b.timezone) } : { error: 'bad_timezone' };
   const same = (m) => m && cityKey(m.city) === cityKey(b.city) && cityKey(m.country) === cityKey(b.country);
   if (same(existing)) return { city: existing.city, country: existing.country, timezone: existing.timezone };
   const srcId = Number(b.sameAs);
@@ -552,7 +599,9 @@ function meetingPlace(req, existing) {
 }
 r.post('/api/fac/meetings', fac, (req, res) => {
   const pl = meetingPlace(req, null); if (pl.error) return res.status(400).json(pl);
-  out(res, meetings.create(req.user, { ...req.body, ...pl }), 201);
+  const r0 = meetings.create(req.user, { ...req.body, ...pl });
+  if (r0.id) safe(() => msubs.notifyNew(r0.id)); // подписчикам — о новой встрече
+  out(res, r0, 201);
 });
 r.get('/api/fac/meetings/:id', fac, (req, res) => {
   const id = Number(req.params.id);
@@ -576,7 +625,9 @@ r.post('/api/fac/meetings/:id/dates', fac, (req, res) => {
 r.post('/api/fac/meetings/:id/publish', fac, (req, res) => {
   const id = Number(req.params.id);
   if (!meetings.facilitatorOf(id) || !ownsMeeting(req, id)) return bad(res, 'not_found', 404);
-  out(res, meetings.setPublished(id, !!req.body.published));
+  const r0 = meetings.setPublished(id, !!req.body.published);
+  if (r0.becamePublished) safe(() => msubs.notifyNew(id)); // повторная публикация не дублирует (dedupe по встрече)
+  out(res, r0);
 });
 r.patch('/api/fac/dates/:id', fac, (req, res) => {
   const mid = meetings.meetingOfDate(Number(req.params.id));
@@ -738,7 +789,7 @@ r.use('/api/group/:code', (req, res, next) => {
   next();
 });
 const groupDone = (res, x, status = 200) => { if (x && x.ok && x.id) group.touch(x.id); out(res, x, status); };
-r.post('/api/group', roomQuota, (req, res) => { const d = liveDevice(req, res); if (!d) return; const b = req.body || {}; out(res, group.create({ format: b.format, deviceId: d, name: b.name, showDemo: req.showDemo, codes: Array.isArray(b.codes) ? b.codes : (b.collection && req.user ? personal.collectionCodes(req.user.id, b.collection) : null) }), 201); });
+r.post('/api/group', roomQuota, (req, res) => { const d = liveDevice(req, res); if (!d) return; const b = req.body || {}; const x = group.create({ format: b.format, deviceId: d, name: b.name, showDemo: req.showDemo, codes: Array.isArray(b.codes) ? b.codes : (b.collection && req.user ? personal.collectionCodes(req.user.id, b.collection) : null), from: typeof b.from === 'string' ? b.from : null }); if (x.fromId) group.touch(x.fromId); out(res, x, 201); });
 r.get('/api/group/:code/state', (req, res) => {
   const d = liveDevice(req, res); if (!d) return;
   const st = group.state(req.params.code, d, req.showDemo);
@@ -758,7 +809,7 @@ r.post('/api/group/:code/leave', (req, res) => { const d = liveDevice(req, res);
 r.post('/api/group/:code/act', (req, res) => { const d = liveDevice(req, res); if (!d) return; const b = req.body || {}; groupDone(res, group.act(req.params.code, d, String(b.action || ''), b, req.showDemo)); });
 r.get('/api/group/:code/qr.png', wrap(async (req, res) => {
   const rm = group.room(req.params.code); if (!rm) return bad(res, 'group_not_found', 404);
-  const png = await QRCode.toBuffer(`${baseUrl(req)}${B}/g/${rm.code}`, { width: Math.min(1600, Math.max(200, Number(req.query.size) || 600)), margin: 2 });
+  const png = await QRCode.toBuffer(`${site.shareUrl()}/g/${rm.code}`, { width: Math.min(1600, Math.max(200, Number(req.query.size) || 600)), margin: 2 });
   res.type('png').send(png);
 }));
 
@@ -782,12 +833,8 @@ r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community
 r.get('/api/curator/application', auth.requireUser, (req, res) => res.json({ isCurator: req.roles.includes('curator'), application: community.curatorApplication(req.user.id) }));
 r.post('/api/curator/application', auth.requireUser, (req, res) => { const r0 = community.submitCuratorApplication(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('curator', req.user.id)); out(res, r0, 201); });
 // Запрос фасилитатора на готовую печатную колоду: уходит команде проекта (виден администратору).
-r.post('/api/fac/print-request', fac, (req, res) => {
-  const note = String((req.body && req.body.note) || '').trim().slice(0, 1000);
-  const dup = db.prepare(`SELECT 1 FROM print_requests WHERE user_id = ? AND status = 'new'`).get(req.user.id);
-  if (!dup) db.prepare('INSERT INTO print_requests (user_id, note, is_demo) VALUES (?, ?, ?)').run(req.user.id, note, req.user.is_demo ? 1 : 0);
-  res.status(201).json({ ok: true, already: !!dup });
-});
+r.get('/api/fac/print-request', fac, (req, res) => res.json({ request: printRequests.mine(req.user.id) }));
+r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(req.user, req.body || {}), 201));
 r.post('/api/fac/application/submit', auth.requireUser, (req, res) => { const r0 = community.submitApplication(req.user); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id)); out(res, r0); });
 r.post('/api/fac/application/quiz', auth.requireUser, (req, res) => out(res, community.checkQuiz(req.user, (req.body || {}).answers)));
 r.post('/api/fac/application/manual', auth.requireUser, (req, res) => { const r0 = community.manualReview(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id, { manual: true })); out(res, r0); });
@@ -832,6 +879,31 @@ admin.get('/overview', (req, res) => {
     comments: count('SELECT COUNT(*) AS n FROM comments WHERE deleted_at IS NULL'),
     mailConnected: mail.connected(), demoMode: config.demoMode,
   });
+});
+admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
+admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
+// «Требует внимания»: только то, что ждёт решения администратора, — счётчики для стартового экрана и меню разделов.
+admin.get('/attention', (req, res) => {
+  const sc = demoScope(req); const demo = sc !== false; const dw = (col) => (sc === false ? `${col} = 0` : sc === 'only' ? `${col} = 1` : '1=1');
+  const n = (sql) => db.prepare(sql).get().n;
+  res.json({
+    works: n(`SELECT COUNT(*) AS n FROM works WHERE recommended_at IS NOT NULL AND status IN ('submitted','discussion','recommended') AND ${dw('is_demo')}`),
+    facApps: n(`SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND manual_review = 0 AND ${dw('is_demo')}`),
+    facManual: n(`SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND manual_review = 1 AND ${dw('is_demo')}`),
+    curApps: n(`SELECT COUNT(*) AS n FROM curator_applications WHERE status = 'submitted' AND ${dw('is_demo')}`),
+    decks: n(`SELECT COUNT(*) AS n FROM print_requests WHERE status = 'new' AND ${dw('is_demo')}`),
+    messages: community.dmUnreadAdmin(req.user.id, demo),
+    workshops: workshops.newCount(demo),
+  });
+});
+// «Сообщения»: личные переписки участников с администрацией. Сам текст — через /api/chats/dm-<id> (общие механизмы чата).
+admin.get('/messages', (req, res) => res.json({ threads: community.dmThreads(req.user.id, req.showDemo || !!req.user.is_demo).filter((t) => (req.user.is_demo ? t.isDemo : true)) }));
+admin.get('/messages/:uid', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.uid));
+  if (!u || (req.user.is_demo && !u.is_demo)) return bad(res, 'not_found', 404);
+  const room = 'dm-' + u.id;
+  res.json({ user: { id: u.id, name: u.public_name || u.name, roles: community.ROOMS && db.prepare('SELECT role FROM user_roles WHERE user_id = ?').all(u.id).map((x) => x.role), email: u.email, createdAt: u.created_at },
+    room, messages: community.chat(room, true, { id: req.user.id, isAdmin: true }).map((m) => ({ ...m, fromAdmin: m.userId !== u.id })) });
 });
 admin.get('/users', (req, res) => {
   const rows = db.prepare(`SELECT * FROM users WHERE ${req.user.is_demo ? 'is_demo = 1' : req.showDemo ? '1=1' : 'is_demo = 0'} ORDER BY is_demo, id`).all();
@@ -902,8 +974,7 @@ admin.post('/guides/:g/:kind', (req, res, next) => (req.user.is_demo ? bad(res, 
   if (!name.endsWith('.pdf')) fs.writeFileSync(path.join(assetDir, name + '.type'), req.file.mimetype);
   res.status(201).json({ ok: true });
 });
-admin.get('/print-requests', (req, res) => res.json({ requests: db.prepare(`SELECT p.*, COALESCE(NULLIF(u.public_name,''), u.name) AS name, u.email FROM print_requests p JOIN users u ON u.id = p.user_id WHERE ${demoWhere(demoScope(req), 'p.is_demo')} ORDER BY (p.status = 'new') DESC, p.id DESC LIMIT 100`).all()
-  .map((p) => ({ id: p.id, name: p.name, email: p.email, note: p.note, status: p.status, createdAt: p.created_at, isDemo: !!p.is_demo })) }));
+admin.get('/print-requests', (req, res) => res.json({ requests: printRequests.list(demoScope(req)) }));
 admin.post('/print-requests/:id/done', (req, res) => { db.prepare(`UPDATE print_requests SET status = 'done' WHERE id = ?`).run(Number(req.params.id)); res.json({ ok: true }); });
 admin.get('/curator-applications', (req, res) => res.json({ applications: community.curatorApplications(demoScope(req)) }));
 admin.post('/curator-applications/:userId/decide', (req, res) => { const r0 = community.decideCuratorApplication(req.user.id, Number(req.params.userId), !!req.body.approve, req.body.note); if (r0.ok) safe(() => events.applicationDecided('curator', Number(req.params.userId), !!req.body.approve)); out(res, r0); });
@@ -937,7 +1008,7 @@ admin.get('/cards', (req, res) => {
       (SELECT COUNT(*) FROM comments c WHERE c.card_id = k.id AND c.deleted_at IS NULL) AS comments
     FROM cards k WHERE ${demoWhere(demoScope(req), 'k.is_demo')} ORDER BY k.number ASC`).all();
   res.json({ cards: rows.map((x) => ({
-    ...cards.publicCard(x, { withDetails: true }), status: x.status, source: x.source, removedAt: x.removed_at, removedBy: x.removed_by,
+    ...cards.publicCard(x, { withDetails: true }), status: x.status, source: x.source, removedAt: x.removed_at, removedBy: x.removed_by, purged: !!x.purged_at,
     selections: x.selections, colSelections: x.col_selections, testSelections: x.test_selections, offers: x.offers, inCollections: x.in_collections, comments: x.comments,
     printPermission: x.print_permission,
   })) });
@@ -974,18 +1045,68 @@ admin.post('/cards/:code/remove', (req, res) => {
   if (!x.changes) return bad(res, 'not_found', 404);
   res.json({ ok: true });
 });
+// окончательное исключение карты из коллекции (в отличие от временного «Снять с публикации»): файлы удаляются, фасилитаторы уведомляются
+admin.post('/cards/:code/exclude', (req, res) => { if (!(req.body && req.body.confirm)) return bad(res, 'confirm_required'); out(res, collection.removeFinal(req.params.code, 'admin')); });
+admin.get('/removals', (req, res) => res.json({ removals: collection.adminRemovals(demoScope(req)), mailConnected: mail.connected() }));
+admin.post('/removal-tasks/:id', (req, res) => out(res, collection.setTask(req.params.id, String((req.body || {}).status || ''), (req.body || {}).note, req.user.id)));
+admin.post('/removals/retry-mail', wrap(async (req, res) => { await collection.processMail(); res.json({ ok: true }); }));
+admin.get('/terms', (req, res) => res.json({ drafts: terms.drafts(), active: terms.active(), stats: db.prepare('SELECT e.version, e.lang, COUNT(c.id) AS n FROM terms_editions e LEFT JOIN terms_consents c ON c.edition_id = e.id AND c.used_at IS NOT NULL GROUP BY e.id').all() }));
+admin.post('/terms/publish', (req, res) => { const b = req.body || {}; if (!b.confirm) return bad(res, 'confirm_required'); out(res, terms.publish(req.user, b.lang)); });
 admin.post('/cards/:code/restore', (req, res) => {
+  const pc = db.prepare('SELECT purged_at FROM cards WHERE code = ?').get(req.params.code);
+  if (pc && pc.purged_at) return bad(res, 'card_purged'); // окончательно удалённую карту вернуть нельзя
   const x = db.prepare(`UPDATE cards SET status = 'published', removed_at = NULL, removed_by = '' WHERE code = ? AND status = 'removed'`).run(req.params.code);
   if (!x.changes) return bad(res, 'not_found', 404);
   res.json({ ok: true });
 });
 // ---------- обмен с другом «Что ты здесь видишь?» (exchanges.js) ----------
 const pubCard = (code) => db.prepare("SELECT * FROM cards WHERE code = ? AND status = 'published'").get(String(code || ''));
+// ---------- «Глаз-алмаз»: банк вопросов и обмен «Предложить другу» (22.11.2026) ----------
+const eagle = require('./eagle');
+r.get('/api/eagle/bank', (req, res) => {
+  const codes = db.prepare("SELECT code, is_demo FROM cards WHERE status = 'published'").all().filter((c) => !c.is_demo || req.showDemo).map((c) => c.code);
+  res.set('Cache-Control', 'no-store').json(eagle.forCards(codes));
+});
+r.post('/api/eagle/x', (req, res) => { if (!req.visitor && !req.user) return bad(res, 'bad_visitor'); out(res, eagle.create(req.user, req.visitor, req.body || {}, !!req.showDemo && !!(req.user && req.user.is_demo)), 201); });
+r.get('/api/eagle/x/:t', (req, res) => {
+  const v = eagle.view(String(req.params.t), req.user, req.visitor, { look: req.query.look === '1' });
+  if (!v) return bad(res, 'not_found', 404);
+  const c = pubCard(v.code);
+  res.set('Cache-Control', 'no-store').json({ ...v, card: c ? cards.publicCard(c) : null });
+});
+r.post('/api/eagle/x/:t/answer', (req, res) => {
+  const r0 = eagle.reply(String(req.params.t), req.user, req.visitor, req.body || {});
+  if (r0.error) return out(res, r0);
+  if (!r0.repeated) safe(() => bell.add(r0.x.from_user ? { userId: r0.x.from_user } : { visitorId: r0.x.from_visitor }, { kind: 'eagle_answered', title: 'Друг ответил', body: 'Открой, чтобы сравнить ваши ответы', url: `/e/${r0.x.secret}`, dedupe: `e:${r0.x.id}:${req.visitor}`, isDemo: !!r0.x.is_demo }));
+  const v = eagle.view(String(req.params.t), req.user, req.visitor);
+  const c = pubCard(v.code); res.json({ ok: true, repeated: !!r0.repeated, ...v, card: c ? cards.publicCard(c) : null });
+});
+r.get('/og/eagle.jpg', wrap(async (req, res) => {
+  const file = path.join(ogDir, 'eagle-back.jpg');
+  if (!fs.existsSync(file)) {
+    fs.mkdirSync(ogDir, { recursive: true });
+    const back = await sharp(path.join(__dirname, '..', 'public', 'img', 'card-back.webp')).resize({ height: 600, fit: 'inside' }).jpeg({ quality: 86 }).toBuffer();
+    const meta = await sharp(back).metadata();
+    await sharp({ create: { width: 1200, height: 630, channels: 3, background: '#060c1e' } }).composite([{ input: back, left: Math.round((1200 - meta.width) / 2), top: Math.round((630 - meta.height) / 2) }]).jpeg({ quality: 85 }).toFile(file);
+  }
+  res.set('Cache-Control', 'public, max-age=86400').type('jpeg').sendFile(file);
+}));
+
+// Отправленная открытка (26.11.2026): ссылка на карту с посланием; превью — «Вам открытка!», без текста послания
+r.post('/api/postcards/shared', (req, res) => {
+  const b = req.body || {}; const c = pubCard(b.code);
+  if (!c || (c.is_demo && !req.showDemo)) return bad(res, 'not_found', 404);
+  out(res, pcshare.create(c, req.user, req.visitor, { design: b.design, clientKey: b.clientKey, token: b.token }), 201);
+});
+r.get('/api/postcards/shared/:t', (req, res) => {
+  const p = pcshare.get(String(req.params.t)); if (!p) return bad(res, 'not_found', 404);
+  res.set('Cache-Control', 'no-store').json({ card: p.card ? cards.publicCard(p.card, { withDetails: true }) : null, design: p.design });
+});
 r.post('/api/exchanges', exchangeQuota, (req, res) => {
   const b = req.body || {}; const c = pubCard(b.code);
   if (!c || (c.is_demo && !req.showDemo)) return bad(res, 'not_found', 404);
-  if (b.multi) return out(res, xgroups.create(c, req.user, req.visitor, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey }), 201); // «Отправить нескольким людям»
-  out(res, exchanges.create(c, req.user, req.visitor, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey, origin: ['fresh', 'forward', 'public'].includes(b.origin) ? b.origin : 'fresh' }), 201);
+  if (b.multi) return out(res, xgroups.create(c, req.user, req.visitor, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey, inviteToken: b.inviteToken }), 201); // «Отправить нескольким людям»
+  out(res, exchanges.create(c, req.user, req.visitor, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey, inviteToken: b.inviteToken, origin: ['fresh', 'forward', 'public'].includes(b.origin) ? b.origin : 'fresh' }), 201);
 });
 r.get('/api/exchanges', (req, res) => {
   const list = exchanges.mine(req.user, req.visitor, req.query.card ? String(req.query.card) : null);
@@ -1005,7 +1126,7 @@ r.get('/api/x/:token', (req, res) => {
 r.post('/api/x/:token/reply', exchangeQuota, (req, res) => {
   const b = req.body || {}; const c = pubCard(b.code);
   if (!c || (c.is_demo && !req.showDemo)) return bad(res, 'not_found', 404);
-  out(res, exchanges.reply(String(req.params.token), req.user, req.visitor, c, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey }), 201);
+  out(res, exchanges.reply(String(req.params.token), req.user, req.visitor, c, { text: b.text, name: b.name, question: b.question, clientKey: b.clientKey, inviteToken: b.inviteToken }), 201);
 });
 r.post('/api/x/:token/sent', (req, res) => out(res, exchanges.sent(String(req.params.token), req.user, req.visitor, String((req.body || {}).via || ''))));
 r.post('/api/x/:token/answer', answerQuota, (req, res) => {
@@ -1034,7 +1155,7 @@ r.patch('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, pers
 r.delete('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, personal.deleteCollection(req.user.id, req.params.id)));
 r.post('/api/me/collections/:id/cards', auth.requireUser, (req, res) => out(res, personal.toggle(req.user.id, req.params.id === 'favorites' ? 'favorites' : req.params.id, (req.body || {}).code, (req.body || {}).on !== false)));
 // после входа: обмены и колокольчик этого браузера — в аккаунт; личные данные гостя — по согласию (merge)
-r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id) }));
+r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id), meetingSubs: msubs.claim(req.visitor, req.user.id) }));
 r.put('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.saveImage(req.user.id, { ...(req.body || {}), id: req.params.id })));
 r.delete('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.deleteImage(req.user.id, req.params.id)));
 r.put('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, personal.savePostcard(req.user.id, { ...(req.body || {}), id: req.params.id })));
@@ -1053,19 +1174,29 @@ r.use(express.static(publicDir, {
   index: false,
   setHeaders: (res, file) => res.set('Cache-Control', /\.(js|css|html|json)$/.test(file) ? 'no-cache' : 'public, max-age=86400'),
 }));
-const indexHtml = () => fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8').replaceAll('{{BASE}}', B);
-let cachedIndex = null;
+const indexHtml = (base) => fs.readFileSync(path.join(publicDir, 'index.html'), 'utf8').replaceAll('{{BASE}}', base).replaceAll('{{SHARE}}', site.shareMeta());
+const cachedIndex = new Map(); // путь входа → index.html
 // Превью ссылок для мессенджеров (19.11.2026): у приглашения и публичной ссылки карты — сама иллюстрация и вопрос.
 // Никаких ответов и имён; запрос превью ничего не меняет в обмене и не считается открытием.
-const OG_DESC = 'Dialogue Cards — яркий повод для интересного разговора';
+const OG_DESC = 'Повод для интересного разговора';
 function ogFor(req) {
+  // главная: заголовок — «Dialogue Cards», описание — слоган, без повторов названия и без встреч (23.11.2026)
+  if (req.path === '/' || req.path === '') return { title: 'Dialogue Cards', home: true, image: `${baseUrl(req)}${req.site.base}/og/eagle.jpg`, url: `${site.shareUrl()}/` };
+  // «Глаз-алмаз»: в превью вопрос скрыт, картинка — рубашка карты
+  if (/^\/e\/[A-Za-z0-9_-]{22,40}\/?$/.test(req.path)) return { title: 'Проверим нашу наблюдательность?', desc: 'Рассмотри карту, запомни детали и ответь на вопрос. Потом сравним наши ответы.', image: `${baseUrl(req)}${req.site.base}/og/eagle.jpg`, url: `${baseUrl(req)}${req.site.base}${req.path}` };
+  // отправленная открытка (26.11.2026): «Вам открытка!», описание и название сайта — без повторов бренда; послание в превью не попадает
+  const pm = req.path.match(/^\/pc\/([A-Za-z0-9_-]{22,40})\/?$/);
+  if (pm) {
+    const p = pcshare.get(pm[1]); if (!p || !p.card || p.card.is_demo) return null;
+    return { title: 'Вам открытка!', desc: 'Откройте, чтобы увидеть карту и прочитать послание.', plainTitle: true, image: `${baseUrl(req)}${req.site.base}/og/${p.card.code}.jpg`, url: `${baseUrl(req)}${req.site.base}${req.path}` };
+  }
   const m = req.path.match(/^\/(x\/([A-Za-z0-9_-]{16,40})|play\/(DC-\d{4,6}))\/?$/);
   let code = m && m[3];
   let title = 'Что ты здесь видишь?';
   if (m && m[2]) { const x = db.prepare('SELECT card_id, question FROM exchanges WHERE invite_token = ? OR a_secret = ? OR b_secret = ? OR a_door = ?').get(m[2], m[2], m[2], m[2]) || xgroups.cardCodeOf(m[2]); code = x && (db.prepare('SELECT code FROM cards WHERE id = ?').get(x.card_id) || {}).code; if (x) title = exchanges.questionOf(x); }
   if (!code && req.path.startsWith('/library') && /^DC-\d{4,6}$/.test(String(req.query.card || ''))) code = String(req.query.card);
   const c = code && pubCard(code); if (!c || c.is_demo) return null;
-  return { code: c.code, title, image: `${baseUrl(req)}${B}/og/${c.code}.jpg`, url: `${baseUrl(req)}${B}${req.path}` };
+  return { code: c.code, title, image: `${baseUrl(req)}${req.site.base}/og/${c.code}.jpg`, url: `${baseUrl(req)}${req.site.base}${req.path}` };
 }
 const ESC_ATTR = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escAttr = (t) => String(t).replace(/[&<>"']/g, (ch) => ESC_ATTR[ch]);
@@ -1085,14 +1216,18 @@ r.get('/og/:code.jpg', wrap(async (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400').type('jpeg').sendFile(file);
 }));
 r.get('*', (req, res) => {
-  if (!cachedIndex || !config.isProduction) cachedIndex = indexHtml();
+  const base = req.site.base;
+  if (!cachedIndex.has(base) || !config.isProduction) cachedIndex.set(base, indexHtml(base));
+  const html = cachedIndex.get(base);
   const og = ogFor(req);
   if (og) {
-    const tags = `<meta property="og:type" content="website"><meta property="og:site_name" content="Dialogue Cards"><meta property="og:title" content="${escAttr(og.title)}"><meta property="og:description" content="${escAttr(OG_DESC)}"><meta property="og:image" content="${escAttr(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:url" content="${escAttr(og.url)}"><meta name="twitter:card" content="summary_large_image">`;
+    const tags = `<meta property="og:type" content="website">${og.home ? '' : '<meta property="og:site_name" content="Dialogue Cards">'}<meta property="og:title" content="${escAttr(og.title)}"><meta property="og:description" content="${escAttr(og.desc || OG_DESC)}"><meta property="og:image" content="${escAttr(og.image)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:url" content="${escAttr(og.url)}"><meta name="twitter:card" content="summary_large_image">`;
     // приглашение и личные ссылки — не для поисковиков
-    return res.set('Cache-Control', 'no-cache').set('X-Robots-Tag', 'noindex').type('html').send(cachedIndex.replace('</head>', () => `${tags}\n</head>`).replace(/<title>[^<]*<\/title>/, () => `<title>${escAttr(og.title)} · Dialogue Cards</title>`)); // функции: «$» в тексте вопроса — обычный символ
+    if (!og.home) res.set('X-Robots-Tag', 'noindex'); // главную индексировать можно
+    const page = og.plainTitle ? html.replace(/<meta name="description" content="[^"]*">/, () => `<meta name="description" content="${escAttr(og.desc)}">`) : html;
+    return res.set('Cache-Control', 'no-cache').type('html').send(page.replace('</head>', () => `${tags}\n</head>`).replace(/<title>[^<]*<\/title>/, () => (og.home ? '<title>Dialogue Cards</title>' : og.plainTitle ? `<title>${escAttr(og.title)}</title>` : `<title>${escAttr(og.title)} · Dialogue Cards</title>`))); // функции: «$» в тексте вопроса — обычный символ
   }
-  res.set('Cache-Control', 'no-cache').type('html').send(cachedIndex);
+  res.set('Cache-Control', 'no-cache').type('html').send(html);
 });
 
 r.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -1103,8 +1238,14 @@ r.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
   if (err instanceof multer.MulterError) return bad(res, err.code === 'LIMIT_FILE_SIZE' ? 'file_too_large' : 'upload_error');
   bad(res, 'server_error', 500);
 });
-app.use(B || '/', r);
-if (B) app.get('/', (req, res) => res.redirect(B + '/'));
+// Один и тот же набор адресов — на каждом входе: '/dialogue-cards' (портал) и '' (dialogue.cards); без SITE_URL — только BASE_PATH.
+// На своём домене старые адреса с /dialogue-cards/ ведут в корень (ссылки, скопированные с портала).
+if (config.siteUrl && site.appHost) {
+  app.use(config.siteBasePath, (req, res, next) => (String(req.get('host') || '').toLowerCase() === site.appHost ? res.redirect(301, '/' + req.originalUrl.slice(config.siteBasePath.length).replace(/^\/+/, '')) : next()));
+}
+for (const m of site.mounts()) app.use(m || '/', r);
+const B = site.mounts()[0];
+if (B && !config.siteUrl) app.get('/', (req, res) => res.redirect(B + '/'));
 
 if (require.main === module) {
   if (auth.ownerPasswordTooShort()) {

@@ -1,5 +1,5 @@
 import { lang, setLang } from './i18n.js';
-import { esc, tt, u, api, BASE, toast, errorText } from './util.js';
+import { esc, tt, u, shareLink, api, BASE, toast, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
 import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin } from './ui.js';
 import * as pub from './views/public.js';
@@ -7,6 +7,7 @@ import * as tool from './views/meeting-tool.js';
 import * as notif from './views/notify.js';
 import * as livePanel from './views/live-panel.js';
 import * as grp from './views/group.js';
+import * as onl from './views/online.js';
 import { syncPush } from './push.js';
 import * as meet from './views/meetings.js';
 import * as acc from './views/account.js';
@@ -20,6 +21,8 @@ import * as xch from './views/exchange.js';
 import * as personal from './personal.js';
 import * as pc from './views/postcard.js';
 import * as solo from './views/solo.js';
+import * as msgs from './views/messages.js';
+import * as ws from './views/workshops.js';
 
 const main = document.getElementById('app');
 let renderToken = 0;
@@ -35,6 +38,7 @@ const routes = [
   [/^\/postcard\/?$/, (ctx) => pc.postcard(ctx, null)],
   [/^\/postcard\/(DC-\d{4,6})\/?$/, pc.postcard],
   [/^\/me\/postcards\/?$/, pc.myPostcards],
+  [/^\/pc\/([A-Za-z0-9_-]{22,40})\/?$/, pc.received], // полученная открытка (26.11.2026)
   [/^\/me\/images\/?$/, solo.myImages],
   [/^\/play\/(DC-\d{4,6})\/?$/, xch.playPage],
   [/^\/bell\/?$/, xch.bellPage],
@@ -46,6 +50,8 @@ const routes = [
   [/^\/facilitator\/about\/?$/, pub.facilitatorAbout],
   [/^\/curator\/apply\/?$/, pub.curatorApply],
   [/^\/demo\/?$/, acc.demoRoles],
+  [/^\/terms\/authors\/?$/, pub.termsAuthors],
+  [/^\/terms\/authors\/(\d+)\/?$/, pub.termsAuthors],
   [/^\/terms\/?$/, pub.terms],
   [/^\/s\/([a-z0-9]{4,32})\/?$/, tool.collection],
   [/^\/meetings\/?$/, meet.search],
@@ -57,11 +63,13 @@ const routes = [
   [/^\/login\/?$/, acc.login],
   [/^\/me\/?$/, acc.profile],
   [/^\/artist\/?$/, artist.cabinet],
+  [/^\/artist\/about\/?$/, artist.about],
   [/^\/artist\/submit\/?$/, artist.submit],
   [/^\/artist\/works\/(\d+)\/?$/, artist.work],
   [/^\/curator\/?$/, cur.queue],
   [/^\/curator\/works\/(\d+)\/?$/, cur.review],
   [/^\/facilitator\/?$/, fac.cabinet],
+  [/^\/facilitator\/changes\/?$/, fac.changes],
   [/^\/facilitator\/apply\/?$/, fac.apply],
   [/^\/facilitator\/quiz\/?$/, fac.quiz],
   [/^\/facilitator\/collections\/?$/, coll.list],
@@ -71,10 +79,12 @@ const routes = [
   [/^\/facilitator\/m\/new\/?$/, fac.meetingEditor],
   [/^\/facilitator\/m\/(\d+)\/?$/, fac.meetingEditor],
   [/^\/group\/?$/, grp.choose],
+  [/^\/group\/online\/?$/, onl.choose],
   [/^\/group\/solo\/?$/, solo.hub],
   [/^\/group\/solo\/story\/?$/, grp.solo],
   [/^\/group\/solo\/connect\/?$/, solo.connect],
   [/^\/group\/solo\/eagle\/?$/, solo.eagle],
+  [/^\/e\/([A-Za-z0-9_-]{22,40})\/?$/, solo.eagleX],
   [/^\/group\/solo\/imagine\/?$/, solo.imagine],
   [/^\/about\/?$/, pub.about],
   [/^\/about\/flow\/?$/, pub.aboutFlow],
@@ -86,48 +96,85 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters)\/?$/, adm.section],
+  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings)\/?$/, adm.section],
+  [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
+  [/^\/me\/messages\/?$/, msgs.mine],
+  [/^\/workshops\/?$/, ws.page],
 ];
 
 const appPath = () => location.pathname.slice(BASE.length) || '/';
+// первое посещение этого браузера сразу по ссылке в обмен — гостевой вариант подвала на страницах обмена
+if (!storage.get('dc_seen')) { if (/^\/x\//.test(appPath())) storage.set('dc_via_invite', '1'); storage.set('dc_seen', '1'); }
 
 // Вверху внутренних страниц (19.11.2026) — слева домик (всегда на главную) и рядом стрелка «Назад», когда в приложении
 // есть предыдущий экран: она возвращает туда, откуда пришли, с прежней прокруткой. Без текста — с доступными названиями.
 // Если пришли извне, «Назад» ведёт к родительскому экрану (К играм, К чатам…), если он есть. Главная и встреча — без полосы.
 const depth = () => (history.state && history.state.depth) || 0;
 const PARENTS = [
-  [/^\/g\//, '/group', 'К играм', 'To games'],
+  [/^\/g\//, '/games', 'К играм', 'To games'],
+  [/^\/e\//, '/games', 'К играм', 'To games'],
   [/^\/group\/solo\/./, '/group/solo', 'Играть одному', 'Play solo'],
   [/^\/group\/solo\/?$/, '/games', 'К играм', 'To games'],
   [/^\/group\/?$/, '/games', 'К играм', 'To games'],
+  [/^\/group\/online\/?$/, '/games', 'К играм', 'To games'],
   [/^\/team\//, '/chats', 'К чатам', 'To chats'],
   [/^\/me\/notifications/, '/me', 'Профиль', 'Profile'],
-  [/^\/about\/flow/, '/about', 'О проекте', 'About'],
-  [/^\/me\/postcards/, '/me/collections?c=favorites', 'Избранное', 'Favourites'],
+  [/^\/me\/postcards/, '/me/collections', 'Мои подборки', 'My collections'],
   [/^\/me\/images/, '/me/collections', 'Мои подборки', 'My collections'],
   [/^\/me\/(exchanges|collections)/, '/me', 'Профиль', 'Profile'],
   [/^\/cards\//, '/library', 'Галерея', 'Gallery'],
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
-  [/^\/admin\/./, '/admin', 'Администрирование', 'Administration'],
+  [/^\/admin\/messages\/\d/, '/admin/messages', 'Сообщения', 'Messages'],
+  [/^\/admin\/./, '/admin', 'Кабинет администратора', 'Admin space'],
+  [/^\/me\/messages/, '/me', 'Профиль', 'Profile'],
+  [/^\/workshops/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
+  [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
 ];
+// Панель «домик / Назад» живёт рядом с <main>, а не внутри (23.11.2026): страницы игр перерисовывают свою область целиком,
+// и прежняя панель внутри исчезала после первого же действия («Запомнил», «Проверить») — выхода не было видно.
+const backBar = (() => { const el = document.createElement('div'); el.id = 'backbar'; main.parentNode.insertBefore(el, main); return el; })();
 function addBackLink(path, ctx) {
-  if (!ctx.alive() || path === '/' || document.body.classList.contains('live-mode') || main.querySelector('[data-back], [data-home]')) return;
-  // у страницы своя ссылка «← …» наверху — её не дублируем стрелкой, остаётся домик
-  const own = [...main.querySelectorAll('a, button')].slice(0, 4).some((x) => x.textContent.trim().startsWith('←'));
+  backBar.innerHTML = '';
+  if (!ctx.alive() || path === '/' || document.body.classList.contains('live-mode') || main.querySelector('[data-back], [data-home], [data-local]')) return;
+  // Единая стрелка «Назад» (26.11.2026): своя ссылка страницы «← …» наверху заменяется стандартной стрелкой без подписи
+  // (подпись остаётся для экранного диктора) и ведёт туда же; при переходе внутри приложения — шаг назад по истории.
+  const ownEl = [...main.querySelectorAll('a, button')].slice(0, 4).find((x) => x.tagName === 'A' && x.textContent.trim().startsWith('←'));
+  const own = !!ownEl;
   const par = PARENTS.find(([re]) => re.test(path));
   let back = '';
-  if (!own && depth() > 0) back = `<a class="nav-ic" data-back href="${u(par ? par[1] : '/')}" aria-label="${esc(tt('Назад', 'Back'))}" title="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a>`;
-  else if (!own && par) back = `<a class="nav-ic" data-local href="${u(par[1])}" aria-label="${esc(tt(par[2], par[3]))}" title="${esc(tt(par[2], par[3]))}">${ic.arrowLeft}</a>`;
-  main.insertAdjacentHTML('afterbegin', `<div class="wrap back-bar"><a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a>${back}</div>`);
+  if (ownEl) {
+    const label = ownEl.textContent.trim().replace(/^←\s*/, '') || tt('Назад', 'Back');
+    back = `<a class="nav-ic" ${depth() > 0 ? 'data-back' : 'data-local'} href="${esc(ownEl.getAttribute('href'))}" aria-label="${esc(label)}">${ic.arrowLeft}</a>`;
+    const host = ownEl.parentElement; ownEl.remove();
+    if (host && host !== main && !host.textContent.trim() && !host.querySelector('img, button, input')) host.remove();
+  } else if (depth() > 0) back = `<a class="nav-ic" data-back href="${u(par ? par[1] : '/')}" aria-label="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a>`;
+  else if (par) back = `<a class="nav-ic" data-local href="${u(par[1])}" aria-label="${esc(tt(par[2], par[3]))}">${ic.arrowLeft}</a>`;
+  // «Назад» ведёт туда же, куда домик (на главную), — оставляем только «Назад» (22.11.2026)
+  const backHome = back && (back.includes('data-back') ? prevPath === '/' : par && par[1] === '/');
+  const home = backHome ? '' : `<a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a>`;
+  backBar.innerHTML = `<div class="wrap back-bar">${home}${back}</div>`;
 }
-main.addEventListener('click', (e) => {
+backBar.addEventListener('click', (e) => {
   const a = e.target.closest('[data-back]');
   if (a && depth() > 0) { e.preventDefault(); e.stopPropagation(); history.back(); }
 }, true);
 
+let prevPath = null; let curPath = null;
+// Обработчики, которые страница вешает на общий <main> (ctx.main.addEventListener), живут только до следующей отрисовки
+// (23.11.2026): раньше они копились — например, «Запомнил» на новой карте «Глаз-алмаза» срабатывал и в обработчике прошлого
+// обмена и перерисовывал экран старым заданием. Постоянные обработчики приложения добавлены выше, до этой обёртки.
+let routeAbort = new AbortController();
+const baseAdd = EventTarget.prototype.addEventListener;
+main.addEventListener = function (type, fn, opts) {
+  const o = typeof opts === 'object' && opts ? { ...opts } : { capture: !!opts };
+  if (!o.signal) o.signal = routeAbort.signal;
+  return baseAdd.call(this, type, fn, o);
+};
 async function render() {
+  routeAbort.abort(); routeAbort = new AbortController(); backBar.innerHTML = '';
   const token = ++renderToken;
+  if (appPath() !== curPath) { prevPath = curPath; curPath = appPath(); }
   renderedPath = location.pathname;
   document.body.classList.remove('has-choice-bar');
   renderChrome();
@@ -198,7 +245,7 @@ export async function refreshUnread(force = false) {
   if (!force && Date.now() - unreadAt < 30000) return;
   if (navigator.onLine === false) return;
   unreadAt = Date.now();
-  try { const d = await api('/api/chats'); session.unread = d.rooms.reduce((n, r) => n + (r.unread || 0), 0); } catch { /* без счётчика */ }
+  try { const d = await api('/api/chats'); session.unread = d.rooms.reduce((n, r) => n + (r.unread || 0), 0); session.dmUnread = (d.direct && d.direct.unread) || 0; session.adminAttention = (d.direct && d.direct.adminThreads) || 0; } catch { /* без счётчика */ }
   draw();
 }
 window.dcRefreshUnread = refreshUnread;
@@ -232,6 +279,7 @@ function renderChrome() {
   const link = (href, ru, en, on) => `<a href="${u(href)}" class="${on ? 'on' : ''}">${esc(tt(ru, en))}</a>`;
   document.getElementById('nav').innerHTML =
     link('/library', 'Карты', 'Cards', p.startsWith('/library') || p.startsWith('/cards'))
+    + link('/games', 'Играть', 'Play', p.startsWith('/games') || p.startsWith('/group') || p.startsWith('/g/') || p.startsWith('/e/'))
     + link('/meetings', 'Встречи', 'Meetings', p.startsWith('/meetings') || p.startsWith('/m/'))
     + link('/start#join', 'Участвовать', 'Take part', p.startsWith('/start') || p.startsWith('/facilitator/about') || p.startsWith('/curator/apply'))
     + `<a href="${u('/chats')}" class="${p.startsWith('/chats') || p.startsWith('/team') ? 'on' : ''}">${esc(tt('Общение', 'Community'))}<span class="nav-badge" data-unread hidden></span></a>`;
@@ -249,8 +297,11 @@ function renderChrome() {
   const ls = document.getElementById('lang');
   ls.textContent = lang === 'ru' ? 'EN' : 'RU';
   ls.setAttribute('aria-label', lang === 'ru' ? 'Switch to English' : 'Переключить на русский');
+  // гость, впервые пришедший по ссылке в обмен: «Мои обмены» и «О проекте» — внизу самой страницы обмена (26.11.2026),
+  // в подвале их не повторяем, а «Найти встречу» в окнах обмена не показываем
+  const guestX = !session.user && /^\/x\//.test(p) && storage.get('dc_via_invite') === '1';
   document.getElementById('foot').innerHTML = `<span>© Dialogue Cards · Dialogue Flow</span>
-    <a href="${u('/start#join')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
+    ${guestX ? '' : `<a href="${u('/start')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>`}
     ${session.config.demoMode ? `<span>${esc(tt('Прототип в демо-режиме', 'Prototype in demo mode'))}</span>` : ''}`;
   const pill = document.getElementById('demo-pill');
   const demoOn = session.config.demoMode && (session.showDemo || (session.user && session.user.isDemo));
@@ -285,9 +336,10 @@ function mi(href, icon, ru, en, noteRu = '', noteEn = '', hl = false, badge = ''
 // «Поделиться приложением» (22.11.2026): публичный адрес главной, без параметров текущего экрана и личных обменов.
 // Закрытие системного меню ничего не меняет — человек остаётся на своём экране.
 async function shareApp() {
-  const url = `${location.origin}${u('/')}`;
-  const text = tt('Dialogue Cards — яркий повод для интересного разговора', 'Dialogue Cards — a bright reason for an interesting conversation');
-  if (navigator.share) { try { await navigator.share({ title: 'Dialogue Cards', text, url }); } catch { /* отмена */ } return; }
+  const url = shareLink('/');
+  // без повторов названия: адрес и превью уже показывают «Dialogue Cards» (23.11.2026)
+  const text = tt('Повод для интересного разговора', 'A reason for an interesting conversation');
+  if (navigator.share) { try { await navigator.share({ text, url }); } catch { /* отмена */ } return; }
   try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); }
   catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
 }
@@ -301,32 +353,35 @@ function openMenu() {
   // Рабочие кабинеты — только те, что доступны этому человеку. Администратор входит через обычный вход; в демо его кнопка — на экране «Демо-роли».
   const cabinets = [];
   if (s) {
-    if (hasRole('artist')) cabinets.push(mi('/artist', ic.brush, 'Кабинет художника', 'Artist space'));
+    // администратору — его кабинет первым (26.11.2026)
+    if (s.roles.includes('admin')) cabinets.push(mi('/admin', ic.shield, 'Кабинет администратора', 'Admin space', '', '', true, session.adminAttention ? String(session.adminAttention) : ''));
+    if (hasRole('artist')) cabinets.push(mi('/artist', ic.brush, 'Кабинет автора', 'Author space'));
     if (hasRole('facilitator')) cabinets.push(mi('/facilitator', ic.qr, 'Кабинет фасилитатора', 'Facilitator space'));
     if (hasRole('curator')) cabinets.push(mi('/curator', ic.check, 'Кабинет куратора', 'Curator space'));
   }
-  const demoRoles = [['guest', 'Участник', 'Participant'], ['artist', 'Художник', 'Artist'], ['curator', 'Куратор', 'Curator'], ['facilitator', 'Фасилитатор', 'Facilitator']];
+  const demoRoles = [['guest', 'Участник', 'Participant'], ['artist', 'Автор', 'Author'], ['curator', 'Куратор', 'Curator'], ['facilitator', 'Фасилитатор', 'Facilitator']];
   el.innerHTML = `<div class="panel" aria-label="${esc(tt('Меню', 'Menu'))}">
     <div class="head">
       ${s ? `<span class="ava">${avatar(s.publicName)}</span><div class="who"><b>${esc(s.publicName)}</b><span>${esc(rolesText(s.roles))}${s.isDemo ? ' · ' + esc(tt('демо', 'demo')) : ''}</span></div>`
-        : `<div class="who"><b>Dialogue Cards</b><span>${esc(tt('Иллюстрации для живого разговора', 'Illustrations for real conversation'))}</span></div>`}
+        : `<div class="who"><b>Dialogue Cards</b><span>${esc(tt('Гость', 'Guest'))}</span></div>`}
       <button class="icon-btn" type="button" data-close aria-label="${esc(tt('Закрыть', 'Close'))}">${ic.close}</button>
     </div>
-    ${mi('/about', ic.book || ic.cards, 'Что такое Dialogue Cards?', 'What is Dialogue Cards?')}
     ${mi('/library', ic.cards, 'Галерея карт', 'Card gallery')}
-    ${mi('/games', ic.dice, 'Играть', 'Play')}
+    ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
-    ${mi('/start#join', ic.people, 'Участвовать', 'Take part')}
-    ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
-    ${s ? `${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
-      <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
-      ${mi('/me', ic.user, 'Профиль', 'Profile')}
+    ${mi('/about', ic.book || ic.cards, 'О проекте', 'About the project')}
+    ${mi('/start#join', ic.people, 'Участвовать в проекте', 'Take part in the project')}
+    ${s ? `<div class="sec">${esc(tt('Моё', 'Mine'))}</div>
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
       ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
+      ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
+      ${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
+      <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
+      ${mi('/me', ic.user, 'Профиль', 'Profile')}
       ${mi('/me/notifications', ic.bell, 'Уведомления', 'Notifications')}
-      ${hasRole('admin') ? mi('/admin', ic.shield, 'Администрирование', 'Administration', '', '', true) : ''}`
+      ${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration', '', '', false, session.dmUnread ? String(session.dmUnread) : '')}`
     : `<div class="sec">${esc(tt('Этот браузер', 'This browser'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
-      <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi('/login', ic.user, 'Войти', 'Sign in', '', '', true)}`}
+      <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi('/login', ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>
       <div class="chips">${demoRoles.map(([k, ru, en]) => `<button class="chip" type="button" data-demo="${k}">${esc(tt(ru, en))}</button>`).join('')}</div>

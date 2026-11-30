@@ -1,27 +1,29 @@
 // Обмен с другом (/x/<ссылка>), колокольчик (/bell), «Мои обмены», «Мои подборки» (18.11.2026).
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, toast, storage, fmtDate, cityCase } from '../util.js';
+import { esc, tt, u, shareLink, api, errorText, toast, storage, fmtDate, cityCase } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
 import { openViewer } from '../viewer.js';
-import { shareInvite, friendText, storyText, SLOGAN, sendButton, send, STORY_APPS, saveImage, openStoryApp } from '../share.js';
-import { pushSupport, enablePush } from '../push.js';
+import { SLOGAN, sendButton, sendInvite, copyInvite, saveImage, sendStoryAsk } from '../share.js';
+import { pushSupport, enablePush, currentSubscription } from '../push.js';
 import { storyCanvas } from '../story.js';
 import * as personal from '../personal.js';
+import { bellText } from '../bell-i18n.js';
 
 // «для Ани», «для Бориса»: простые правила склонения одного слова; не вышло — без имени
 const forName = (n) => { const g = n && /^[А-ЯЁ][а-яё]+$/.test(n) ? cityCase(n, 'gen') : null; return g || (n && /^[A-Z][a-z]+$/.test(n) ? n : null); };
 const when = (iso) => fmtDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-const ZOOM = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M10 19H5v-5M19 5l-6 6M5 19l6-6"/></svg>';
-const cardBtn = (c, cls = '') => `<button type="button" class="live-card-btn ${cls}" data-zoom aria-label="${esc(tt('Рассмотреть карту на весь экран', 'View the card full screen'))} ${esc(c.code)}"><img class="live-card" src="${esc(c.full || c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"><span class="zoom-ic" aria-hidden="true">${ZOOM}</span></button>`;
-// сведения о карте (художник, номер) — не главная информация: компактно, за значком ⓘ
+// 26.11.2026: отдельного значка раскрытия нет — карта открывается на весь экран нажатием на неё
+const cardBtn = (c, cls = '') => `<button type="button" class="live-card-btn ${cls}" data-zoom aria-label="${esc(tt('Рассмотреть карту на весь экран', 'View the card full screen'))} ${esc(c.code)}"><img class="live-card" src="${esc(c.full || c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"></button>`;
+// сведения о карте (автор, номер) — не главная информация: компактно, за значком ⓘ
 // вопрос другу (20.11.2026): стандартный — на языке интерфейса, изменённый — как написал отправитель
-const DEFAULT_Q = 'Что тебе откликается в этой карте?';
-const defaultQ = () => tt(DEFAULT_Q, 'What resonates with you in this card?');
+// 23.11.2026: вопрос по умолчанию — как на главной («Что ты здесь видишь?»); «Что тебе откликается…» остаётся среди вопросов «Для себя»
+const DEFAULT_Q = 'Что ты здесь видишь?';
+const defaultQ = () => tt(DEFAULT_Q, 'What do you see here?');
 const questionText = (q) => (!q || q === DEFAULT_Q ? defaultQ() : q);
 const withInfo = (c, cls) => `<div class="card-with-info">${cardBtn(c, cls)}${authorLine(c)}</div>`;
-const authorLine = (c) => `<details class="card-info"><summary aria-label="${esc(tt('Сведения о карте', 'About the card'))}" title="${esc(tt('Сведения о карте', 'About the card'))}"><span aria-hidden="true">i</span></summary><p class="small muted">${c.author ? `${esc(tt('Художник', 'Artist'))}: ${esc(c.author)} · ` : ''}${esc(c.code)}</p></details>`;
-const cardShareUrl = (c) => `${location.origin}${u('/play/' + c.code)}`; // публичная ссылка карты: каждый начинает свой обмен
-const playUrl = (c) => `${location.origin}${u('/play/' + c.code)}`;
+const authorLine = (c) => `<details class="card-info"><summary aria-label="${esc(tt('Сведения о карте', 'About the card'))}" title="${esc(tt('Сведения о карте', 'About the card'))}"><span aria-hidden="true">i</span></summary><p class="small muted">${c.author ? `${esc(tt('Автор', 'Author'))}: ${esc(c.author)} · ` : ''}${esc(c.code)}</p></details>`;
+const cardShareUrl = (c) => shareLink('/play/' + c.code); // публичная ссылка карты: каждый начинает свой обмен
+const playUrl = (c) => shareLink('/play/' + c.code);
 
 export async function page(ctx, token) {
   loading(ctx.main);
@@ -46,11 +48,22 @@ export async function page(ctx, token) {
       ${ui.err ? `<p class="field-error" role="alert">${esc(ui.err)}</p>` : ''}
       <button class="btn yellow big" type="submit" ${ui.busy ? 'disabled' : ''}>${esc(ui.busy ? tt('Отправляем…', 'Sending…') : groupNote ? tt('Ответить и увидеть ответы', 'Answer and see the answers') : tt('Ответить и увидеть ответ друга', 'Answer and see your friend’s answer'))}</button></form>`;
   const asks = () => `<p class="x-asks">${esc(v.fromName && v.fromName !== 'Друг' ? tt(`${v.fromName} спрашивает:`, `${v.fromName} asks:`) : tt('Тебя спрашивают:', 'You are asked:'))}</p><h1 class="x-h x-question">${esc(questionText(v.question))}</h1>`;
-  const signinHint = () => (session.user ? '' : `<a class="btn sm light x-signin" href="${u('/login?next=' + encodeURIComponent(location.pathname))}">${esc(tt('Войти, чтобы видеть обмены на других устройствах', 'Sign in to see your exchanges on other devices'))}</a>`);
-  const storyBtn = () => `<a class="btn yellow big x-story-btn" href="${u(`/x/${token}/story`)}">${esc(tt('Поделиться в сторис', 'Share in stories'))}</a>`;
-  const moreBtns = (c) => `<div class="x-next">
-      <a class="btn light" href="${u('/play/' + c.code + '?origin=forward')}">${esc(tt('Отправить эту карту ещё кому-то', 'Send this card to someone else'))}</a>
-      <a class="btn light" href="${u('/play/' + c.code + '?multi=1')}">${esc(tt('Отправить нескольким людям', 'Send to several people'))}</a></div>`;
+  const signinHint = () => (session.user ? '' : `<a class="x-signin" href="${u('/login?next=' + encodeURIComponent(location.pathname))}">${esc(tt('Войти, чтобы видеть свои обмены на других устройствах', 'Sign in to see your exchanges on other devices'))}</a>`);
+  // Сторис (26.11.2026): кнопка зависит от состояния одного общего согласия — у обоих участников одинаково
+  const storyBtn = () => {
+    const st = v.story || {};
+    if (isGroup) return `<a class="btn yellow big x-story-btn" href="${u(`/x/${token}/story`)}">${esc(tt('Создать картинку для сторис', 'Create an image for stories'))}</a>`;
+    const [label, cls] = st.ready ? [tt('Сохранить картинку для сторис', 'Save the image for stories'), 'yellow']
+      : st.me === 'agreed' ? [tt('Ждём согласия друга', 'Waiting for your friend to agree'), 'light']
+      : st.proposedBy === 'other' ? [tt('Согласиться поделиться в сторис', 'Agree to share in stories'), 'yellow']
+      : [tt('Предложить поделиться в сторис', 'Offer to share in stories'), 'yellow'];
+    return `<a class="btn ${cls} big x-story-btn" href="${u(`/x/${token}/story`)}">${esc(label)}</a>`;
+  };
+  // 26.11.2026: «Задать встречный вопрос» — тому же человеку, с этой же картой или другой; «ещё кому-то» — второстепенная
+  const moreBtns = (c, secret) => `<div class="x-next">
+      ${secret ? `<a class="btn light x-reply" href="${u('/play/' + c.code + '?reply=' + encodeURIComponent(secret))}">${esc(tt('Задать встречный вопрос', 'Ask a question back'))}</a>
+      <p class="vb-note x-center x-reply-note">${esc(tt('С этой же картой или', 'With this card or'))} <a href="${u('/library?play=friend&reply=' + encodeURIComponent(secret))}">${esc(tt('выбрать другую', 'choose another one'))}</a></p>` : ''}
+      <a class="btn light" href="${u('/play/' + c.code + '?origin=forward')}">${esc(tt('Отправить эту карту ещё кому-то', 'Send this card to someone else'))}</a></div>`;
 
   function draw() {
     clearInterval(poll);
@@ -65,21 +78,23 @@ export async function page(ctx, token) {
         ${answerForm('')}
         <p class="vb-note">${esc(SLOGAN())}. ${esc(tt('Регистрация не нужна.', 'No sign-up needed.'))}</p>`;
     } else if (!v.answered) {
-      body = `<h1 class="x-h">${esc(tt('Ждём ответа друга', 'Waiting for your friend'))}</h1>${withInfo(c)}
-        <div class="pair one"><div><b>${esc(tt('Твой ответ', 'Your answer'))}</b>${esc(v.myText)}</div></div>
-        <p class="vb-note">${esc(tt('Друг увидит твой ответ, когда напишет свой. Тогда здесь появятся оба ответа и придёт уведомление.', 'Your friend will see your answer once they write theirs. Then both answers appear here and you get a notification.'))}</p>
-        ${sendButton('data-sinv-send', tt('Отправить приглашение ещё раз', 'Send the invitation again'))}
-        ${notifyHtml()}${signinHint()}${navRow()}`;
+      body = `<h1 class="x-h x-center">${esc(tt('Ждём ответа друга', 'Waiting for your friend'))}</h1>${withInfo(c)}
+        <div class="pair one"><div><b>${esc(tt('Твой вопрос', 'Your question'))}</b>${esc(questionText(v.question))}</div><div><b>${esc(tt('Твой ответ', 'Your answer'))}</b>${esc(v.myText)}</div></div>
+        <p class="vb-note x-center"><span>${esc(tt('Друг увидит твой ответ, когда напишет свой.', 'Your friend will see your answer once they write theirs.'))}</span><br><span>${esc(tt('Здесь появятся оба ответа', 'Both answers will appear here'))}</span></p>
+        ${sendButton('data-sinv-send', tt('Отправить вопрос ещё раз', 'Send the question again'))}
+        ${notifyHtml()}${navRow()}`;
       poll = setInterval(async () => { if (!ctx.alive()) return clearInterval(poll); if (document.visibilityState !== 'visible' || navigator.onLine === false) return; try { await load(); if (v.answered) draw(); } catch { /* */ } }, 15000);
     } else {
       const nextRound = (v.rounds || []).some((r) => r.round > v.round);
       const rounds = (v.rounds || []).length > 1 ? `<nav class="rounds small" aria-label="${esc(tt('Раунды разговора', 'Rounds of the conversation'))}">${v.rounds.map((r) => r.current ? `<b>${esc(tt(`Раунд ${r.round}`, `Round ${r.round}`))}</b>` : r.secret ? `<a href="${u('/x/' + r.secret)}">${esc(tt(`Раунд ${r.round}`, `Round ${r.round}`))}${r.answered ? '' : ' · ' + esc(tt('ждёт ответа', 'waiting'))}</a>` : `<span class="muted">${esc(tt(`Раунд ${r.round}`, `Round ${r.round}`))}</span>`).join(' · ')}</nav>` : '';
-      body = `${rounds}<div class="x-result"><h1 class="x-h">${esc(tt('Одна карта, два взгляда', 'One card, two views'))}</h1>${withInfo(c, 'sm')}
-        <p class="x-asked"><span class="muted">${esc(tt('Вопрос', 'Question'))}:</span> ${esc(questionText(v.question))}</p>
+      // 26.11.2026: наверху — сам вопрос (без слова «Вопрос»), затем карта и оба ответа с именами
+      body = `${rounds}<div class="x-result"><h1 class="x-h x-question">${esc(questionText(v.question))}</h1>${withInfo(c, 'sm')}
         <div class="pair"><div><b>${esc(v.myName || tt('Ты', 'You'))}</b>${esc(v.myText)}</div><div><b>${esc(v.otherName || tt('Друг', 'Friend'))}</b>${esc(v.otherText)}</div></div></div>
         ${storyBtn()}
-        ${v.role === 'b' && !nextRound ? `<a class="btn x-replycard" href="${u('/play?reply=' + encodeURIComponent(v.secret))}">${esc(tt('Ответить своей картой', 'Reply with your own card'))}</a>` : ''}
-        ${moreBtns(c)}${signinHint()}${navRow()}`;
+        ${moreBtns(c, nextRound ? null : v.secret)}${signinHint()}${navRow(v.role === 'b')}`;
+      // согласие на сторис меняется у друга — кнопка у обоих показывает одно и то же состояние
+      const sk = () => JSON.stringify(v.story || {});
+      if (!(v.story && v.story.ready)) { const was = sk(); poll = setInterval(async () => { if (!ctx.alive()) return clearInterval(poll); if (document.visibilityState !== 'visible' || navigator.onLine === false) return; try { await load(); if (sk() !== was) draw(); } catch { /* */ } }, 15000); }
     }
     ctx.main.innerHTML = `<div class="wrap page narrow stack x-page">${body}</div>`;
     wire();
@@ -93,14 +108,13 @@ export async function page(ctx, token) {
     }
     poll = setInterval(async () => { if (!ctx.alive()) return clearInterval(poll); if (document.visibilityState !== 'visible' || navigator.onLine === false) return; try { const n = v.answers.length; await load(); if (v.answers.length !== n) draw(); } catch { /* */ } }, 20000);
     const owner = v.role === 'owner';
-    return `<div class="x-result"><h1 class="x-h">${esc(tt('Одна карта, разные взгляды', 'One card, different views'))}</h1>${withInfo(c, 'sm')}
-        <p class="x-asked"><span class="muted">${esc(tt('Вопрос', 'Question'))}:</span> ${esc(questionText(v.question))}</p>
+    return `<div class="x-result"><h1 class="x-h x-question">${esc(questionText(v.question))}</h1>${withInfo(c, 'sm')}
         <div class="pair many">${v.answers.map((a) => `<div class="${a.me ? 'me' : ''}"><b>${esc(a.me ? tt('Ты', 'You') : a.name || tt('Участник', 'Participant'))}</b>${esc(a.text)}</div>`).join('')}</div>
         ${owner && !v.count ? `<p class="vb-note" style="text-align:center">${esc(tt('Пока никто не ответил. Ответы появятся здесь, и придёт уведомление.', 'No answers yet. They will appear here, and you will get a notification.'))}</p>` : ''}</div>
-      ${owner ? `<div class="x-invite"><button class="btn yellow big" type="button" data-copy-invite>${esc(tt('Скопировать ссылку-приглашение', 'Copy the invitation link'))}</button>
+      ${owner ? `<div class="x-invite"><button class="btn yellow big" type="button" data-copy-invite>${esc(tt('Скопировать приглашение', 'Copy the invitation'))}</button>
         ${sendButton('data-sinv-send', tt('Отправить', 'Send'))}</div>` : ''}
-      ${v.count ? `<a class="btn x-story-btn" href="${u(`/x/${token}/story`)}">${esc(tt('Поделиться в сторис', 'Share in stories'))}</a>` : ''}
-      ${moreBtns(c)}${signinHint()}${navRow()}`;
+      ${v.count ? storyBtn() : ''}
+      ${moreBtns(c, null)}${signinHint()}${navRow(!owner)}`;
   }
   function wire() {
     const $ = (q) => ctx.main.querySelector(q);
@@ -118,15 +132,16 @@ export async function page(ctx, token) {
         ui.busy = false; draw(); window.scrollTo(0, 0);
       };
     }
-    const si = $('[data-sinv-send]'); if (si) si.onclick = async () => { const k = await send(`${location.origin}${u('/x/' + v.invite)}`, friendText()); if (k && !isGroup) markSent(v.secret, k); };
-    const ci = $('[data-copy-invite]'); if (ci) ci.onclick = () => shareInvite('copy', `${location.origin}${u('/x/' + v.invite)}`, friendText(), tt('Ссылка-приглашение скопирована', 'Invitation link copied'));
+    const si = $('[data-sinv-send]'); if (si) si.onclick = async () => { const k = await sendInvite(shareLink('/x/' + v.invite)); if (k && !isGroup) markSent(v.secret, k); };
+    const ci = $('[data-copy-invite]'); if (ci) ci.onclick = () => copyInvite(shareLink('/x/' + v.invite));
     wireNotify(ctx.main);
   }
   draw();
 }
 
-// Нижняя навигация страниц обмена (21.11.2026): «Мои обмены», «О проекте», «Найти встречу» — в одну строку и на телефоне.
-const navRow = () => `<nav class="x-nav" aria-label="${esc(tt('Дальше', 'More'))}"><a class="x-nav-main" href="${u('/me/exchanges')}">${esc(tt('Мои обмены', 'My exchanges'))}</a><a href="${u('/about')}">${esc(tt('О проекте', 'About'))}</a><a href="${u('/meetings')}">${esc(tt('Найти встречу', 'Find a meeting'))}</a></nav>`;
+// Нижняя навигация страниц обмена (26.11.2026): только «Мои обмены» — и у гостя (обмены этого браузера доступны без входа).
+// Получателю, пришедшему по приглашению впервые, — небольшая ссылка «О проекте» после основного действия.
+const navRow = (recipient = false) => `<nav class="x-nav" aria-label="${esc(tt('Дальше', 'More'))}"><a class="x-nav-main" href="${u('/me/exchanges')}">${esc(tt('Мои обмены', 'My exchanges'))}</a>${recipient && !session.user && storage.get('dc_via_invite') === '1' ? `<a class="x-nav-about" href="${u('/start')}">${esc(tt('О проекте', 'About the project'))}</a>` : ''}</nav>`;
 
 // ---------- «Поделиться в Instagram Stories» (21.11.2026): отдельный экран ----------
 // С ответами — только после согласия обоих на показанный макет (с выбранными фрагментами). До этого и в общем обмене —
@@ -164,17 +179,22 @@ export async function storyPage(ctx, token) {
     const aText = me === 'a' ? ui.frag && ui.frag.mine : ui.frag && ui.frag.other; const bText = me === 'a' ? ui.frag && ui.frag.other : ui.frag && ui.frag.mine;
     const full = { a: me === 'a' ? v.myText : v.otherText, b: me === 'a' ? v.otherText : v.myText };
     const cut = (f, t) => (f && t && f !== t ? `${t.startsWith(f) ? '' : '… '}${f}${t.endsWith(f) ? '' : ' …'}` : f);
-    ui.canvas = await storyCanvas(ui.cardOnly ? { card: v.card, author: v.card.author } : { card: v.card, author: v.card.author, aName, aText: cut(aText, full.a), bName, bText: cut(bText, full.b) });
+    // язык макета — как у предложившего (у обоих участников одна и та же картинка); до предложения — свой
+    const L = s().proposedBy ? (s().lang || 'ru') : lang;
+    ui.L = L;
+    ui.canvas = await storyCanvas(ui.cardOnly ? { card: v.card, author: v.card.author, L } : { card: v.card, author: v.card.author, question: v.question, aName, aText: cut(aText, full.a), bName, bText: cut(bText, full.b), L });
     ui.preview = ui.canvas.toDataURL('image/png');
+    ui.blob = null; ui.canvas.toBlob((b) => { ui.blob = b; }, 'image/png'); // готово заранее: меню на iPhone открывается только сразу по нажатию
     if (!ctx.alive()) return;
     const st = s();
     const ready = ui.cardOnly || st.ready;
     let acts;
     if (ready) {
-      acts = `<button class="btn yellow big" type="button" data-save-story>${esc(tt('Сохранить картинку', 'Save the image'))}</button>
+      acts = `<p class="st-lead"><span>${esc(tt('Сохрани картинку.', 'Save the image.'))}</span><br><span>${esc(tt('Открой её в Instagram Stories.', 'Open it in Instagram Stories.'))}</span></p>
+        <button class="btn yellow big" type="button" data-save-story>${esc(tt('Сохранить картинку для сторис', 'Save the image for stories'))}</button>
         <p class="vb-note st-hint" role="status"></p>
         <div class="st-rows">
-          <div class="st-row"><button class="st-act" type="button" data-copy-sticker>${esc(tt('Создать стикер-ссылку на карту', 'Create a link sticker for the card'))}</button>${ui.copied === 'sticker' ? `<p class="st-tip">${esc(tt('Ссылка скопирована. В Instagram открой «Стикеры» → «Ссылка» и вставь её. Зритель откроет эту же карту и сможет ответить.', 'Link copied. In Instagram open “Stickers” → “Link” and paste it. Viewers will open this same card and can answer.'))}</p>` : ''}</div>
+          <div class="st-row"><button class="st-act" type="button" data-copy-sticker>${esc(tt('Создать стикер-ссылку на карту для Stories', 'Create a link sticker to the card for Stories'))}</button>${ui.copied === 'sticker' ? `<p class="st-tip">${esc(tt('Ссылка скопирована. В Instagram Stories открой стикеры, выбери «Ссылка» и вставь адрес.', 'Link copied. In Instagram Stories open stickers, choose “Link” and paste the address.'))}</p>` : ''}</div>
           <div class="st-row"><button class="st-act" type="button" data-copy-handle>${esc(tt('Передать привет создателям', 'Say hello to the creators'))}</button>${ui.copied === 'handle' ? `<p class="st-tip">${esc(tt('В Instagram открой «Стикеры» → «Упоминание», вставь @dialogue.cards и выбери наш профиль. Так мы сможем увидеть твою сторис.', 'In Instagram open “Stickers” → “Mention”, paste @dialogue.cards and choose our profile. That way we can see your story.'))}</p>` : ''}</div>
         </div>
         ${!isGroup && ui.cardOnly && !st.ready ? `<button class="link-btn" type="button" data-with-answers>${esc(tt('Вернуться к варианту с ответами', 'Back to the version with answers'))}</button>` : ''}`;
@@ -183,11 +203,11 @@ export async function storyPage(ctx, token) {
         <button class="btn light" type="button" data-resend>${esc(tt('Отправить ссылку на согласование ещё раз', 'Send the approval link again'))}</button>
         <button class="link-btn" type="button" data-card-only>${esc(tt('Поделиться только картой без текста', 'Share only the card without text'))}</button>`;
     } else if (st.proposedBy === 'other') {
-      acts = `<button class="btn yellow big" type="button" data-agree ${ui.busy ? 'disabled' : ''}>${esc(tt('Согласен поделиться', 'I agree to share'))}</button>
+      acts = `<button class="btn yellow big" type="button" data-agree ${ui.busy ? 'disabled' : ''}>${esc(tt('Согласиться поделиться в сторис', 'Agree to share in stories'))}</button>
         <button class="link-btn" type="button" data-decline>${esc(tt('Не публиковать мой ответ', 'Do not post my answer'))}</button>
         <button class="link-btn" type="button" data-card-only>${esc(tt('Поделиться только картой без текста', 'Share only the card without text'))}</button>`;
     } else {
-      acts = `<button class="btn yellow big" type="button" data-propose ${ui.busy ? 'disabled' : ''}>${esc(tt('Подтвердить и предложить другу', 'Confirm and invite your friend'))}</button>
+      acts = `<button class="btn yellow big" type="button" data-propose ${ui.busy ? 'disabled' : ''}>${esc(tt('Предложить поделиться в сторис', 'Offer to share in stories'))}</button>
         <button class="link-btn" type="button" data-card-only>${esc(tt('Поделиться только картой без текста', 'Share only the card without text'))}</button>`;
     }
     const pick = (who, text) => {
@@ -196,14 +216,26 @@ export async function storyPage(ctx, token) {
         ${opts.map((o, i) => `<label class="check"><input type="radio" name="fr-${who}" value="${i}" ${ui.frag[who] === o ? 'checked' : ''} data-frag="${who}"> <span>${esc(o)}</span></label>`).join('')}</fieldset>`;
     };
     ctx.main.innerHTML = `<div class="wrap page narrow stack st-page">
-      <h1 class="st-title">${esc(tt('Поделиться в Instagram Stories', 'Share in Instagram Stories'))}</h1>
+      <h1 class="st-title">${esc(tt('Картинка для Instagram Stories', 'Image for Instagram Stories'))}</h1>
+      ${ui.cardOnly ? '' : `<p class="st-lead">${esc(tt('Так будут выглядеть ваши ответы в сторис.', 'This is how your answers will look in stories.'))}</p>`}
+      ${ready ? '' : `<p class="st-lead">${esc(tt('Когда вы оба согласитесь, картинку можно будет сохранить и опубликовать в Instagram Stories', 'Once you both agree, you can save the image and post it in Instagram Stories'))}</p>`}
       <img class="story-prev" src="${ui.preview}" alt="${esc(ui.cardOnly ? tt('Макет для сторис: карта без ответов', 'Story layout: the card without answers') : tt('Макет для сторис: карта и два ответа', 'Story layout: the card and two answers'))}">
       ${canChoose() ? `${pick('mine', v.myText)}${pick('other', v.otherText)}` : ''}
       <div class="st-acts">${acts}</div>
     </div>`;
     wire();
+    // ждём решения друга: состояние обновляется само, без перезагрузки страницы
+    clearInterval(ui.poll);
+    if (!ready && !isGroup) {
+      const was = JSON.stringify(s());
+      ui.poll = setInterval(async () => {
+        if (!ctx.alive()) return clearInterval(ui.poll);
+        if (document.visibilityState !== 'visible' || navigator.onLine === false || ui.busy) return;
+        try { const nv = await api(`/api/x/${encodeURIComponent(token)}`); if (JSON.stringify(nv.story || {}) !== was) { v = nv; initFrag(); render(); } } catch { /* */ }
+      }, 15000);
+    }
   }
-  const otherLink = () => `${location.origin}${u(`/x/${v.story.otherDoor}/story`)}`;
+  const otherLink = () => shareLink(`/x/${v.story.otherDoor}/story`);
   async function act(action, extra = {}) {
     ui.busy = true;
     try { const r = await api(`/api/x/${encodeURIComponent(token)}/story`, { method: 'POST', body: { action, hash: v.story.hash, ...extra } }); v = r.exchange; }
@@ -219,19 +251,25 @@ export async function storyPage(ctx, token) {
     if (pr) pr.onclick = async () => {
       // одно нажатие: согласие на этот макет и сразу системное меню отправки ссылки на согласование (без второго «Отправить»)
       const link = otherLink(); const frag = { mine: ui.frag.mine, other: ui.frag.other };
-      const body = v.role === 'a' ? { a: frag.mine, b: frag.other } : { a: frag.other, b: frag.mine };
-      const sending = send(link, storyText()); // меню открывается сразу по нажатию; согласие сохраняется параллельно
+      const body = { ...(v.role === 'a' ? { a: frag.mine, b: frag.other } : { a: frag.other, b: frag.mine }), lang: ui.L || lang };
+      const sending = sendStoryAsk(link); // меню открывается сразу по нажатию; согласие сохраняется параллельно
       await act('propose', { frag: body });
       const k = await sending; if (k) { storage.set(sentKey(), v.story.hash); }
       render();
     };
-    const rs = $('[data-resend]'); if (rs) rs.onclick = async () => { const k = await send(otherLink(), storyText()); if (k) storage.set(sentKey(), v.story.hash); };
+    const rs = $('[data-resend]'); if (rs) rs.onclick = async () => { const k = await sendStoryAsk(otherLink()); if (k) storage.set(sentKey(), v.story.hash); };
     const ag = $('[data-agree]'); if (ag) ag.onclick = async () => { await act('agree'); render(); };
     const dc = $('[data-decline]'); if (dc) dc.onclick = async () => { await act('decline'); ui.cardOnly = true; render(); };
     const ss = $('[data-save-story]');
     if (ss) ss.onclick = async () => {
-      const blob = await new Promise((res) => ui.canvas.toBlob(res, 'image/png'));
-      await saveImage(blob, `dialogue-cards-${v.card.code}-stories.png`, (t) => { const h = $('.st-hint'); if (h) h.textContent = t; });
+      const blob = ui.blob || await new Promise((res) => ui.canvas.toBlob(res, 'image/png'));
+      const r = await saveImage(blob, `dialogue-cards-${v.card.code}-stories.png`, () => {});
+      // подтверждаем только то, что произошло; Instagram человек открывает сам
+      const h = $('.st-hint'); if (!h) return;
+      h.textContent = r === 'menu' ? tt('Если выбрал «Сохранить изображение», картинка в «Фото» — выбери её при создании Stories в Instagram.', 'If you chose “Save Image”, it is in Photos — pick it when you create a Story in Instagram.')
+        : r === 'cancel' ? tt('Сохранение отменено. Можно попробовать ещё раз.', 'Saving was cancelled. You can try again.')
+        : r === 'overlay' ? tt('Нажми и удерживай картинку, выбери «Сохранить в Фото», затем выбери её при создании Stories.', 'Press and hold the image, choose “Save to Photos”, then pick it when you create a Story.')
+        : tt('Картинка скачана в «Загрузки» — выбери её при создании Stories в Instagram.', 'The image is in Downloads — pick it when you create a Story in Instagram.');
     };
     const cs = $('[data-copy-sticker]'); if (cs) cs.onclick = async () => { if (await copyText(playUrl(v.card))) { ui.copied = 'sticker'; render(); } };
     const ch = $('[data-copy-handle]'); if (ch) ch.onclick = async () => { if (await copyText(STICKER_HANDLE)) { ui.copied = 'handle'; render(); } };
@@ -253,25 +291,33 @@ function autogrow(t) {
 
 const markSent = (secret, via) => api(`/api/x/${encodeURIComponent(secret)}/sent`, { method: 'POST', body: { via } }).catch(() => {});
 
-// «Сообщить, когда друг ответит?» — только по действию человека и с учётом того, что умеет браузер
-function notifyHtml() {
+// Уведомление об ответе (26.11.2026): один блок без повторов. Включены на деле (разрешение браузера и подписка этого
+// устройства на сервере) — одна строка «Сообщим, когда друг ответит». Иначе — предложение включить, без обещаний заранее.
+async function pushOn() {
+  if (!session.user || pushSupport() !== 'granted') return false;
+  try { const [sub, st] = await Promise.all([currentSubscription(), api('/api/push')]); return !!sub && (st.subscriptions || []).some((x) => x.endpoint === sub.endpoint); } catch { return false; }
+}
+function notifyHtml(on = null) {
   const sup = pushSupport();
+  if (on === null) return '<div class="x-notify" data-notify-box aria-live="polite"></div>'; // состояние проверяется сразу после показа
+  if (on) return `<p class="vb-note x-center x-notify-on" data-notify-box>${esc(tt('Сообщим, когда друг ответит', 'We’ll let you know when your friend answers'))}</p>`;
   let inner;
-  if (!session.user) inner = `<p class="vb-note">${esc(tt('Ответ появится здесь и в уведомлениях этого браузера. Чтобы получать уведомление на телефон, войдите — займёт минуту.', 'The answer will appear here and in this browser’s notifications. To get a phone notification, sign in — it takes a minute.'))}</p><a class="btn sm light" href="${u('/login?next=' + encodeURIComponent(location.pathname))}">${esc(tt('Войти', 'Sign in'))}</a>`;
-  else if (sup === 'ios-home') inner = `<p class="vb-note">${esc(tt('На iPhone уведомления приходят, если добавить D-Cards на экран «Домой» (Поделиться → На экран «Домой») и открыть оттуда. Без этого ответ будет в уведомлениях приложения.', 'On iPhone, notifications work if you add D-Cards to the Home Screen (Share → Add to Home Screen) and open it from there. Otherwise the answer will be in the app’s notifications.'))}</p>`;
-  else if (sup === 'unsupported') inner = `<p class="vb-note">${esc(tt('Этот браузер не умеет уведомления на телефон — ответ будет в уведомлениях приложения.', 'This browser cannot show notifications — the answer will be in the app’s notifications.'))}</p>`;
-  else if (sup === 'granted') inner = `<p class="vb-note">${esc(tt('Уведомления включены — сообщим, когда друг ответит.', 'Notifications are on — we will let you know when your friend answers.'))}</p>`;
-  else if (sup === 'denied') inner = `<p class="vb-note">${esc(tt('Уведомления запрещены в настройках браузера — ответ будет в уведомлениях приложения.', 'Notifications are blocked in browser settings — the answer will be in the app’s notifications.'))}</p>`;
-  else inner = `<button class="btn sm" type="button" data-notify-on>${ic.bell} ${esc(tt('Включить уведомления', 'Turn on notifications'))}</button>`;
-  return `<div class="x-notify"><b>${esc(tt('Сообщить, когда друг ответит?', 'Let you know when your friend answers?'))}</b>${inner}</div>`;
+  if (!session.user) inner = `<p class="vb-note">${esc(tt('Чтобы получить уведомление об ответе на телефон, войдите.', 'To get a phone notification about the answer, sign in.'))}</p><a class="btn sm light" href="${u('/login?next=' + encodeURIComponent(location.pathname))}">${esc(tt('Войти', 'Sign in'))}</a>`;
+  else if (sup === 'ios-home') inner = `<p class="vb-note">${esc(tt('На iPhone уведомления работают, если добавить D-Cards на экран «Домой» (Поделиться → На экран «Домой») и открыть оттуда.', 'On iPhone, notifications work if you add D-Cards to the Home Screen (Share → Add to Home Screen) and open it from there.'))}</p>`;
+  else if (sup === 'unsupported') return '';
+  else if (sup === 'denied') inner = `<p class="vb-note">${esc(tt('Разрешите уведомления в настройках браузера или устройства.', 'Allow notifications in your browser or device settings.'))}</p>`;
+  else inner = `<button class="btn sm light" type="button" data-notify-on>${ic.bell} ${esc(tt('Включить уведомления', 'Turn on notifications'))}</button>`;
+  return `<div class="x-notify" data-notify-box>${inner}</div>`;
 }
 function wireNotify(root) {
+  const box = root.querySelector('[data-notify-box]:empty');
+  if (box) pushOn().then((on) => { if (box.isConnected) { box.outerHTML = notifyHtml(on); wireNotify(root); } });
   const b = root.querySelector('[data-notify-on]'); if (!b) return;
   b.onclick = async () => {
     b.disabled = true;
-    try { const k = await api('/api/push'); const r = await enablePush(k.publicKey); toast(r === 'on' ? tt('Уведомления включены', 'Notifications on') : tt('Уведомления не включены', 'Notifications not enabled')); }
-    catch { toast(tt('Не удалось включить уведомления — ответ будет в уведомлениях приложения.', 'Could not turn on notifications — the answer will be in the app’s notifications.')); }
-    const box = b.closest('.x-notify'); if (box) box.outerHTML = notifyHtml();
+    try { const k = await api('/api/push'); const r = await enablePush(k.publicKey); if (r !== 'on') toast(tt('Уведомления не включены', 'Notifications not enabled')); }
+    catch { toast(tt('Не удалось включить уведомления', 'Could not turn on notifications')); }
+    const bx = b.closest('[data-notify-box]'); const on = await pushOn(); if (bx && bx.isConnected) { bx.outerHTML = notifyHtml(on); wireNotify(root); }
   };
 }
 
@@ -279,9 +325,12 @@ function wireNotify(root) {
 // /play — случайная карта; /play/<код> — эта карта (публичная ссылка); ?reply=<личная ссылка> — «Твоя очередь» в том же
 // разговоре; ?origin=forward — эту карту ещё кому-то (отдельный обмен). Черновик принадлежит своей карте.
 const PKEY = 'dc_play_drafts';
+// бумажный самолётик — крупный и узнаваемый (23.11.2026)
+const PLANE = '<svg class="plane" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 2.5 2.8 10.1c-.7.3-.7 1.3 0 1.6l6.3 2.6 2.6 6.3c.3.7 1.3.7 1.6 0L21.5 2.5z"/><path d="M21.5 2.5 9.1 14.3"/></svg>';
 export async function playPage(ctx, code) {
   const reply = ctx.query.get('reply');
-  const multi = !reply && ctx.query.get('multi') === '1'; // «Отправить нескольким людям»: одна ссылка, общий обмен
+  // кому: одному другу (личный обмен) или нескольким людям (общий обмен по одной ссылке) — выбирается в этой же форме
+  let multi = !reply && ctx.query.get('multi') === '1';
   // без выбранной карты — вся галерея в режиме «Вопрос другу» (случайную карту не подставляем)
   if (!code) { ctx.navigate('/library?play=friend' + (reply ? '&reply=' + encodeURIComponent(reply) : ''), { replace: true }); return; }
   loading(ctx.main);
@@ -295,67 +344,65 @@ export async function playPage(ctx, code) {
   const drafts = (() => { try { return JSON.parse(sessionStorage.getItem(PKEY) || '{}'); } catch { return {}; } })();
   const keep = () => { try { sessionStorage.setItem(PKEY, JSON.stringify(drafts)); } catch { /* */ } };
   const pick = (avoid) => { const pool = cards.filter((c) => c.code !== avoid); return pool[Math.floor(Math.random() * pool.length)]; };
-  let card = (code && cards.find((c) => c.code === code)) || (sessionStorage.getItem('dc_play_card') && cards.find((c) => c.code === sessionStorage.getItem('dc_play_card'))) || pick();
+  let card = (code && cards.find((c) => c.code === code)) || pick();
   if (!card) { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p></div>`; return; }
   const other = parent && parent.otherName && parent.otherName !== 'Друг' ? parent.otherName : '';
-  const ui = { sending: false, err: '', sent: null };
+  const ui = { sending: false, err: '', cancelled: false };
+  const newToken = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
   const draw = () => {
-    try { sessionStorage.setItem('dc_play_card', card.code); } catch { /* */ }
     const dr = drafts[card.code] || {};
-    if (ui.sent) {
-      const s = ui.sent;
-      ctx.main.innerHTML = `<div class="wrap page narrow stack x-page">
-        <h1 class="x-h">${esc(reply ? tt('Карта отправлена', 'Card sent') : multi ? tt('Ссылка-приглашение готова', 'The invitation link is ready') : tt('Отправь приглашение другу', 'Send the invitation to your friend'))}</h1>
-        <div class="row" style="justify-content:center">${cardBtn(card, 'xs')}</div>
-        ${reply ? `<p>${esc(other ? tt(`${other} увидит новую карту в уведомлениях и в «Моих обменах».`, `${other} will see the new card in notifications and in “My exchanges”.`) : tt('Собеседник увидит новую карту в уведомлениях и в «Моих обменах».', 'Your partner will see the new card in notifications and in “My exchanges”.'))}</p>
-          <p class="vb-note">${esc(tt('Можно также отправить её в ваш прежний чат:', 'You can also send it to your previous chat:'))}</p>`
-          : multi ? `<p class="vb-note">${esc(tt('Одна ссылка для нескольких людей в разных чатах. Каждый ответит сам и потом увидит все ответы.', 'One link for several people in different chats. Each answers on their own and then sees all the answers.'))}</p>
-            <button class="btn yellow big" type="button" data-copy-invite>${esc(tt('Скопировать ссылку-приглашение', 'Copy the invitation link'))}</button>`
-          : `<p class="vb-note">${esc(tt('Выбери, где отправить, и подтверди отправку там. Друг увидит твой ответ, когда напишет свой.', 'Choose where to send it and confirm there. Your friend will see your answer once they write theirs.'))}</p>`}
-        ${sendButton('data-psh-send', reply ? tt('Отправить в наш чат', 'Send to our chat') : multi ? tt('Отправить', 'Send') : tt('Отправить другу', 'Send to a friend'))}
-        ${notifyHtml()}
-        
-        <div class="row"><a class="btn" href="${u('/x/' + s.secret)}">${esc(tt('Открыть обмен', 'Open the exchange'))}</a><a class="btn light" href="${u('/')}">${esc(tt('На главную', 'Home'))}</a></div></div>`;
-      ctx.main.querySelector('[data-psh-send]').onclick = async () => { const k = await send(`${location.origin}${u('/x/' + s.invite)}`, friendText()); if (k && !s.group) markSent(s.secret, k); };
-      const ci = ctx.main.querySelector('[data-copy-invite]'); if (ci) ci.onclick = () => shareInvite('copy', `${location.origin}${u('/x/' + s.invite)}`, friendText(), tt('Ссылка-приглашение скопирована', 'Invitation link copied'));
-      wireNotify(ctx.main); return;
-    }
-    ctx.main.innerHTML = `<div class="wrap page narrow stack x-page">
-      ${reply ? `<p class="eyebrow" style="margin:0">${esc(tt('Твоя очередь', 'Your turn'))}</p>` : ''}
-      <h1 class="x-h x-center">${esc(reply ? (other && forName(other) ? tt(`Карта для ${forName(other)}: что ты здесь видишь?`, `A card for ${other}: what do you see here?`) : tt('Ответь своей картой: что ты здесь видишь?', 'Reply with your card: what do you see here?')) : tt('Что ты здесь видишь?', 'What do you see here?'))}</h1>
+    // 26.11.2026: заголовок, подсказка, карта, кому, вопрос и ответ, пояснение, «Отправить»; «Другая карта» и «Все карты» — ниже, спокойно
+    ctx.main.innerHTML = `<div class="wrap page narrow stack x-page x-prep">
+      ${reply ? `<p class="eyebrow x-center" style="margin:0">${esc(tt('Новая карта', 'A new card'))}</p>` : ''}
+      <h1 class="x-h x-center">${esc(reply ? (other && forName(other) ? tt(`Карта для ${forName(other)}`, `A card for ${other}`) : tt('Отправь новую карту', 'Send a new card')) : tt('Вопрос другу', 'Question to a friend'))}</h1>
+      <p class="x-intro"><span>${esc(tt('Задай другу вопрос', 'Ask your friend a question'))}</span> <span>${esc(tt('и запиши свою версию ответа', 'and write your own answer'))}</span></p>
       ${withInfo(card, 'md')}
-      <div class="row" style="justify-content:center"><button class="btn sm light" type="button" data-other>${esc(tt('Другая карта', 'Another card'))}</button><a class="btn sm light" href="${u('/library?play=friend' + (reply ? '&reply=' + encodeURIComponent(reply) : ''))}">${esc(tt('Все карты', 'All cards'))}</a></div>
-      ${multi ? `<p class="eyebrow" style="margin:0">${esc(tt('Отправить нескольким людям', 'Send to several people'))}</p>` : ''}
-      <form class="form" id="pf"><label class="field" for="pq">${esc(tt('Вопрос другу', 'Question to your friend'))}</label>
+      <form class="form" id="pf">
+        ${reply ? '' : `<div class="seg x-who" role="radiogroup" aria-label="${esc(tt('Кому', 'To whom'))}"><button type="button" role="radio" data-who="one" aria-checked="${!multi}">${esc(tt('Одному другу', 'One friend'))}</button><button type="button" role="radio" data-who="many" aria-checked="${multi}">${esc(tt('Нескольким людям', 'Several people'))}</button></div>`}
+        <label class="field" for="pq">${esc(tt('Твой вопрос', 'Your question'))}</label>
         <textarea id="pq" class="ask-q autogrow" maxlength="200" rows="1">${esc(dr.q != null ? dr.q : defaultQ())}</textarea>
         <label class="field" for="pt">${esc(tt('Твой ответ', 'Your answer'))}</label>
-        <p class="vb-note" style="margin:-4px 0 0" id="pt-h">${esc(multi ? tt('Каждый увидит твой ответ, когда напишет свой.', 'Everyone will see your answer once they write theirs.') : tt('Друг увидит твой ответ, когда напишет свой.', 'Your friend will see your answer once they write theirs.'))}</p>
         <textarea id="pt" class="autogrow" maxlength="300" rows="1" placeholder="${esc(tt('Напиши пару слов', 'Write a few words'))}" aria-describedby="pt-h">${esc(dr.text || '')}</textarea>
+        <p class="vb-note x-note" id="pt-h">${esc(multi ? tt('Каждый увидит твой ответ, когда напишет свой', 'Everyone will see your answer once they write theirs') : tt('Друг увидит твой ответ, когда напишет свой', 'Your friend will see your answer once they write theirs'))}</p>
         ${session.user || reply ? '' : `<label class="field small">${esc(tt('Твоё имя для друга', 'Your name for your friend'))}<input id="pn" maxlength="40" value="${esc(storage.get('dc_live_name') || '')}" autocomplete="given-name"></label>`}
         ${ui.err ? `<p class="field-error" role="alert">${esc(ui.err)}</p>` : ''}
-        <button class="btn yellow big" type="submit" ${ui.sending || !String(dr.text || '').trim() ? 'disabled' : ''}>${esc(ui.sending ? tt('Готовим приглашение…', 'Preparing…') : reply ? tt('Отправить карту', 'Send the card') : tt('Отправить другу', 'Send to a friend'))}</button></form></div>`;
+        ${ui.cancelled && dr.tok ? `<p class="vb-note x-cancelled" role="status">${esc(tt('Отправка отменена. Текст и ссылка сохранены — можно отправить ещё раз или скопировать ссылку.', 'Sending was cancelled. Your text and link are kept — send again or copy the link.'))} <button class="link-btn" type="button" data-copy-link>${esc(tt('Скопировать приглашение', 'Copy the invitation'))}</button></p>` : ''}
+        <button class="btn yellow big send-btn" type="submit" aria-label="${esc(reply ? tt('Отправить карту', 'Send the card') : multi ? tt('Отправить нескольким людям', 'Send to several people') : tt('Отправить другу', 'Send to a friend'))}" ${ui.sending || !String(dr.text || '').trim() ? 'disabled' : ''}>${PLANE}<span>${esc(reply ? tt('Отправить карту', 'Send the card') : tt('Отправить', 'Send'))}</span></button></form>
+      <div class="x-quiet"><button class="link-btn" type="button" data-other>${esc(tt('Другая карта', 'Another card'))}</button><a class="link-btn" href="${u('/library?play=friend' + (reply ? '&reply=' + encodeURIComponent(reply) : ''))}">${esc(tt('Все карты', 'All cards'))}</a></div></div>`;
     const f = ctx.main.querySelector('#pf');
-    f.pt.addEventListener('input', () => { drafts[card.code] = { ...(drafts[card.code] || {}), text: f.pt.value }; keep(); f.querySelector('[type=submit]').disabled = ui.sending || !f.pt.value.trim(); });
+    const upd = (k, v) => { drafts[card.code] = { ...(drafts[card.code] || {}), [k]: v }; keep(); };
+    f.pt.addEventListener('input', () => { upd('text', f.pt.value); f.querySelector('[type=submit]').disabled = ui.sending || !f.pt.value.trim(); });
     f.querySelectorAll('.autogrow').forEach(autogrow);
-    f.pq.addEventListener('input', () => { drafts[card.code] = { ...(drafts[card.code] || {}), q: f.pq.value }; keep(); });
+    f.pq.addEventListener('input', () => upd('q', f.pq.value));
     f.pt.addEventListener('focus', () => setTimeout(() => f.pt.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250)); // клавиатура не закрывает поле
+    f.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { const m = b.dataset.who === 'many'; if (m === multi) return; multi = m; const d = drafts[card.code]; if (d) { delete d.tok; delete d.key; keep(); } ui.cancelled = false; draw(); }; });
     ctx.main.querySelector('[data-zoom]').onclick = () => openViewer({ cards: [card], index: 0, mode: 'admin', simple: true });
-    // автор иллюстрации: в списке галереи его нет — берём из сведений карты
     if (!card.author) api(`/api/cards/${encodeURIComponent(card.code)}`).then((d) => { if (d.author) { card.author = d.author; const al = ctx.main.querySelector('.x-page .card-info'); if (al) al.outerHTML = authorLine(card); } }).catch(() => {});
-    ctx.main.querySelector('[data-other]').onclick = () => { card = pick(card.code); draw(); }; // черновик остаётся у своей карты
+    ctx.main.querySelector('[data-other]').onclick = () => { card = pick(card.code); ui.cancelled = false; draw(); }; // черновик остаётся у своей карты
+    const cl = ctx.main.querySelector('[data-copy-link]'); if (cl) cl.onclick = () => copyInvite(shareLink('/x/' + drafts[card.code].tok));
+    // одно нажатие: ссылка готова заранее, системное меню открывается сразу, обмен сохраняется параллельно
     f.onsubmit = async (e) => {
-      e.preventDefault(); const d = drafts[card.code] || {}; const text = String(d.text || '').trim(); if (!text) return;
+      e.preventDefault(); if (ui.sending) return; // двойной тап — без второго обмена
+      const d = drafts[card.code] || {}; const text = String(d.text || '').trim(); if (!text) return;
       const name = f.pn ? f.pn.value.trim() : ''; if (name) storage.set('dc_live_name', name);
       // пустой вопрос или из пробелов — стандартный; стандартный на любом языке хранится как стандартный
       const q0 = f.pq.value.replace(/\s+/g, ' ').trim(); const question = !q0 || q0 === defaultQ() ? '' : q0;
-      d.key = d.key || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
-      drafts[card.code] = d; keep(); ui.sending = true; ui.err = ''; draw();
+      d.key = d.key || newKey(); d.tok = d.tok || newToken(); drafts[card.code] = d; keep();
+      ui.sending = true; ui.err = ''; f.querySelector('[type=submit]').disabled = true;
+      const sending = sendInvite(shareLink('/x/' + d.tok));
+      let r = null;
       try {
-        const r = reply ? await api(`/api/x/${encodeURIComponent(reply)}/reply`, { method: 'POST', body: { code: card.code, text, question, clientKey: d.key } })
-          : await api('/api/exchanges', { method: 'POST', body: { code: card.code, text, name, question, clientKey: d.key, origin, multi } });
-        ui.sent = r; delete drafts[card.code]; keep(); try { sessionStorage.removeItem('dc_play_card'); } catch { /* */ }
+        r = reply ? await api(`/api/x/${encodeURIComponent(reply)}/reply`, { method: 'POST', body: { code: card.code, text, question, clientKey: d.key, inviteToken: d.tok } })
+          : await api('/api/exchanges', { method: 'POST', body: { code: card.code, text, name, question, clientKey: d.key, inviteToken: d.tok, origin, multi } });
       } catch (x) { ui.err = `${errorText(x)} ${tt('Текст сохранён — попробуйте ещё раз.', 'Your text is kept — try again.')}`; }
-      ui.sending = false; draw(); window.scrollTo(0, 0);
+      const k = await sending;
+      ui.sending = false;
+      if (!r) { ui.cancelled = false; draw(); return; }
+      if (!k) { ui.cancelled = true; draw(); return; } // отмена меню: тот же экран, тот же обмен
+      if (!r.group) markSent(r.secret, k);
+      delete drafts[card.code]; keep();
+      ctx.navigate('/x/' + r.secret, { replace: true }); window.scrollTo(0, 0);
     };
   };
   draw();
@@ -374,7 +421,7 @@ export async function bellPage(ctx) {
     ${upd ? `<div class="bell-item unread"><span class="x-dot on" aria-hidden="true"></span><span class="grow"><b>${esc(tt('Доступно обновление приложения', 'An app update is available'))}</b></span><button class="btn sm yellow" type="button" id="reload">${esc(tt('Обновить', 'Update'))}</button></div>` : ''}
     ${d.items.length ? `<ul class="bell-list">${d.items.map((n) => `<li><a class="bell-item ${n.read ? '' : 'unread'}" href="${esc(u(/^\/(?![/\\])/.test(n.url || '') ? n.url : '/'))}" data-n="${esc(n.id)}">
         <span class="x-dot ${n.read ? '' : 'on'}" aria-hidden="true"></span>
-        <span class="grow"><b>${esc(n.title)}</b>${n.body ? `<span class="small">${esc(n.body)}</span>` : ''}${n.resolved ? `<span class="small muted">${esc(tt('решено', 'resolved'))}</span>` : ''}</span>
+        <span class="grow"><b>${esc(bellText(n).title)}</b>${n.body ? `<span class="small">${esc(bellText(n).body)}</span>` : ''}${n.resolved ? `<span class="small muted">${esc(tt('решено', 'resolved'))}</span>` : ''}</span>
         <time class="small muted" datetime="${esc(n.updatedAt)}">${esc(when(n.updatedAt))}</time><span class="sr-only">${esc(n.read ? tt('прочитано', 'read') : tt('не прочитано', 'unread'))}</span></a></li>`).join('')}</ul>`
       : !upd ? `<p class="empty">${esc(tt('Здесь появятся ответы друзей и другие важные события.', 'Your friends’ answers and other important events will appear here.'))}</p>` : ''}
     <div class="bell-foot"><p class="small muted" style="margin:0">${esc(tt('Пуш-уведомления на телефон настраиваются отдельно', 'Phone push notifications are set up separately'))}</p><a class="btn sm light" href="${u(session.user ? '/me/notifications' : '/login?next=' + encodeURIComponent('/me/notifications'))}">${esc(tt('Настройки', 'Settings'))}</a></div>
@@ -419,13 +466,17 @@ export async function myCollections(ctx) {
   if (!ctx.alive()) return;
   const by = new Map(cards.map((c) => [c.code, c]));
   const open = ctx.query.get('c');
+  // папки одного уровня (23.11.2026): «Избранное» и подборки, «Мои открытки», «Мои образы»
+  const folder = (href, icon, title, n) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(title)}</b><span class="small">${n}</span></span><span aria-hidden="true">→</span></a>`;
   const draw = () => {
     const cur = open && s.collections.find((c) => String(c.id) === open);
+    const fav = s.collections.find((c) => c.favorites); const rest = s.collections.filter((c) => !c.favorites);
+    const colItem = (c) => (c ? `<a class="item" href="${u('/me/collections?c=' + encodeURIComponent(c.id))}"><span class="mini-strip">${c.codes.slice(0, 4).map((k) => by.get(k)).filter(Boolean).map((k) => `<img src="${esc(k.thumb)}" alt="">`).join('') || `<span class="muted small">—</span>`}</span>
+        <span class="body"><b>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)}</b><span class="small">${c.codes.length} ${esc(tt('карт', 'cards'))}</span></span><span aria-hidden="true">→</span></a>` : '');
     if (cur) {
       const list = cur.codes.map((k) => by.get(k)).filter(Boolean);
       ctx.main.innerHTML = `<div class="wrap page stack"><a class="small" href="${u('/me/collections')}">← ${esc(tt('Мои подборки', 'My collections'))}</a>
         <div class="row between"><h1 style="margin:0">${esc(cur.favorites ? tt('Избранное', 'Favourites') : cur.title)}</h1><span class="muted">${list.length} / ${personal.MAX_CARDS}</span></div>
-        ${cur.favorites ? `<a class="item pc-fav-link" href="${u('/me/postcards')}"><span class="ic">${ic.mail || ic.cards}</span><span class="body"><b>${esc(tt('Мои открытки', 'My postcards'))}</b><span class="small">${(s.postcards || []).length}</span></span><span aria-hidden="true">→</span></a>` : ''}
         <div class="row">${list.length >= 2 ? `<a class="btn yellow sm" href="${u('/group?collection=' + encodeURIComponent(cur.id))}">${ic.people} ${esc(tt('Играть компанией', 'Play with friends'))}</a>` : ''}
           ${cur.favorites ? '' : `<button class="btn sm light" type="button" id="ren">${esc(tt('Переименовать', 'Rename'))}</button><button class="btn sm light" type="button" id="del">${esc(tt('Удалить подборку', 'Delete collection'))}</button>`}</div>
         ${list.length ? `<div class="grid">${list.map((c, i) => `<div class="cell"><button class="tile" type="button" data-i="${i}" aria-label="${esc(c.code)}"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>
@@ -440,8 +491,9 @@ export async function myCollections(ctx) {
     ctx.main.innerHTML = `<div class="wrap page stack"><h1 style="margin:0">${esc(tt('Мои подборки', 'My collections'))}</h1>
       ${s.server ? '' : `<p class="vb-note">${esc(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see them on other devices.'))}</p>`}
       <form class="row" id="nc"><label class="sr-only" for="nct">${esc(tt('Название новой подборки', 'New collection name'))}</label><input id="nct" maxlength="80" placeholder="${esc(tt('Новая подборка…', 'New collection…'))}" style="flex:1;min-width:0"><button class="btn sm" type="submit">${esc(tt('Создать', 'Create'))}</button></form>
-      <div class="list">${s.collections.map((c) => `<a class="item" href="${u('/me/collections?c=' + encodeURIComponent(c.id))}"><span class="mini-strip">${c.codes.slice(0, 4).map((k) => by.get(k)).filter(Boolean).map((k) => `<img src="${esc(k.thumb)}" alt="">`).join('') || `<span class="muted small">—</span>`}</span>
-        <span class="body"><b>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)}</b><span class="small">${c.codes.length} ${esc(tt('карт', 'cards'))}${c.favorites ? ` · ${esc(tt('открыток', 'postcards'))}: ${(s.postcards || []).length}` : ''}</span></span><span aria-hidden="true">→</span></a>${c.favorites ? `<a class="item sub-item" href="${u('/me/postcards')}"><span class="body"><b>${esc(tt('Мои открытки', 'My postcards'))}</b><span class="small">${(s.postcards || []).length}</span></span><span aria-hidden="true">→</span></a>` : ''}`).join('')}<a class="item" href="${u('/me/images')}"><span class="mini-strip" aria-hidden="true"></span><span class="body"><b>${esc(tt('Мои образы', 'My images'))}</b><span class="small">${(s.images || []).length}</span></span><span aria-hidden="true">→</span></a></div></div>`;
+      <div class="list folders">${colItem(fav)}${folder('/me/postcards', ic.mail || ic.cards, tt('Мои открытки', 'My postcards'), (s.postcards || []).length)}${folder('/me/images', ic.picPlus || ic.cards, tt('Мои образы', 'My images'), (s.images || []).length)}</div>
+      ${rest.length ? `<h2 class="small muted" style="margin:6px 0 0">${esc(tt('Мои подборки карт', 'My card collections'))}</h2><div class="list">${rest.map(colItem).join('')}</div>` : ''}
+    </div>`;
     ctx.main.querySelector('#nc').onsubmit = async (e) => { e.preventDefault(); const t0 = ctx.main.querySelector('#nct').value; if (!t0.trim()) return; await personal.createCollection(t0); draw(); };
   };
   draw();

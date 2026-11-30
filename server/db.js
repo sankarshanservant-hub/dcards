@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS card_offers (
   PRIMARY KEY (collection_id, card_id, visitor_id)
 );
 
--- ---------- работы художников и кураторская проверка ----------
+-- ---------- работы авторов и кураторская проверка ----------
 CREATE TABLE IF NOT EXISTS submissions (       -- одна отправка (может содержать несколько работ)
   id                INTEGER PRIMARY KEY,
   artist_id         INTEGER NOT NULL REFERENCES users(id),
@@ -172,7 +172,7 @@ CREATE TABLE IF NOT EXISTS work_versions (
   created_at     TEXT NOT NULL DEFAULT ${NOW},
   UNIQUE (work_id, n)
 );
-CREATE TABLE IF NOT EXISTS decisions (         -- история работы: каждое действие куратора и художника
+CREATE TABLE IF NOT EXISTS decisions (         -- история работы: каждое действие куратора и автора
   id               INTEGER PRIMARY KEY,
   work_id          INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
   version_n        INTEGER NOT NULL,
@@ -410,11 +410,18 @@ addColumn('works', 'recommended_at', 'TEXT');
 addColumn('works', 'recommended_by', 'INTEGER REFERENCES users(id)');
 addColumn('works', 'recommended_type', 'TEXT');
 addColumn('notify_prefs', 'works', 'INTEGER NOT NULL DEFAULT 1');
+// категории уведомлений (26.11.2026): сообщения администрации, обмены, встречи, заявки, коллекция, кураторам, администратору
+for (const c of ['direct', 'exchanges', 'meetings', 'applications', 'collection', 'curation', 'admin']) addColumn('notify_prefs', c, 'INTEGER NOT NULL DEFAULT 1');
 addColumn('chat_messages', 'forward_of', 'INTEGER');
 addColumn('registrations', 'user_id', 'INTEGER REFERENCES users(id)');
 addColumn('registrations', 'visitor_id', 'TEXT'); // пересланное из общего чата: ссылка на оригинал
 // ключ отправки с устройства: повтор после обрыва связи не создаёт вторую подачу
 addColumn('submissions', 'client_key', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS submissions_client_key ON submissions (artist_id, client_key) WHERE client_key IS NOT NULL');
+
+// язык интерфейса человека (21.11.2026): нейтральные push-уведомления приходят на нём
+addColumn('users', 'lang', 'TEXT');
+// адрес приложения, с которого оформлена подписка push (dialogue.cards или портал) — туда ведут уведомления (21.11.2026)
+addColumn('push_subscriptions', 'app_url', 'TEXT');
 
 module.exports = db;

@@ -1,11 +1,11 @@
 // Просмотр карты: целиком, с сохранением пропорций, увеличение щипком / двойным касанием, листание свайпом и стрелками.
 // «Карта / Вопросы» (переключатель и свайп), «На весь экран» (в том числе без Fullscreen API), экран разговора после выбора. Кнопка «Назад» в браузере закрывает просмотр и возвращает к тому же месту в сетке.
 import { t, dateLabel, lang } from './i18n.js';
-import { esc, api, u, tt, toast, visitorId, errorText, storage } from './util.js';
+import { esc, api, u, shareLink, tt, toast, visitorId, errorText, storage } from './util.js';
 import { session } from './ui.js';
 import { QUESTION_FORMATS, START_GUIDES } from './content.js';
 import * as personal from './personal.js';
-import { shareInvite, friendText, SLOGAN } from './share.js';
+import { shareInvite, friendText, SLOGAN, sendInvite, copyInvite } from './share.js';
 
 let current = null; // открытый просмотр
 // новое поведение (скилл apple-design, vendor/hk-feel): карта листается за пальцем 1:1, бросок по скорости, пружины;
@@ -50,6 +50,8 @@ function cardUrl(code) {
  *   onChange?: (code) => void
  * }
  */
+// изображения карт как файлы для системного меню «Поделиться» (общий кэш на сессию)
+const cardFiles = new Map();
 export function openViewer(opts) {
   if (current) teardown();
   const opener = document.activeElement;
@@ -57,6 +59,16 @@ export function openViewer(opts) {
   const el = document.createElement('div');
   const withQ = opts.mode !== 'admin'; // вопросы — у карт галереи и подборки встречи
   el.className = `viewer viewer--${opts.mode}`;
+  // экранная клавиатура (23.11.2026): поле ввода в окне карты (название подборки, заметка) остаётся над клавиатурой —
+  // нижняя панель поднимается на высоту клавиатуры, поле прокручивается в видимую область; после закрытия всё на месте
+  const vv = window.visualViewport;
+  const kbFit = () => {
+    if (!vv) return; const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    el.style.setProperty('--kb', kb + 'px'); el.classList.toggle('kb-open', kb > 60);
+    const f = document.activeElement; if (kb > 60 && f && el.contains(f) && /^(INPUT|TEXTAREA)$/.test(f.tagName)) f.scrollIntoView({ block: 'nearest' });
+  };
+  el.addEventListener('focusin', (e) => { if (!/^(INPUT|TEXTAREA)$/.test(e.target.tagName) || !vv) return; vv.addEventListener('resize', kbFit); vv.addEventListener('scroll', kbFit); setTimeout(kbFit, 250); setTimeout(kbFit, 600); });
+  el.addEventListener('focusout', () => { if (!vv) return; setTimeout(() => { const f = document.activeElement; if (!(f && el.contains(f) && /^(INPUT|TEXTAREA)$/.test(f.tagName))) { vv.removeEventListener('resize', kbFit); vv.removeEventListener('scroll', kbFit); el.style.setProperty('--kb', '0px'); el.classList.remove('kb-open'); } }, 100); });
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', tt('Просмотр карты', 'Card view'));
@@ -198,16 +210,20 @@ export function openViewer(opts) {
       z.x = 0; apply(true); return;
     }
     if (g.moved || e.type === 'pointercancel') return;
-    // касание: двойное — увеличить/уменьшить; одиночное — на весь экран (в полноэкранном — спрятать/показать кнопки)
+    // касание (22.11.2026): в полноэкранном просмотре двойное нажатие закрывает его и возвращает к прежнему виду
+    // (обычная карта — окно с вопросами и действиями; просмотр из игры — сама игра, её поля и шаг не трогаем).
+    // Увеличение — разведением пальцев; перемещение увеличенного изображения — одним пальцем (это не касание).
+    // Одиночное: в обычном окне — на весь экран; в полноэкранном — спрятать/показать кнопки (после паузы, чтобы отличить от двойного).
     const now = Date.now();
     if (now - lastTap < 300) {
       clearTimeout(tapTimer); lastTap = 0;
+      if (mode.full || opts.simple) { if (z.s > 1.01) zoomTo(1, 0, 0, false); if (opts.simple) closeViewer(); else setFull(false); return; }
       const [px, py] = rel(e);
       zoomTo(z.s > 1.01 ? 1 : 2.5, px, py, true);
     } else {
       lastTap = now;
       const act = () => { if (z.s > 1.01) return; if (!mode.full) setFull(true); else el.classList.toggle('chrome-hidden'); };
-      if (FEEL()) act(); else tapTimer = setTimeout(act, 280);  // новое: сразу, без ожидания второго касания
+      if (FEEL() && !mode.full && !opts.simple) { act(); lastTap = 0; } else tapTimer = setTimeout(act, 300);
     }
   };
   // бросок карты: куда «долетит» по скорости — туда и листаем; карта уходит, продолжая движение пальца, новая входит с той же скоростью
@@ -239,6 +255,7 @@ export function openViewer(opts) {
     const c = opts.cards[index];
     const counter = $('[data-counter]'); if (counter) counter.textContent = opts.cards.length > 1 ? `${index + 1} / ${opts.cards.length}` : '';
     syncNav();
+    if (opts.mode === 'library') prepFile(c);
     img.src = c.thumb; // уже в кэше — показываем сразу, затем подменяем на полное изображение
     img.alt = c.code;
     const full = new Image();
@@ -375,9 +392,9 @@ export function openViewer(opts) {
           </div>
           ${ui.fav ? favPanel(c.code) : ''}
           ${shareField()}
-          <div class="card-acts"><a class="btn yellow" href="${u('/play/' + c.code)}" data-xopen>${icons.pair}<span>${esc(tt('Отправить другу с вопросом', 'Send to a friend with a question'))}</span></a>
+          <div class="card-acts"><a class="btn yellow" href="${u('/play/' + c.code)}" data-xopen>${icons.pair}<span><span class="l1">${esc(tt('Отправить другу', 'Send to a friend'))}</span><span class="l2">${esc(tt('с вопросом', 'with a question'))}</span></span></a>
             <a class="btn pc-outline" href="${u('/postcard/' + c.code)}" data-xopen>${icons.mail}<span>${esc(tt('Отправить как открытку', 'Send as a postcard'))}</span></a></div>
-          <div class="card-play"><a class="btn light" href="${u('/games')}" data-xopen>${esc(tt('Поиграем?', 'Shall we play?'))}</a></div>`;
+          <div class="card-play"><a class="btn light" href="${u('/games')}" data-xopen>${icons.cube}<span>${esc(tt('Играть', 'Play'))}</span></a></div>`;
       }
     }
     syncNav();
@@ -509,14 +526,26 @@ export function openViewer(opts) {
     layout();
   }
   // «Поделиться картой»: системное меню, где оно есть; иначе копирование. Отмена — без сообщений; не вышло — показываем ссылку.
+  // изображение текущей карты как файл — заранее, чтобы системное меню открылось сразу по нажатию
+  function prepFile(c) {
+    if (!navigator.canShare || cardFiles.has(c.code)) return; cardFiles.set(c.code, null);
+    fetch(c.full || c.thumb).then((r) => r.blob()).then((b) => { const ext = (b.type.split('/')[1] || 'webp').replace('jpeg', 'jpg'); cardFiles.set(c.code, new File([b], `dialogue-cards-${c.code}.${ext}`, { type: b.type || 'image/webp' })); }).catch(() => cardFiles.delete(c.code));
+  }
   async function copyLink() {
     // делимся самой картой с авторством — без личного текста; ссылка ведёт на эту карту в галерее
     const c0 = opts.cards[index]; const inf = detailsCache.get(c0.code);
-    const url = `${location.origin}${u('/play/' + encodeURIComponent(c0.code))}`; // публичная ссылка карты: получатель начнёт свой обмен
+    const url = shareLink('/play/' + encodeURIComponent(c0.code)); // публичная ссылка карты: получатель начнёт свой обмен
+    // 21.11.2026: одно нажатие — сразу системное меню; изображение карты, если меню умеет принимать файлы (подготовлено заранее)
+    const text = `${SLOGAN()} ${c0.code}${inf && inf.author ? ' · ' + inf.author : ''}`;
     if (navigator.share) {
-      try { await navigator.share({ title: 'Dialogue Cards', text: `${SLOGAN()} ${c0.code}${inf && inf.author ? ' · ' + inf.author : ''}`, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      const file = cardFiles.get(c0.code);
+      try {
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: 'Dialogue Cards', text: `${text}\n${url}` });
+        else await navigator.share({ title: 'Dialogue Cards', text, url });
+        return;
+      } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); }
+    try { await navigator.clipboard.writeText(url); toast(tt('Ссылка на карту скопирована', 'Card link copied')); }
     catch { ui.share = url; renderBottom(); const inp = bottom.querySelector('[data-share-url]'); if (inp) { inp.focus(); inp.select(); } }
   }
   const focusIn = (sel) => { const n = bottom && bottom.querySelector(sel); if (n) n.focus({ preventScroll: true }); };
@@ -588,7 +617,7 @@ export function openViewer(opts) {
         } catch (x) { ui.sendErr = `${errorText(x)} ${tt('Текст сохранён — попробуйте ещё раз.', 'Your text is kept — try again.')}`; }
         ui.sending = false; renderBottom(); focusIn('[data-sh]'); return;
       }
-      if (cb0 && cb0.dataset.sh && ui.sent) { shareInvite(cb0.dataset.sh, `${location.origin}${u('/x/' + ui.sent.invite)}`, friendText()); return; }
+      if (cb0 && cb0.dataset.sh && ui.sent) { (cb0.dataset.sh === 'copy' ? copyInvite : sendInvite)(shareLink('/x/' + ui.sent.invite)); return; }
       if (cb0 && cb0.hasAttribute('data-copy-back') && ui.sent) { shareInvite('copy', `${location.origin}${u('/x/' + ui.sent.secret)}`, '', tt('Личная ссылка скопирована — сохраните её', 'Personal link copied — keep it')); return; }
       const ql = e.target.closest('a[data-q-open]');
       if (ql) { e.preventDefault(); openQ(ql.dataset.qOpen); return; }
@@ -684,7 +713,8 @@ export function openViewer(opts) {
   }
 
   // ---------- кнопки и клавиатура ----------
-  $('[data-close]').addEventListener('click', () => closeViewer());
+  // в раскрытом режиме галереи крестик возвращает к обычному просмотру карты; в простом режиме — закрывает просмотр
+  $('[data-close]').addEventListener('click', () => (mode.full && !opts.simple ? setFull(false) : closeViewer()));
   if (!opts.simple) { $('[data-full]').addEventListener('click', () => setFull(true)); $('[data-unfull]').addEventListener('click', () => setFull(false)); }
   const topInfo = el.querySelector('.viewer-top [data-info]'); if (topInfo) topInfo.addEventListener('click', () => toggleSheet());
   el.addEventListener('click', (e) => { if (e.target.closest('[data-prev]')) go(-1); else if (e.target.closest('[data-next]')) go(1); });
@@ -699,7 +729,7 @@ export function openViewer(opts) {
       e.preventDefault();
       if (!sheet.hidden) toggleSheet(false);
       else if (mode.view === 'questions') setView('card');
-      else if (mode.full) setFull(false);
+      else if (mode.full && !opts.simple) setFull(false); // простой просмотр (обмен): Escape закрывает, как крестик
       else closeViewer();
       return;
     }
@@ -712,7 +742,14 @@ export function openViewer(opts) {
   const onResize = () => { if (mode.view === 'questions') el.classList.toggle('q-side', wide()); syncBottom(); };
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);
+  // центрирование держится после загрузки картинки, смены высоты нижней панели (шрифты, раскрытые блоки)
+  // и изменения видимой области (панели браузера, поворот, клавиатура) — 23.11.2026
+  const ro = 'ResizeObserver' in window && bottom ? new ResizeObserver(() => { if (!el.classList.contains('kb-open')) syncBottom(); }) : null;
+  if (ro) ro.observe(bottom);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+  const imgEl = el.querySelector('[data-img]'); if (imgEl) imgEl.addEventListener('load', () => layout());
   state.cleanup = () => {
+    if (ro) ro.disconnect(); if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize);
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('fullscreenchange', onFsChange);
     window.removeEventListener('resize', onResize);
@@ -742,6 +779,7 @@ export function refreshViewer() { if (current) current.refreshBottom(); }
 
 export const icons = {
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>',
+  cube: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>',
   mail: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5 12 13l8.5-6.5"/></svg>',
   info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
   heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>',

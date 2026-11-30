@@ -7,12 +7,12 @@ const config = require('./config');
 
 const FULL_HEIGHT = 1600;
 const THUMB_WIDTH = 360;
-const B = config.basePath;
+const site = require('./site');
 
 for (const d of ['full', 'thumb', 'originals', 'works']) fs.mkdirSync(path.join(config.mediaDir, d), { recursive: true });
 
 const codeFor = (n) => `DC-${String(n).padStart(4, '0')}`;
-const mediaUrl = (kind, file) => `${B}/media/${kind}/${file}`;
+const mediaUrl = (kind, file) => `${site.base()}/media/${kind}/${file}`; // путь входа текущего запроса (server/site.js)
 
 function publicCard(row, { withDetails = false } = {}) {
   const c = {
@@ -24,7 +24,7 @@ function publicCard(row, { withDetails = false } = {}) {
     publishedAt: row.published_at,
     isDemo: !!row.is_demo,
   };
-  if (withDetails) { c.number = row.number; c.author = row.author; }
+  if (withDetails) { c.number = row.number; c.author = row.author; c.version = `v${(db.prepare('SELECT COUNT(*) AS n FROM card_versions WHERE card_id = ?').get(row.id) || {}).n + 1}`; }
   return c;
 }
 
@@ -90,7 +90,11 @@ function copyWorkImage(version) {
 }
 
 const insertCard = db.transaction((row) => {
-  const number = stmt.maxNumber.get().n + 1;
+  // Номер удалённой карты не переиспользуется: учитываются и карты, и история изменений коллекции (её строки остаются
+  // и после удаления записи карты, например демо-карты).
+  let used = stmt.maxNumber.get().n;
+  try { used = Math.max(used, db.prepare("SELECT COALESCE(MAX(CAST(SUBSTR(code, 4) AS INTEGER)), 0) AS n FROM collection_changes WHERE code LIKE 'DC-%'").get().n); } catch { /* таблицы ещё нет */ }
+  const number = used + 1;
   const full = { code: codeFor(number), number, source: 'upload', published_at: new Date().toISOString(), artist_id: null, is_demo: 0, image_original: null, author: '', ...row };
   stmt.insert.run(full);
   return stmt.byCode.get(full.code);
@@ -105,7 +109,7 @@ async function createFromImage(buffer, { author = '', originalName = '' } = {}) 
 
 /**
  * Первая колода из seed/cards. При пустой базе — добавляет карты; при существующей — обновляет изображения
- * и проставляет автора, где он не указан. Карты связываются с художником (пользователь без email, заведён здесь).
+ * и проставляет автора, где он не указан. Карты связываются с автором (пользователь без email, заведён здесь).
  */
 function syncSeed() {
   const seedDir = path.join(config.root, 'seed', 'cards');

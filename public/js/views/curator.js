@@ -24,8 +24,8 @@ export async function queue(ctx) {
   const DEC = { recommended: tt('Рекомендована к публикации', 'Recommended for publication'), published: tt('Опубликована', 'Published'), approved: tt('Опубликована', 'Published'), needs_changes: tt('Возвращена на доработку', 'Returned for changes'), rejected: tt('Отклонена', 'Declined') };
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Кабинет куратора', 'Curator space'))}</h1></div>
-    <div class="row"><a class="btn sm light" href="${u('/chats')}">${ic.chat} ${esc(tt('Написать в чат', 'Write in a chat'))}</a></div>
-    <div class="seg" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}" style="text-decoration:none;padding:8px 14px;border-radius:999px;font-weight:600;font-size:.9rem;${tab === k ? 'background:var(--accent);color:var(--on-accent)' : ''}">${esc(tt(ru, en))} · ${n}</a>`).join('')}</div>
+    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/curators')}">${ic.chat}<span>${esc(tt('Чат кураторов', 'Curators’ chat'))}</span></a></div>
+    <nav class="cur-tabs" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}"><span>${esc(tt(ru, en))}</span><b class="n">${n}</b></a>`).join('')}</nav>
     <div><h2 style="margin:0">${esc(head[0])}</h2><p style="margin:4px 0 0;font-weight:600">${esc(head[1])}</p><p class="small muted" style="margin:2px 0 0">${esc(head[2])}</p></div>
     ${placeholders ? `<div class="notice demo small">${esc(tt('Критерии пока временные: формулировки будут перенесены из PDF владельца проекта. Номера и механика выбора уже работают.', 'Criteria are placeholders for now: wording will be taken from the owner’s PDF. Numbers and selection already work.'))}</div>` : ''}
     ${list.length ? `<div class="list">${list.map((w) => `<a class="work" href="${u('/curator/works/' + w.id)}" style="text-decoration:none;color:inherit">
@@ -71,13 +71,14 @@ export async function review(ctx, id) {
       <h2>${esc(tt('Решение', 'Decision'))}</h2>
       <div class="chips" id="acts">${[['approve', 'Рекомендовать к публикации', 'Recommend for publication'], ['return', 'Вернуть на доработку', 'Return for changes'], ['reject', 'Отклонить', 'Decline']].map(([k, ru, en], i) => `<label class="chip ${i === 0 ? 'on' : ''}"><input type="radio" name="action" value="${k}" ${i === 0 ? 'checked' : ''} hidden>${esc(tt(ru, en))}</label>`).join('')}</div>
       ${w.kind === 'replacement' ? `<fieldset class="stack" id="rtype" style="border:0;padding:0;margin:0"><b>${esc(tt('Тип изменения', 'Type of change'))}</b>
-        <label class="check"><input type="radio" name="rt" value="fix"> <span><b>${esc(tt('Исправление той же карты', 'Fix of the same card'))}</b> — ${esc(tt('номер и обсуждение сохраняются, прежнее изображение уходит в историю', 'number and discussion are kept, the old image goes to history'))}</span></label>
-        <label class="check"><input type="radio" name="rt" value="new"> <span><b>${esc(tt('Существенно новая карта', 'A substantially new card'))}</b> — ${esc(tt('новый номер и своё обсуждение, прежняя карта остаётся', 'new number and its own discussion; the old card stays'))}</span></label></fieldset>` : ''}
+        <p class="small muted" style="margin:0">${esc(tt('При небольших доработках изображения номер карты сохраняется. Новая работа получает новый номер.', 'Small refinements of the image keep the card number. A new work gets a new number.'))}</p>
+        <label class="check"><input type="radio" name="rt" value="fix"> <span><b>${esc(tt('Новая версия', 'New version'))}</b> — ${esc(tt('доработка цвета, деталей, качества; сюжет и основная метафора те же. Номер карты сохраняется, прежняя версия уходит в историю', 'refined colour, details or quality; the same subject and core metaphor. The card number is kept, the previous version goes to history'))}</span></label>
+        <label class="check"><input type="radio" name="rt" value="new"> <span><b>${esc(tt('Новая карта', 'New card'))}</b> — ${esc(tt('другая работа, изменён сюжет или основная метафора. Новый номер; прежняя карта остаётся в коллекции, пока её не снимут отдельно', 'a different work, or the subject or core metaphor changed. A new number; the previous card stays in the collection unless it is removed separately'))}</span></label></fieldset>` : ''}
       <div id="crit-wrap" hidden><b>${esc(tt('Причины — критерии (обязательно хотя бы один)', 'Reasons — criteria (at least one is required)'))}</b>
         <div class="crit">${q.criteria.map((c) => `<label><input type="checkbox" name="crit" value="${c.number}"><span class="num">${c.number}</span><span>${esc(c.text)}${c.placeholder ? ` <span class="pill demo">${esc(tt('временный текст', 'placeholder'))}</span>` : ''}</span></label>`).join('')}</div></div>
-      <label class="field">${esc(tt('Комментарий для художника', 'Comment for the artist'))} <span class="hint" id="chint">${esc(tt('по желанию', 'optional'))}</span><textarea name="comment" maxlength="2000"></textarea></label>
+      <label class="field">${esc(tt('Комментарий для автора', 'Comment for the author'))} <span class="hint" id="chint">${esc(tt('по желанию', 'optional'))}</span><textarea name="comment" maxlength="2000"></textarea></label>
       <p class="form-error" id="err" role="alert"></p>
-      <p class="small muted" id="dhint" style="margin:0">${esc(tt('Рекомендация уходит администратору: работа появится в галерее после его решения. Возврат и отклонение — сразу, художник увидит причины.', 'A recommendation goes to the administrator: the work appears in the gallery after their decision. Return and decline apply at once; the artist sees the reasons.'))}</p>
+      <p class="small muted" id="dhint" style="margin:0">${esc(tt('Рекомендация уходит администратору: работа появится в галерее после его решения. Возврат и отклонение — сразу, автор увидит причины.', 'A recommendation goes to the administrator: the work appears in the gallery after their decision. Return and decline apply at once; the author sees the reasons.'))}</p>
       <button class="btn yellow" type="submit" id="dsubmit">${esc(tt('Рекомендовать к публикации', 'Recommend for publication'))}</button>
     </form>
     <div class="card-ui flat stack" id="disc"><h3>${esc(tt('Обсуждение с коллегами', 'Discussion with colleagues'))}</h3>
@@ -122,7 +123,7 @@ export async function review(ctx, id) {
     const replacementType = df.rt ? (df.querySelector('input[name=rt]:checked') || {}).value : undefined;
     try {
       const r = await api(`/api/curation/works/${id}/decide`, { method: 'POST', body: { action, criteria, comment: df.comment.value, replacementType } });
-      toast(action === 'approve' ? tt('Рекомендовано — работа ушла администратору', 'Recommended — the work went to the administrator') : tt('Решение сохранено, художник увидит причины', 'Decision saved; the artist will see the reasons'));
+      toast(action === 'approve' ? tt('Рекомендовано — работа ушла администратору', 'Recommended — the work went to the administrator') : tt('Решение сохранено, автор увидит причины', 'Decision saved; the author will see the reasons'));
       ctx.rerender();
     } catch (x) { ctx.main.querySelector('#err').textContent = errorText(x); }
   });

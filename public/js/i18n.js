@@ -19,7 +19,7 @@ const dict = {
     'home.how1': 'Фасилитатор заранее составляет подборку карт.',
     'home.how2': 'Участники открывают её по QR-коду на своём телефоне — без регистрации.',
     'home.how3': 'Каждый рассматривает карты и выбирает одну для обсуждения.',
-    'home.platform': 'Dialogue Cards объединяет художников, кураторов, фасилитаторов и участников встреч.',
+    'home.platform': 'Dialogue Cards объединяет авторов, кураторов, фасилитаторов и участников встреч.',
     'home.draft': 'Черновик текста — видно только владельцу',
 
     'library.title': 'Галерея карт',
@@ -31,10 +31,10 @@ const dict = {
     'viewer.info': 'О карте',
     'viewer.prev': 'Предыдущая карта',
     'viewer.next': 'Следующая карта',
-    'viewer.code': 'Код',
+    'viewer.code': 'Номер',
     'viewer.author': 'Автор',
     'viewer.authorUnknown': 'будет указан',
-    'viewer.published': 'В библиотеке с',
+    'viewer.published': 'Добавлена',
     'viewer.selectedCount': ['Выбрали для разговора {n} раз', 'Выбрали для разговора {n} раза', 'Выбрали для разговора {n} раз'],
     'viewer.selectedNone': 'Для разговора эту карту ещё не выбирали',
     'viewer.zoomHint': 'Двойное касание или щипок — увеличить',
@@ -168,7 +168,7 @@ const dict = {
     'home.how1': 'The facilitator prepares a selection of cards in advance.',
     'home.how2': 'Participants open it on their phones via a QR code — no sign-up needed.',
     'home.how3': 'Everyone looks through the cards and picks one to talk about.',
-    'home.platform': 'Dialogue Cards brings together artists, curators, facilitators and meeting participants.',
+    'home.platform': 'Dialogue Cards brings together authors, curators, facilitators and meeting participants.',
     'home.draft': 'Draft text — visible to the owner only',
 
     'library.title': 'Card gallery',
@@ -180,10 +180,10 @@ const dict = {
     'viewer.info': 'About this card',
     'viewer.prev': 'Previous card',
     'viewer.next': 'Next card',
-    'viewer.code': 'Code',
-    'viewer.author': 'Artist',
+    'viewer.code': 'Number',
+    'viewer.author': 'Author',
     'viewer.authorUnknown': 'to be added',
-    'viewer.published': 'In the library since',
+    'viewer.published': 'Added',
     'viewer.selectedCount': ['Chosen for a conversation {n} time', 'Chosen for a conversation {n} times'],
     'viewer.selectedNone': 'Not chosen for a conversation yet',
     'viewer.zoomHint': 'Double-tap or pinch to zoom',
@@ -269,12 +269,12 @@ const dict = {
     'cards.uploadTitle': 'Add cards',
     'cards.uploadHint': 'JPG, PNG, WebP or TIFF. Each card gets a permanent code automatically. The original file is stored separately from the screen version.',
     'cards.files': 'Images',
-    'cards.author': 'Artist',
+    'cards.author': 'Author',
     'cards.upload': 'Upload',
     'cards.uploading': 'Uploading…',
     'cards.uploaded': 'Cards added: {n}',
     'cards.failed': 'Could not process: {files}',
-    'cards.bulkAuthor': 'Set the artist for all cards without one',
+    'cards.bulkAuthor': 'Set the author for all cards without one',
     'cards.apply': 'Apply',
     'cards.bulkDone': 'Cards updated: {n}',
     'cards.sort': 'Sort',
@@ -285,13 +285,13 @@ const dict = {
     'cards.rate': 'rate {r}%',
     'cards.testSel': '+{n} in test',
     'cards.inCollections': 'in selections: {n}',
-    'cards.authorPlaceholder': 'No artist yet',
+    'cards.authorPlaceholder': 'No author yet',
     'cards.remove': 'Remove from library',
     'cards.removeConfirm': 'Remove card {code} from the library? It will disappear from the library and all selections. You can restore it at any time.',
     'cards.restore': 'Restore to library',
     'cards.removed': 'Removed',
     'cards.statsNote': '“Chosen” counts how many times participants pressed “Choose for discussion” (current choices, cancelled ones excluded). “Offered” counts how many times the card was in a selection a participant opened. Without sign-up a participant is identified by their browser, so one person on two devices counts twice. Test selections are counted separately.',
-    'cards.savedAuthor': 'Artist saved',
+    'cards.savedAuthor': 'Author saved',
 
     'err.network': 'Could not reach the server. Check your connection and try again.',
     'err.generic': 'Something went wrong. Please try again.',
@@ -302,6 +302,12 @@ const dict = {
 };
 
 function detect() {
+  // ?lang=en|ru — язык задан снаружи: рамка портала (/en/apps/dialogue-cards/ → ?lang=en) или ссылка; запоминается
+  const q = new URLSearchParams(location.search).get('lang');
+  if (q === 'ru' || q === 'en') {
+    try { localStorage.setItem('dc_lang', q); } catch { /* storage unavailable */ }
+    return q;
+  }
   try {
     const saved = localStorage.getItem('dc_lang');
     if (saved === 'ru' || saved === 'en') return saved;

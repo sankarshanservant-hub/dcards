@@ -600,7 +600,7 @@ test('19.11: раунды разговора, отдельный обмен, п�
   await call('POST', `/api/x/${x.secret}/sent`, { via: 'tg' });
   // превью мессенджера: картинка карты и вопрос, ни ответов, ни имени; не считается открытием
   const html = await fetch(base + `/x/${x.invite}`, { headers: { 'User-Agent': 'TelegramBot (like TwitterBot)' } }).then((r) => r.text());
-  assert.ok(html.includes('og:image') && html.includes(`/og/${codes[3]}.jpg`) && html.includes('Что тебе откликается в этой карте?'));
+  assert.ok(html.includes('og:image') && html.includes(`/og/${codes[3]}.jpg`) && html.includes('Что ты здесь видишь?'));
   assert.ok(!html.includes('Первый раунд') && !html.includes('Аня'), 'в превью нет ответа и имени');
   const img = await fetch(base + `/og/${codes[3]}.jpg`); assert.equal(img.status, 200); assert.match(img.headers.get('content-type'), /jpeg/);
   await fetch(base + `/api/x/${x.invite}`, { headers: { 'User-Agent': 'WhatsApp/2.23', 'X-DC-Visitor': VC } });
@@ -800,10 +800,12 @@ test('Заявка куратора доходит до администрато
   assert.equal((await call('GET', '/api/curator/application', null, { cookie: cand.cookie })).json.isCurator, true);
   // запрос печатной колоды: фасилитатор отправляет, видит администратор; печатный отбор фасилитатору недоступен
   assert.equal((await call('POST', '/api/fac/print-request', { note: '2 колоды' }, { cookie: cand.cookie })).status, 403, 'только фасилитатор');
-  assert.equal((await call('POST', '/api/fac/print-request', { note: '2 колоды для встречи в Казани' }, { cookie: facil.cookie })).status, 201);
-  assert.equal((await call('POST', '/api/fac/print-request', { note: 'ещё' }, { cookie: facil.cookie })).json.already, true, 'повторно не дублируется');
+  // 26.11.2026: предварительная заявка — количество, страна и город доставки обязательны; повтор исправляет ту же заявку
+  assert.equal((await call('POST', '/api/fac/print-request', { note: '2 колоды' }, { cookie: facil.cookie })).status, 400, 'без количества и адреса — нельзя');
+  assert.equal((await call('POST', '/api/fac/print-request', { count: 2, country: 'Россия', city: 'Казань', comment: '2 колоды для встречи в Казани' }, { cookie: facil.cookie })).status, 201);
+  assert.equal((await call('POST', '/api/fac/print-request', { count: 3, country: 'Россия', city: 'Казань', comment: '2 колоды для встречи в Казани' }, { cookie: facil.cookie })).json.updated, true, 'повторно не дублируется');
   const reqs = (await call('GET', '/api/admin/print-requests', null, { cookie: owner.cookie })).json.requests;
-  assert.ok(reqs.some((r) => r.note === '2 колоды для встречи в Казани'));
+  assert.ok(reqs.some((r) => r.comment === '2 колоды для встречи в Казани' && r.count === 3 && r.city === 'Казань'));
   assert.equal((await call('GET', '/api/print', null, { cookie: facil.cookie })).status, 403, 'фасилитатор не отбирает карты для печати');
   assert.equal((await call('GET', '/api/print', null, { cookie: artist.cookie })).status, 200, 'доступ художника сохранён');
 });
@@ -1443,6 +1445,8 @@ test('Сессии: права администратора — не дольш�
   await call('POST', `/api/admin/users/${later.user.id}/roles`, { role: 'admin', grant: true }, { cookie: owner.cookie });
   authDb().prepare('UPDATE sessions SET created_at = created_at - ? WHERE id_hash = ?').run(8 * 24 * 3600e3, sessionRow(later.cookie).id_hash);
   assert.equal(await meId(later.cookie), null);
+  // снять роль: пока у настоящего аккаунта есть роль администратора, аварийный вход владельца по паролю закрыт (22.11)
+  assert.equal((await call('POST', `/api/admin/users/${later.user.id}/roles`, { role: 'admin', grant: false }, { cookie: owner.cookie })).status, 200);
   // смена ADMIN_PASSWORD: при запуске отпечаток не совпадает — сессии владельца отзываются
   const o2 = await call('POST', '/api/auth/owner', { password: 'test-password' });
   assert.equal(auth.checkOwnerPasswordRotation(), false, 'тот же пароль — ничего не меняется');
@@ -1631,4 +1635,243 @@ test('web-push 4: ключи VAPID и шифрование уведомлени�
   const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/test', keys: { p256dh: ec.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') } };
   const d = webpush.generateRequestDetails(sub, JSON.stringify({ title: 'x' }), { TTL: 60, vapidDetails: { subject: 'https://example.org/dialogue-cards/', ...k } });
   assert.equal(d.method, 'POST'); assert.equal(d.headers['Content-Encoding'], 'aes128gcm'); assert.match(d.headers.Authorization, /^vapid t=/);
+});
+
+test('22.11: игры компанией онлайн — ответы скрыты до раскрытия, ход по очереди, догадки, карта для соседа, «удивило»', async () => {
+  const D = (i) => `device-onl-${String(i).padStart(4, '0')}-abc`;
+  const act = (c, i, action, body = {}) => call('POST', `/api/group/${c}/act`, { deviceId: D(i), action, ...body });
+  const st = (c, i) => call('GET', `/api/group/${c}/state?device=${D(i)}`).then((r) => r.json);
+  const room = async (format, n) => {
+    const c = (await call('POST', '/api/group', { format, deviceId: D(1), name: 'Ведущий' })).json.code;
+    for (let i = 2; i <= n; i++) await call('POST', `/api/group/${c}/join`, { deviceId: D(i), name: 'Игрок' + i });
+    return c;
+  };
+  // «Что видишь ты?»: свой вопрос; чужих ответов не видно, пока не ответят все
+  let c = await room('see', 3);
+  assert.equal((await act(c, 2, 'start')).json.error, 'group_host_only', 'начинает только ведущий');
+  assert.equal((await act(c, 1, 'start', { question: 'Что бы ты здесь изменил?' })).status, 200);
+  let s = await st(c, 2); assert.equal(s.question, 'Что бы ты здесь изменил?'); assert.ok(s.card && s.card.code);
+  await act(c, 1, 'write', { text: 'Море' }); await act(c, 2, 'write', { text: 'Дом' });
+  s = await st(c, 3); assert.equal(s.phase, 'write'); assert.equal(s.answers, undefined, 'до раскрытия ответов нет'); assert.deepEqual(s.ready.length, 2);
+  assert.equal(JSON.stringify(s).includes('Море'), false, 'чужой ответ не уходит на телефон');
+  await act(c, 3, 'write', { text: 'Небо' });
+  s = await st(c, 3); assert.equal(s.phase, 'open'); assert.deepEqual(s.answers.map((a) => a.text).sort(), ['Дом', 'Море', 'Небо']);
+  await act(c, 1, 'again'); s = await st(c, 1); assert.equal(s.phase, 'write'); assert.equal(s.myText, null, 'новый раунд — новый ответ');
+  // «Чья это карта?»
+  c = await room('whose', 3);
+  await act(c, 1, 'start', { theme: 'Какая карта похожа на твоё утро?' });
+  const hands = {}; for (const i of [1, 2, 3]) { const x = await st(c, i); assert.equal(x.hand.length, 4); hands[i] = x.hand.map((k) => k.code); }
+  assert.equal(new Set([...hands[1], ...hands[2], ...hands[3]]).size, 12, 'у каждого свои карты');
+  assert.equal((await act(c, 1, 'pick', { code: hands[2][0], text: 'x' })).json.error, 'not_found', 'чужую карту не выбрать');
+  assert.equal((await act(c, 1, 'pick', { code: hands[1][0] })).status, 400, 'без «почему» — нельзя');
+  for (const i of [1, 2, 3]) await act(c, i, 'pick', { code: hands[i][0], text: 'потому что ' + i });
+  s = await st(c, 2); assert.equal(s.phase, 'guess'); assert.equal(s.slots.length, 3);
+  assert.ok(s.slots.every((x) => x.author === undefined && x.why === undefined), 'авторы скрыты');
+  const ids = Object.fromEntries(s.choices.map((m) => [m.name, m.id]));
+  const own2 = s.slots.find((x) => x.mine);
+  assert.equal((await act(c, 2, 'guess', { slot: own2.slot, who: ids['Ведущий'] })).status, 400, 'свою карту не угадывают');
+  for (const i of [1, 2, 3]) { const x = await st(c, i); for (const sl of x.slots.filter((y) => !y.mine)) await act(c, i, 'guess', { slot: sl.slot, who: ids['Ведущий'] }); }
+  s = await st(c, 3); assert.equal(s.phase, 'open', 'все отметили — раскрытие само');
+  assert.ok(s.slots.every((x) => x.author && x.why && x.guesses.length === 2));
+  assert.equal(JSON.stringify(s).includes('score'), false);
+  // «История по кругу»: ход по очереди, три карты на выбор, у других их нет
+  c = await room('chain', 2);
+  await act(c, 1, 'start');
+  let a = await st(c, 1); const b = await st(c, 2);
+  assert.ok(a.myTurn && a.offer.length === 3 && !b.myTurn && b.offer === undefined && b.turnName === 'Ведущий');
+  assert.equal((await act(c, 2, 'add', { code: a.offer[0].code, text: 'Жил-был' })).status, 400, 'не в свой ход — нельзя');
+  await act(c, 1, 'add', { code: a.offer[0].code, text: 'Жил-был корабль.' });
+  a = await st(c, 2); assert.ok(a.myTurn); await act(c, 2, 'add', { code: a.offer[1].code, text: 'Он искал берег.' });
+  assert.equal((await act(c, 2, 'finish')).json.error, 'group_host_only');
+  await act(c, 1, 'finish'); s = await st(c, 2); assert.equal(s.phase, 'done'); assert.deepEqual(s.story.map((x) => x.text), ['Жил-был корабль.', 'Он искал берег.']);
+  // «Карта для соседа»: каждый готовит для другого; ответы — потом, видны всем
+  c = await room('gift', 3);
+  await act(c, 1, 'start');
+  const gal = (await st(c, 1)).gallery; const tg = {};
+  for (const i of [1, 2, 3]) { const x = await st(c, i); tg[i] = x.target; assert.ok(x.target && x.target !== (i === 1 ? 'Ведущий' : 'Игрок' + i), 'не себе'); await act(c, i, 'pick', { code: gal[i].code, text: 'Вопрос от ' + i }); }
+  s = await st(c, 2); assert.equal(s.phase, 'answer'); assert.ok(s.forMe && s.forMe.question.startsWith('Вопрос от') && s.forMe.answer === null);
+  assert.equal(s.feed, undefined);
+  for (const i of [1, 2, 3]) await act(c, i, 'answer', { text: 'Ответ ' + i });
+  s = await st(c, 1); assert.equal(s.phase, 'open'); assert.equal(s.feed.length, 3); assert.ok(s.feed.every((x) => x.answer && x.question && x.card));
+  // «Мост между картами»: две карты, «удивило» — только чужому ответу, без подсчёта лучшего
+  c = await room('bridge', 2);
+  await act(c, 1, 'start'); s = await st(c, 1); assert.equal(s.cards.length, 2); assert.notEqual(s.cards[0].code, s.cards[1].code);
+  await act(c, 1, 'write', { text: 'Глубина' });
+  assert.equal((await act(c, 1, 'reveal', {})).status, 200, 'ведущий открывает, не дожидаясь всех');
+  s = await st(c, 2); assert.equal(s.phase, 'open');
+  const aid = s.answers[0].id;
+  assert.equal((await act(c, 1, 'heart', { to: aid })).status, 400, 'себе — нельзя');
+  await act(c, 2, 'heart', { to: aid }); s = await st(c, 1); assert.deepEqual(s.answers[0].hearts, ['Игрок2']);
+  await act(c, 2, 'heart', { to: aid }); s = await st(c, 1); assert.deepEqual(s.answers[0].hearts, [], 'повтор снимает отметку');
+  // ушёл последний, кого ждали, — игра идёт дальше
+  c = await room('see', 2); await act(c, 1, 'start'); await act(c, 1, 'write', { text: 'a' });
+  await call('POST', `/api/group/${c}/leave`, { deviceId: D(2) }); assert.equal((await st(c, 1)).phase, 'open');
+});
+
+test('22.11: «Глаз-алмаз» — банк 40 карт × 3 пары дословно; задание другу: вопрос скрыт до «Запомнил», ответ обязателен, оба ответа после', async () => {
+  const eagle = require('../server/eagle');
+  const fsx = require('fs'); const txt = fsx.readFileSync(require('path').join(__dirname, '..', 'server', 'data', 'eagle-bank.txt'), 'utf8');
+  const bank = eagle.parse(txt);
+  assert.equal(bank.size, 40, '40 карт');
+  const codes = [...bank.keys()]; assert.deepEqual(codes, Array.from({ length: 40 }, (_, i) => `DC-${String(i + 1).padStart(4, '0')}`));
+  let pairs = 0; for (const [, l] of bank) { assert.equal(l.length, 3); pairs += l.length; }
+  assert.equal(pairs, 120, '120 пар');
+  assert.equal(bank.get('DC-0001')[0].q, 'Что несёт в руке человек у правого края пешеходного перехода?');
+  assert.equal(bank.get('DC-0040')[2].a, 'Белая ткань.');
+  assert.equal(new Set([...bank.values()].flat().map((x) => x.id)).size, 120, 'стабильные идентификаторы без повторов');
+  assert.throws(() => eagle.parse('DC-0001\nа | б\n'), /has 1 pairs/, 'неполный набор не загружается');
+  assert.throws(() => eagle.parse('DC-0001\nа | б\nв | г\nд | е\nDC-0001\nа | б\nв | г\nд | е\n'), /duplicate/);
+  // банк только для опубликованных карт
+  const b = (await call('GET', '/api/eagle/bank')).json;
+  assert.ok(Object.keys(b.items).length >= 1 && Object.keys(b.items).every((c) => /^DC-00(0[1-9]|[1-3]\d|40)$/.test(c)));
+  const code = Object.keys(b.items)[0]; const it = b.items[code][1];
+  const VA = 'e'.repeat(32); const VB = 'f'.repeat(32); const tok = 'eagleTokenAAAAAAAAAAAAAA1';
+  assert.equal((await call('POST', '/api/eagle/x', { token: tok, qid: it.id, ver: it.v, name: 'Майя', answer: '   ' }, { visitor: VA })).json.error, 'answer_required', 'пустой ответ не отправляется');
+  assert.equal((await call('POST', '/api/eagle/x', { token: tok, qid: it.id, ver: 'old', name: 'Майя', answer: 'Зонт' }, { visitor: VA })).json.error, 'eagle_task_changed', 'устаревшая версия вопроса');
+  assert.equal((await call('POST', '/api/eagle/x', { token: tok, qid: it.id, ver: it.v, name: 'Майя', answer: 'Зонт' }, { visitor: VA })).status, 201);
+  assert.equal((await call('POST', '/api/eagle/x', { token: tok, qid: it.id, ver: it.v, name: 'Майя', answer: 'Зонт' }, { visitor: VA })).json.repeated, true, 'повтор — та же ссылка');
+  let v = (await call('GET', `/api/eagle/x/${tok}`, null, { visitor: VB })).json;
+  assert.equal(v.phase, 'look'); assert.equal(v.question, undefined); assert.equal(v.answers, undefined); assert.equal(JSON.stringify(v).includes('Зонт'), false, 'чужой ответ скрыт'); assert.equal(v.card.code, code);
+  v = (await call('GET', `/api/eagle/x/${tok}?look=1`, null, { visitor: VB })).json;
+  assert.equal(v.phase, 'ask'); assert.equal(v.question, it.q); assert.equal(v.answer, undefined, 'правильный ответ — только после своего');
+  assert.equal((await call('POST', `/api/eagle/x/${tok}/answer`, { name: 'Аня', answer: ' ' }, { visitor: VB })).json.error, 'answer_required');
+  v = (await call('POST', `/api/eagle/x/${tok}/answer`, { name: 'Аня', answer: 'Чемодан' }, { visitor: VB })).json;
+  assert.equal(v.phase, 'result'); assert.equal(v.answer, it.a); assert.deepEqual(v.answers.map((x) => x.name), ['Майя', 'Аня']);
+  v = (await call('POST', `/api/eagle/x/${tok}/answer`, { name: 'Аня', answer: 'Другое' }, { visitor: VB })).json;
+  assert.equal(v.repeated, true); assert.equal(v.answers[1].text, 'Чемодан', 'повторная отправка не меняет ответ');
+  v = (await call('GET', `/api/eagle/x/${tok}`, null, { visitor: VA })).json;
+  assert.equal(v.mine, true); assert.equal(v.replies, 1); assert.equal(v.answers[1].text, 'Чемодан', 'отправитель видит ответ друга');
+  const bl = (await call('GET', '/api/bell', null, { visitor: VA })).json;
+  assert.ok((bl.items || bl.notifications || []).some((n) => n.title === "Друг ответил" && n.url === `/e/${tok}`), 'гостю-отправителю — уведомление');
+  // банк обновили: отправленное задание остаётся прежним (снимок)
+  eagle._setBank(txt.replace(it.q, it.q + ' (новая версия)'));
+  v = (await call('GET', `/api/eagle/x/${tok}`, null, { visitor: VB })).json; assert.equal(v.question, it.q);
+  eagle._setBank(txt);
+  // превью: вопрос скрыт, рубашка карты
+  const page = await fetch(base + '/e/' + tok).then((r) => r.text());
+  assert.ok(page.includes('Проверим нашу наблюдательность?') && page.includes('/og/eagle.jpg') && !page.includes(it.q));
+});
+
+test('22.11: вход владельца по паролю закрывается, как только у настоящего аккаунта есть роль администратора', async () => {
+  const cfg0 = (await call('GET', '/api/config')).json;
+  const auth = require('../server/auth');
+  if (!auth.ownerLoginOpen()) { assert.equal(cfg0.ownerLogin, false); return; }
+  const o = await call('POST', '/api/auth/owner', { password: 'test-password' });
+  assert.equal(o.status, 200, 'пока администратора нет — аварийный вход открыт');
+  const a = await emailLogin('admin-real@example.org', 'Админ');
+  assert.equal((await call('POST', `/api/admin/users/${a.user.id}/roles`, { role: 'admin', grant: true }, { cookie: o.cookie })).status, 200);
+  assert.equal((await call('GET', '/api/config')).json.ownerLogin, false, 'в интерфейсе входа по паролю больше нет');
+  const again = await call('POST', '/api/auth/owner', { password: 'test-password' });
+  assert.equal(again.status, 403); assert.equal(again.json.error, 'owner_login_closed');
+  // снять роль, чтобы не влиять на другие проверки
+  await call('POST', `/api/admin/users/${a.user.id}/roles`, { role: 'admin', grant: false }, { cookie: a.cookie });
+});
+
+test('22.11: живые и онлайн-встречи — обязательные поля, фильтры, данные подключения только записавшимся; подписки и уведомления', async () => {
+  const day = new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 10);
+  const JOIN = 'https://zoom.example/j/123 · код 777';
+  // онлайн без платформы — нельзя; без пояса — нельзя
+  assert.equal((await call('POST', '/api/fac/meetings', { mode: 'online', title: 'Онлайн', language: 'de', timezone: 'Europe/Berlin', capacity: 5, firstDate: `${day}T19:00` }, { cookie: facil.cookie })).json.error, 'required_fields');
+  assert.equal((await call('POST', '/api/fac/meetings', { mode: 'online', title: 'Онлайн', platform: 'Zoom', language: 'de', timezone: 'Mars/Base', capacity: 5, firstDate: `${day}T19:00` }, { cookie: facil.cookie })).json.error, 'bad_timezone');
+  // подписки до публикации: гость — онлайн по языку; гость 2 — онлайн другого языка; аккаунт — живые в Казани
+  const G1 = 'g'.repeat(32); const G2 = 'h'.repeat(32);
+  assert.equal((await call('POST', '/api/meeting-subs', { mode: 'online' }, { visitor: G1 })).json.error, 'sub_language_required');
+  assert.equal((await call('POST', '/api/meeting-subs', { mode: 'live' }, { visitor: G1 })).json.error, 'sub_city_required');
+  const s1 = (await call('POST', '/api/meeting-subs', { mode: 'online', language: 'de', city: 'игнор' }, { visitor: G1 })).json.sub;
+  assert.equal(s1.city, '', 'у онлайн-подписки нет города');
+  assert.equal((await call('POST', '/api/meeting-subs', { mode: 'online', language: 'de' }, { visitor: G1 })).json.repeated, true, 'повтор не дублируется');
+  await call('POST', '/api/meeting-subs', { mode: 'online', language: 'fr' }, { visitor: G2 });
+  const s3 = (await call('POST', '/api/meeting-subs', { mode: 'live', country: 'Россия', city: 'Казань', language: 'ru' }, { cookie: visitor.cookie })).json.sub;
+  const on = await call('POST', '/api/fac/meetings', { mode: 'online', title: 'Онлайн-встреча', platform: 'Zoom', joinInfo: JOIN, city: 'Казань', country: 'Россия', venue: 'не нужно', language: 'de', timezone: 'Europe/Berlin', capacity: 5, firstDate: `${day}T19:00` }, { cookie: facil.cookie });
+  assert.equal(on.status, 201, JSON.stringify(on.json));
+  // публично: режим, платформа; ни города, ни данных подключения
+  const list = (await call('GET', '/api/meetings?mode=online')).json.dates;
+  const d = list.find((x) => x.meeting.id === on.json.id); assert.ok(d);
+  assert.equal(d.meeting.mode, 'online'); assert.equal(d.meeting.platform, 'Zoom'); assert.equal(d.meeting.city, ''); assert.equal(d.meeting.timezone, 'Europe/Berlin');
+  assert.equal(JSON.stringify(list).includes('zoom.example'), false, 'данных подключения нет в поиске');
+  assert.equal(JSON.stringify((await call('GET', `/api/meetings/dates/${d.id}`)).json).includes('zoom.example'), false, 'и на странице встречи');
+  assert.ok(!(await call('GET', '/api/meetings?mode=live')).json.dates.some((x) => x.meeting.id === on.json.id), 'в «Живых» онлайн нет');
+  assert.ok(!(await call('GET', '/api/meetings?mode=online&language=ru')).json.dates.some((x) => x.meeting.id === on.json.id), 'фильтр по языку');
+  assert.ok(!(await call('GET', `/api/meetings?mode=online&from=${new Date(Date.now() + 20 * 86400000).toISOString()}`)).json.dates.some((x) => x.meeting.id === on.json.id), 'фильтр по дате');
+  assert.ok(!(await call('GET', '/api/meetings/places')).json.places.some((p) => p.cities.some((c) => c.city === '')), 'онлайн не попадает в города');
+  // фасилитатор видит данные подключения в редакторе
+  assert.equal((await call('GET', `/api/fac/meetings/${on.json.id}`, null, { cookie: facil.cookie })).json.joinInfo, JOIN);
+  // запись — письмо и страница записи с данными подключения
+  const reg = await call('POST', `/api/meetings/dates/${d.id}/register`, { name: 'Ханс', email: 'hans@example.org', lang: 'ru' });
+  assert.equal(reg.status, 201, JSON.stringify(reg.json));
+  assert.equal(reg.json.joinInfo, JOIN); assert.ok(reg.json.letter.body.includes(JOIN), 'данные подключения — в письме');
+  const rp = (await call('GET', `/api/registrations/${reg.json.token}`)).json; assert.equal(rp.joinInfo, JOIN);
+  const ics = await fetch(base + `/api/registrations/${reg.json.token}/ics`).then((r) => r.text()); assert.ok(ics.replace(/\r\n /g, '').includes('zoom.example'), 'и в календаре');
+  await call('POST', `/api/registrations/${reg.json.token}/cancel`);
+  assert.equal((await call('GET', `/api/registrations/${reg.json.token}`)).json.joinInfo, '', 'после отмены — не показываем');
+  // уведомления: G1 — да (один раз), G2 — нет
+  const n1 = (await call('GET', '/api/bell', null, { visitor: G1 })).json.items.filter((n) => n.title === 'Новая онлайн-встреча');
+  assert.equal(n1.length, 1); assert.equal(n1[0].url, `/m/${d.id}`);
+  assert.equal((await call('GET', '/api/bell', null, { visitor: G2 })).json.items.filter((n) => n.title === 'Новая онлайн-встреча').length, 0);
+  // скрыть и снова опубликовать — повторного уведомления нет
+  await call('POST', `/api/fac/meetings/${on.json.id}/publish`, { published: false }, { cookie: facil.cookie });
+  await call('POST', `/api/fac/meetings/${on.json.id}/publish`, { published: true }, { cookie: facil.cookie });
+  assert.equal((await call('GET', '/api/bell', null, { visitor: G1 })).json.items.filter((n) => n.title === 'Новая онлайн-встреча').length, 1);
+  // живая встреча в Казани на русском → подписчику-аккаунту; адрес сохраняется
+  const lv = await call('POST', '/api/fac/meetings', { mode: 'live', title: 'Живая встреча', country: 'Россия', city: 'Казань', venue: 'Кафе', address: 'ул. Баумана, 1', language: 'ru', capacity: 5, firstDate: `${day}T18:00` }, { cookie: facil.cookie });
+  assert.equal(lv.status, 201, JSON.stringify(lv.json));
+  const ld = (await call('GET', '/api/meetings?mode=live&country=Россия&city=Казань&language=ru')).json.dates.find((x) => x.meeting.id === lv.json.id);
+  assert.ok(ld); assert.equal(ld.meeting.mode, 'live'); assert.equal(ld.meeting.address, 'ул. Баумана, 1');
+  assert.ok((await call('GET', '/api/bell', null, { cookie: visitor.cookie })).json.items.some((n) => /Новая встреча в городе Казань/.test(n.title)));
+  assert.equal((await call('GET', '/api/bell', null, { visitor: G1 })).json.items.filter((n) => /Казань/.test(n.title)).length, 0, 'онлайн-подписчику о живой встрече не пишем');
+  // список, изменение, отключение подписки
+  assert.equal((await call('GET', '/api/meeting-subs', null, { visitor: G1 })).json.subs.length, 1);
+  assert.equal((await call('PATCH', `/api/meeting-subs/${s1.id}`, { language: 'ru' }, { visitor: G1 })).json.sub.language, 'ru');
+  assert.equal((await call('PATCH', `/api/meeting-subs/${s1.id}`, { language: 'ru' }, { visitor: G2 })).status, 404, 'чужую подписку не изменить');
+  assert.equal((await call('DELETE', `/api/meeting-subs/${s3.id}`, null, { visitor: G1 })).status, 404, 'чужую не удалить');
+  assert.equal((await call('DELETE', `/api/meeting-subs/${s1.id}`, null, { visitor: G1 })).status, 200);
+  assert.equal((await call('GET', '/api/meeting-subs', null, { visitor: G1 })).json.subs.length, 0);
+  await call('DELETE', `/api/meeting-subs/${s3.id}`, null, { cookie: visitor.cookie });
+});
+
+test('23.11: «Глаз-алмаз» компанией онлайн — вопрос только после «Запомнил», ответы и правильный ответ — только в раскрытии, пропуск, выход, следующее задание', async () => {
+  const D = (i) => `device-egl-${String(i).padStart(4, '0')}-abc`;
+  const act = (c, i, action, body = {}) => call('POST', `/api/group/${c}/act`, { deviceId: D(i), action, ...body });
+  const st = (c, i) => call('GET', `/api/group/${c}/state?device=${D(i)}`).then((r) => r.json);
+  const c = (await call('POST', '/api/group', { format: 'eagle', deviceId: D(1), name: 'Ведущий' })).json.code;
+  for (const i of [2, 3]) await call('POST', `/api/group/${c}/join`, { deviceId: D(i), name: 'Игрок' + i });
+  assert.equal((await act(c, 1, 'start')).status, 200);
+  const eagle = require('../server/eagle');
+  let s1 = await st(c, 1); const s2 = await st(c, 2);
+  assert.ok(s1.card && s1.card.code === s2.card.code, 'одна карта на всех');
+  assert.equal(s1.myStage, 'look'); assert.equal(s1.question, undefined, 'вопрос скрыт до «Запомнил»');
+  assert.equal(s1.answer, undefined, 'правильного ответа нет');
+  assert.equal((await act(c, 2, 'answer', { text: 'x' })).json.error, 'eagle_look_first', 'отвечать можно только после «Запомнил»');
+  await act(c, 1, 'look'); s1 = await st(c, 1);
+  assert.equal(s1.myStage, 'ask'); assert.ok(s1.question); assert.equal(s1.answer, undefined);
+  const q = s1.question;
+  assert.equal((await st(c, 2)).question, undefined, 'у того, кто ещё смотрит, вопроса нет');
+  assert.equal((await act(c, 1, 'answer', { text: '   ' })).json.error, 'answer_required');
+  await act(c, 1, 'answer', { text: 'Портфель' });
+  await act(c, 2, 'look'); const s2b = await st(c, 2);
+  assert.equal(s2b.question, q, 'у всех один и тот же вопрос');
+  assert.equal(JSON.stringify(s2b).includes('Портфель'), false, 'чужой ответ скрыт');
+  assert.equal(s2b.answer, undefined); assert.equal(s2b.stages[s1.me.id], 'answered', 'видно только, что ответил');
+  await act(c, 2, 'answer', { text: 'Зонт' });
+  assert.equal((await st(c, 3)).phase, 'play', 'третий ещё смотрит — раскрытия нет');
+  await call('POST', `/api/group/${c}/leave`, { deviceId: D(3) });
+  let o = await st(c, 1); assert.equal(o.phase, 'open', 'вышедший не блокирует комнату');
+  const it = eagle.forCards([o.card.code]).items[o.card.code].find((x) => x.q === q);
+  assert.equal(o.answer, it.a, 'правильный ответ — из банка, к тому же вопросу'); assert.deepEqual(o.answers.map((a) => a.text).sort(), ['Зонт', 'Портфель']);
+  await call('POST', `/api/group/${c}/join`, { deviceId: D(3), name: 'Игрок3' }); assert.ok((await st(c, 3)).me, 'вернулся тем же устройством');
+  assert.equal((await act(c, 2, 'again')).json.error, 'group_host_only');
+  await act(c, 1, 'again'); const n1 = await st(c, 1); const n3 = await st(c, 3);
+  assert.equal(n1.phase, 'play'); assert.notEqual(n1.card.code, o.card.code, 'новая карта'); assert.equal(n1.myStage, 'look'); assert.equal(n3.myStage, 'look');
+  await act(c, 3, 'skip'); await act(c, 1, 'look'); await act(c, 1, 'answer', { text: 'Лейка' });
+  assert.equal((await st(c, 2)).phase, 'play', 'ждём второго');
+  assert.equal((await act(c, 2, 'reveal')).json.error, 'group_host_only');
+  await act(c, 1, 'reveal'); o = await st(c, 2);
+  assert.equal(o.phase, 'open'); assert.ok(o.answers.some((a) => a.skipped && a.name === 'Игрок3'), 'пропуск виден');
+  assert.equal(JSON.stringify(o).match(/score|winner|points/), null, 'без очков');
+  await act(c, 1, 'again'); await call('POST', `/api/group/${c}/join`, { deviceId: D(4), name: 'Поздний' });
+  assert.equal((await st(c, 4)).myStage, 'look', 'опоздавший участвует в текущем раунде');
+  await act(c, 1, 'end');
+  const nx = (await call('POST', '/api/group', { format: 'eagle', deviceId: D(1), name: 'Ведущий', from: c })).json;
+  assert.ok(nx.code && nx.offered >= 2);
+  assert.equal((await st(c, 2)).next.code, nx.code, 'участнику пришло предложение');
 });

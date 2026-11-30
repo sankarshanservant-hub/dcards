@@ -1,7 +1,9 @@
-import { monthLabel, t } from '../i18n.js';
+import { t, lang } from '../i18n.js';
 import { esc, tt, u, api, toast, errorText, fmtDate, ruPlural } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { SLOGAN, TAGLINE } from '../share.js';
+import { ABOUT_CARDS, ABOUT_FLOW, ABOUT_CLOSING } from '../content.js';
+import { loadTerms, fullHtml } from '../author-terms.js';
 import { session, ic, tileHtml, loading, failed, diceButtonHtml, wireDice } from '../ui.js';
 
 const openFromQuery = (cards, openAt) => {
@@ -19,13 +21,12 @@ const openFromQuery = (cards, openAt) => {
 // По общей центральной оси: вопрос, три карты, «Все карты», две кнопки отправки. Ниже — два самостоятельных входа
 // и «Участвовать в проекте». Карточка направления целиком — ссылка; пиктограмма рядом с заголовком.
 const ENTRIES = [
-  ['/games', 'dice', 'Играть', 'Play', 'Игры с картами — одному или компанией.', 'Card games — on your own or with friends.'],
   ['/meetings', 'chat', 'Найти встречу', 'Find a meeting', 'Приходите на Dialogue Flow, чтобы познакомиться и пообщаться с другими участниками.', 'Come to Dialogue Flow to meet and talk with other participants.'],
   ['/chats', 'chats', 'Общаться с участниками', 'Talk with participants', 'Чаты участников, фасилитаторов и кураторов проекта.', 'Chats for participants, facilitators and curators of the project.'],
 ];
 const JOIN = [
   ['/facilitator/about', 'people', 'Провести встречу', 'Host a meeting', 'Узнайте, как стать фасилитатором и провести Dialogue Flow в своём городе.', 'Find out how to become a facilitator and host Dialogue Flow in your city.'],
-  ['/artist/submit', 'picPlus', 'Предложить иллюстрацию', 'Suggest an illustration', 'Есть работа, с которой может начаться разговор? Покажите её кураторам.', 'Have a work that could start a conversation? Show it to the curators.'],
+  ['/artist/about', 'picPlus', 'Предложить иллюстрацию', 'Suggest an illustration', 'Есть работа, с которой может начаться разговор? Покажите её кураторам.', 'Have a work that could start a conversation? Show it to the curators.'],
   ['/curator/apply', 'picCheck', 'Стать куратором', 'Become a curator', 'Помогайте отбирать иллюстрации для коллекции Dialogue Cards.', 'Help choose illustrations for the Dialogue Cards collection.'],
 ];
 const roleCard = ([href, icon, ru, en, dru, den]) => `<a class="role" href="${u(href)}"><span class="role-head"><span class="ic">${ic[icon]}</span><b>${esc(tt(ru, en))}</b></span><p>${esc(tt(dru, den))}</p></a>`;
@@ -36,12 +37,10 @@ export async function home(ctx) {
         <p class="greet">${esc(TAGLINE())}</p></div>
       <div class="home-axis">
         <h2 class="home-q">${esc(tt('Что ты здесь видишь?', 'What do you see here?'))}</h2>
+        <p class="home-hint">${esc(tt('Открой любую карту', 'Open any card'))}</p>
         <div class="trio" id="trio" aria-busy="true"><span class="slot"></span><span class="slot"></span><span class="slot"></span></div>
-        <a class="btn yellow home-all" href="${u('/library')}" id="all-cards"><span class="cards2" aria-hidden="true"><i class="c-back"></i><i class="c-front"><b></b></i></span>${esc(tt('Все карты', 'All cards'))}</a>
-        <div class="home-send">
-          <a class="btn home-out" href="${u('/library?play=friend')}">${ic.people}<span>${esc(tt('Отправить другу с вопросом', 'Send to a friend with a question'))}</span></a>
-          <a class="btn home-out" href="${u('/library?play=postcard')}">${ic.mail || ic.cards}<span>${esc(tt('Отправить открытку', 'Send a postcard'))}</span></a>
-        </div>
+        <div class="home-acts"><a class="btn yellow home-ask" href="${u('/library?play=friend')}">${esc(tt('Спроси друга', 'Ask a friend'))}</a><a class="btn home-play" href="${u('/games')}">${ic.cube}<span>${esc(tt('Играть', 'Play'))}</span></a></div>
+        <a class="btn home-all" href="${u('/library')}" id="all-cards">${esc(tt('Все карты', 'All cards'))}</a>
       </div>
     </div></section>
     <section class="wrap band">
@@ -49,14 +48,6 @@ export async function home(ctx) {
       <h2 class="home-join-h" id="join">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</h2>
       <div class="roles">${JOIN.map(roleCard).join('')}</div>
     </section>`;
-  // «Все карты»: стопка на пиктограмме один раз раздвигается, переход — сразу (анимация только у пиктограммы)
-  const all = ctx.main.querySelector('#all-cards');
-  // задняя карта коротко выезжает из-под передней (как отклик кубика), затем сразу галерея; при уменьшении движения — сразу
-  if (all) all.addEventListener('click', (e) => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || e.metaKey || e.ctrlKey) return;
-    e.preventDefault(); e.stopPropagation(); all.classList.remove('fan'); void all.offsetWidth; all.classList.add('fan');
-    setTimeout(() => { if (ctx.alive()) ctx.navigate('/library'); }, 230);
-  });
   // Три вертикальные иллюстрации в ровном ряду с небольшим перекрытием; при новом заходе — другие работы.
   try {
     const { cards } = await api('/api/cards');
@@ -72,52 +63,10 @@ export async function home(ctx) {
   } catch { const t = ctx.main.querySelector('#trio'); if (t) t.innerHTML = ''; /* украшение: без карт блок просто пустой */ }
 }
 
-// ---------- «Что такое Dialogue Cards?» (19.11.2026) ----------
-// Структура будущей страницы. Тексты объединят авторские вступления из руководств — пока их нет, ответов от имени
-// авторов не сочиняем. Полный документ появится для скачивания, когда администратор загрузит файл.
-const ABOUT = [
-  ['Зачем нужны карты и сам проект', 'Why the cards and the project exist'],
-  ['Почему важно общение и как иллюстрация помогает его начать', 'Why conversation matters and how an illustration helps start it'],
-  ['Почему работает метафора и какую роль играет собственный взгляд', 'Why metaphor works and the role of your own view'],
-  ['Чем Dialogue Cards отличаются от Таро и других метафорических карт', 'How Dialogue Cards differ from Tarot and other metaphor cards'],
-];
-export async function about(ctx) {
-  let assets = { pdf: false };
-  try { assets = await api('/api/guides/project/assets'); } catch { /* без документа */ }
-  if (!ctx.alive()) return;
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><h1>${esc(tt('Что такое Dialogue Cards?', 'What is Dialogue Cards?'))}</h1>
-      <p class="sub">${esc(SLOGAN())}</p></div>
-    <div class="about-intro stack" style="gap:10px">
-      <p>${esc(tt('Dialogue Cards — иллюстрации, с которых легко начать разговор. У карты нет правильного значения: то, что ты в ней видишь, то она и означает.', 'Dialogue Cards are illustrations that make it easy to start a conversation. A card has no correct meaning: whatever you see in it is what it means.'))}</p>
-      <p><b>${esc(tt('Обмен взглядами', 'Exchanging views'))}</b></p>
-      <ol class="steps"><li>${esc(tt('Выбери карту.', 'Choose a card.'))}</li><li>${esc(tt('Напиши, что тебе в ней откликнулось.', 'Write what speaks to you in it.'))}</li>
-        <li>${esc(tt('Отправь карту другу. Он увидит твой ответ, когда напишет свой.', 'Send the card to a friend. They will see your answer once they write theirs.'))}</li><li>${esc(tt('Посмотрите, что увидел каждый.', 'See what each of you saw.'))}</li></ol>
-      <a class="about-flow-link" href="${u('/about/flow')}">${esc(tt('Что такое Dialogue Flow?', 'What is Dialogue Flow?'))} →</a>
-    </div>
-    <div class="stack" style="gap:8px">${ABOUT.map(([ru, en], i) => `<details class="about-df card-ui flat" id="about-${i + 1}"><summary><span class="grow">${esc(tt(ru, en))}</span><span class="chev" aria-hidden="true">▾</span></summary>
-      <div class="about-body"><p class="muted">${esc(tt('Текст готовят авторы проекта.', 'The project authors are preparing this text.'))}</p></div></details>`).join('')}</div>
-    <div class="card-ui flat stack"><b>${esc(tt('Полный документ о проекте', 'The full project document'))}</b>
-      ${assets.pdf ? `<a class="btn yellow" href="${u('/guides/project/guide.pdf')}" download style="justify-self:start">${esc(tt('Скачать документ (PDF)', 'Download the document (PDF)'))}</a>` : `<p class="muted" style="margin:0">${esc(tt('Полный документ проекта готовится.', 'The full project document is being prepared.'))}</p>`}</div>
-  </div>`;
-}
 
-// ---------- «Что такое Dialogue Flow?» — для тех, кто впервые идёт на встречу (21.11.2026; тексты — как в поиске встреч) ----------
-export function aboutFlow(ctx) {
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><p class="eyebrow">Dialogue Flow</p><h1>${esc(tt('Что такое Dialogue Flow?', 'What is Dialogue Flow?'))}</h1></div>
-    <p>${esc(tt('На Dialogue Flow можно познакомиться и поговорить о том, о чём редко заходит речь при первой встрече.', 'At Dialogue Flow you can meet people and talk about things that rarely come up when you first meet.'))}</p>
-    <h2 style="margin:0;font-size:1.2rem">${esc(tt('Как проходит встреча', 'How a meeting goes'))}</h2>
-    <ol class="steps">
-      <li>${esc(tt('Фасилитатор знакомит участников с форматом.', 'The facilitator introduces the format.'))}</li>
-      <li>${esc(tt('Участники выбирают карты и общаются в парах. Карта помогает начать диалог, а дальше он продолжается в естественном потоке.', 'Participants choose cards and talk in pairs. The card helps start the dialogue, and then it carries on in a natural flow.'))}</li>
-      <li>${esc(tt('В конце участники по желанию делятся впечатлениями.', 'At the end, participants share their impressions if they wish.'))}</li>
-    </ol>
-    <h2 style="margin:0;font-size:1.2rem">${esc(tt('Как выбирают карты', 'How cards are chosen'))}</h2>
-    <ol class="steps"><li>${esc(t('home.how1'))}</li><li>${esc(t('home.how2'))}</li><li>${esc(t('home.how3'))}</li></ol>
-    <a class="btn yellow" href="${u('/meetings')}" style="justify-self:start">${esc(tt('Найти встречу', 'Find a meeting'))}</a>
-  </div>`;
-}
+// абзацы текста о проекте: строки абзаца — с новой строки; **Dialogue Cards** — выделение
+const paras = (T) => (lang === 'en' ? T.en : T.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('');
+
 
 // ---------- «Поиграем?» из открытой карты: игры для себя или для компании (20.11.2026) ----------
 export function games(ctx) {
@@ -125,7 +74,8 @@ export function games(ctx) {
     <div class="page-head"><h1>${esc(tt('Поиграем?', 'Shall we play?'))}</h1></div>
     <div class="list">
       <a class="item" href="${u('/group/solo')}"><span class="ic">${ic.user}</span><span class="grow"><b>${esc(tt('Играть одному', 'Play solo'))}</b></span></a>
-      <a class="item" href="${u('/group')}"><span class="ic">${ic.people}</span><span class="grow"><b>${esc(tt('Играть компанией', 'Play with friends'))}</b><span class="game-sub2">${esc(tt('Для живой встречи · 2–20 человек', 'For a live meeting · 2–20 people'))}<br>${esc(tt('Каждый со своего телефона.', 'Everyone on their own phone.'))}</span></span></a>
+      <a class="item" href="${u('/group')}"><span class="ic">${ic.people}</span><span class="grow"><b>${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</b><span class="game-sub2">${esc(tt('2–20 участников · каждый со своего телефона', '2–20 players · everyone on their own phone'))}</span></span></a>
+      <a class="item" href="${u('/group/online')}"><span class="ic">${ic.globe}</span><span class="grow"><b>${esc(tt('Играть компанией онлайн', 'Play with friends online'))}</b><span class="game-sub2">${esc(tt('На расстоянии · до 20 участников · друзья подключаются по ссылке', 'At a distance · up to 20 players · friends join by link'))}</span></span></a>
     </div></div>`;
 }
 
@@ -139,25 +89,35 @@ export async function library(ctx) {
   let cards;
   try { ({ cards } = await api('/api/cards')); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
-  const groups = [];
-  for (const [i, c] of cards.entries()) {
-    const label = monthLabel(c.publishedAt);
-    if (!groups.length || groups[groups.length - 1].label !== label) groups.push({ label, items: [] });
-    groups[groups.length - 1].items.push([c, i]);
-  }
+  // Порядок (21.11.2026): «Сначала новые» — по дате публикации в галерее (при равной дате — по номеру карты, порядок с сервера);
+  // «Вперемешку» — вся выборка, перемешанная один раз и запомненная на время сессии: после просмотра карты и возврата
+  // порядок и место в сетке те же. Заголовков по месяцам больше нет.
+  const byDate = cards.slice();
+  const ss = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* */ } } };
+  let order = ss.get('dc_gal_order') === 'mix' ? 'mix' : 'new';
+  const mixed = () => {
+    const codes = byDate.map((c) => c.code); let saved = null; try { saved = JSON.parse(ss.get('dc_gal_mix') || 'null'); } catch { /* */ }
+    if (!Array.isArray(saved) || saved.length !== codes.length || !codes.every((c) => saved.includes(c))) {
+      saved = codes.slice(); for (let i = saved.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [saved[i], saved[j]] = [saved[j], saved[i]]; }
+      ss.set('dc_gal_mix', JSON.stringify(saved));
+    }
+    const by = new Map(byDate.map((c) => [c.code, c])); return saved.map((c) => by.get(c));
+  };
+  cards = order === 'mix' ? mixed() : byDate;
+  const hintText = () => (order === 'mix' ? tt(`${cards.length} карт · вперемешку · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · shuffled · tap a card to see it up close`)
+    : tt(`${cards.length} карт · новые сверху · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · newest first · tap a card to see it up close`));
   const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const pickHtml = () => !intent ? '' : `<div class="pick-mode" role="region" aria-label="${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}">
       ${intent === 'postcard' ? (ic.mail || ic.cards) : ic.people}<b>${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}</b>
       <button class="pick-x" type="button" data-pick-close aria-label="${esc(intent === 'postcard' ? tt('Закрыть выбор карты для открытки', 'Close card choice for the postcard') : tt('Закрыть выбор карты для друга', 'Close card choice for a friend'))}">${X}</button>
-      <p>${esc(intent === 'postcard' ? tt('Выбери любую карту для открытки', 'Choose any card for the postcard') : tt('Выбери карту, которую хочешь отправить', 'Choose the card you want to send'))}</p></div>`;
+      <p>${esc(intent === 'postcard' ? tt('Выбери любую карту для открытки', 'Choose any card for the postcard') : tt('Выбери карту и напиши свою версию. Друг увидит её, когда ответит сам.', 'Choose a card and write your own take. Your friend will see it once they have answered.'))}</p></div>`;
   ctx.main.innerHTML = `<div class="wrap page">
     <div id="pick">${pickHtml()}</div>
     <div class="row between"><div><h1>${esc(tt('Галерея карт', 'Card gallery'))}</h1>
-      <p class="muted">${esc(tt(`${cards.length} карт · новые сверху · нажмите на карту, чтобы рассмотреть её`, `${cards.length} cards · newest first · tap a card to see it up close`))}</p></div>
-      <div class="play-rows" id="play"><div>${diceButtonHtml()}</div>
-        <div class="play-two"><a class="btn light sm" href="${u('/group/solo')}">${ic.user} ${esc(tt('Играть одному', 'Play solo'))}</a>
-        <a class="btn light sm" href="${u('/group')}">${ic.people} ${esc(tt('Играть компанией', 'Play with friends'))}</a></div></div></div>
-    ${cards.length ? groups.map((g) => `<h2 class="month-title">${esc(g.label)}</h2><div class="grid">${g.items.map(([c, i]) => tileHtml(c, i)).join('')}</div>`).join('') : `<p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards in the gallery yet.'))}</p>`}
+      <p class="muted gal-hint" ${intent ? 'hidden' : ''}>${esc(hintText())}</p></div>
+      <div class="play-rows gal-acts" id="play">${diceButtonHtml()}<a class="btn light gal-play" href="${u('/games')}" ${intent ? 'hidden' : ''}><span>${esc(tt('Играть', 'Play'))}</span></a></div></div>
+    ${cards.length ? `<div class="seg gal-order" role="radiogroup" aria-label="${esc(tt('Порядок карт', 'Card order'))}"><button type="button" role="radio" data-order="new" aria-checked="${order === 'new'}">${esc(tt('Сначала новые', 'Newest first'))}</button><button type="button" role="radio" data-order="mix" aria-checked="${order === 'mix'}">${esc(tt('Вперемешку', 'Shuffled'))}</button></div>
+      <div class="grid" id="gal">${cards.map((c, i) => tileHtml(c, i)).join('')}</div>` : `<p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards in the gallery yet.'))}</p>`}
     <div class="gallery-end"><a class="btn yellow big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
       <p class="muted small">${esc(tt('Предложить иллюстрацию, провести встречу, стать куратором', 'Suggest an illustration, host a meeting, become a curator'))}</p></div>
   </div>`;
@@ -169,6 +129,7 @@ export async function library(ctx) {
     const anchor = [...ctx.main.querySelectorAll('.tile')].find((t) => t.getBoundingClientRect().bottom > 0);
     const y0 = anchor ? anchor.getBoundingClientRect().top : 0;
     intent = null; ctx.main.querySelector('#pick').innerHTML = '';
+    ctx.main.querySelectorAll('.gal-hint, .play-two').forEach((x) => { x.hidden = false; }); // обычный вид: подсказка и игры возвращаются
     if (anchor) { const d = anchor.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) window.scrollBy(0, d); }
     const q = new URL(location.href); q.searchParams.delete('play'); q.searchParams.delete('reply');
     history.replaceState(history.state, '', q.pathname + q.search + q.hash); // остаёмся в той же галерее, без перезагрузки
@@ -176,7 +137,16 @@ export async function library(ctx) {
   });
   // тап и кубик подчиняются одному активному режиму: просмотр, открытка или вопрос другу
   const choose = (i) => (intent ? ctx.navigate((intent === 'postcard' ? '/postcard/' : '/play/') + cards[i].code + (intent === 'friend' && ctx.query.get('reply') ? '?reply=' + encodeURIComponent(ctx.query.get('reply')) : '')) : openAt(i));
-  ctx.main.querySelectorAll('.tile').forEach((b) => b.addEventListener('click', () => choose(Number(b.dataset.i))));
+  const gal = ctx.main.querySelector('#gal');
+  if (gal) gal.addEventListener('click', (e) => { const b = e.target.closest('.tile'); if (b) choose(Number(b.dataset.i)); });
+  ctx.main.querySelectorAll('[data-order]').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.order === order) return;
+    order = b.dataset.order; ss.set('dc_gal_order', order); if (order === 'mix') ss.set('dc_gal_mix', ''); // «Вперемешку» — каждый раз новое перемешивание
+    cards = order === 'mix' ? mixed() : byDate;
+    gal.innerHTML = cards.map((c, i) => tileHtml(c, i)).join('');
+    ctx.main.querySelectorAll('[data-order]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.order === order)));
+    const h = ctx.main.querySelector('.gal-hint'); if (h) h.textContent = hintText();
+  }));
   // Случайное открытие — только просмотр (или выбор в режиме): счётчик выборов не меняется.
   wireDice(ctx.main.querySelector('#rnd'), () => cards.length && choose(Math.floor(Math.random() * cards.length)), ctx.alive);
   openFromQuery(cards, openAt);
@@ -199,7 +169,7 @@ export async function cardPage(ctx, code) {
         <a href="${u('/library')}" class="small">← ${esc(tt('Галерея', 'Gallery'))}</a>
         <h1>${esc(card.code)} ${card.isDemo ? '<span class="pill demo">демо</span>' : ''}</h1>
         <div class="card-ui flat"><dl class="sheet-list" style="margin:0">
-          <div><dt>${esc(tt('Автор', 'Artist'))}</dt><dd>${esc(card.author || tt('будет указан', 'to be added'))}</dd></div>
+          <div><dt>${esc(tt('Автор', 'Author'))}</dt><dd>${esc(card.author || tt('будет указан', 'to be added'))}</dd></div>
           <div><dt>${esc(tt('В галерее с', 'In the gallery since'))}</dt><dd>${esc(fmtDate(card.publishedAt))}</dd></div>
           <div><dt>${esc(tt('Выбрали для разговора', 'Chosen for a conversation'))}</dt><dd>${esc(tt(`${card.selectedCount} ${ruPlural(card.selectedCount, 'раз', 'раза', 'раз')}`, `${card.selectedCount} ${card.selectedCount === 1 ? 'time' : 'times'}`))}</dd></div>
         </dl></div>
@@ -214,7 +184,7 @@ export async function cardPage(ctx, code) {
             <textarea name="text" maxlength="2000" required></textarea></label><div><button class="btn dark" type="submit">${esc(tt('Отправить', 'Post'))}</button></div></form>`
           : `<a class="btn dark" href="${u('/login?next=' + encodeURIComponent('/cards/' + card.code))}">${esc(tt('Войти, чтобы написать', 'Sign in to write'))}</a>`}
       </div></div></div>`;
-    ctx.main.querySelector('#art').addEventListener('click', () => openViewer({ cards: [card], index: 0, mode: 'admin' }));
+    ctx.main.querySelector('#art').addEventListener('click', () => openViewer({ cards: [card], index: 0, mode: 'admin', simple: true }));
     const f = ctx.main.querySelector('#cform');
     if (f) f.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -229,43 +199,65 @@ export async function cardPage(ctx, code) {
   draw();
 }
 
-// ---------- стартовая страница участника ----------
-// Просмотр галереи и поиск встреч — без входа и без профиля; имя и email просят только при записи на встречу.
-export function start(ctx) {
-  const big = [
-    ['/library', ic.cards, 'Смотреть карты', 'View cards', 'Выбери карту, начни диалог.', 'Pick a card, start a dialogue.', 'yellow'],
-    ['/meetings', ic.calendar, 'Найти встречу', 'Find a meeting', 'Посмотрите, где проходят ближайшие встречи Dialogue Flow', 'See where the next Dialogue Flow meetings are held', 'navy'],
-  ];
+// ---------- «Знакомство с Dialogue Cards» (21.11.2026): единая страница о проекте ----------
+// Раскрывающиеся «Что такое Dialogue Cards?» и «Что такое Dialogue Flow?», завершающая подпись и блоки участия.
+// Входы: /start — с начала, /start#join — сразу у «Хотите присоединиться…», /start#flow — открыт блок о Dialogue Flow.
+// Прежние адреса /about и /about/flow ведут сюда же.
+export async function start(ctx) {
   const more = [
-    ['/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
+    ['/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
     ['/facilitator/about', ic.people, 'Провести встречу', 'Host a meeting', 'Узнайте, как проводить встречи Dialogue Flow', 'Find out how to host Dialogue Flow meetings'],
     ['/curator/apply', ic.picCheck, 'Стать куратором', 'Become a curator', 'Подайте заявку, чтобы помогать отбирать работы для галереи', 'Apply to help choose works for the gallery'],
   ];
-  ctx.main.innerHTML = `<div class="wrap page stack">
-    <div><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Знакомство с Dialogue Cards', 'Getting to know Dialogue Cards'))}</h1></div>
-    <div class="big-actions">${big.map(([href, icon, ru, en, dru, den, tone]) => `<a class="big-action ${tone}" href="${u(href)}"><span class="ic">${icon}</span><b>${esc(tt(ru, en))}</b><span>${esc(tt(dru, den))}</span></a>`).join('')}</div>
+  const hash = location.hash.slice(1);
+  let assets = { pdf: false };
+  try { assets = await api('/api/guides/project/assets'); } catch { /* без документа */ }
+  if (!ctx.alive()) return;
+  ctx.main.innerHTML = `<div class="wrap page stack about-page">
+    <div><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Знакомство с Dialogue Cards', 'Discover Dialogue Cards'))}</h1></div>
+    <div class="about-blocks">
+      <details class="about-big yellow" id="cards" ${hash === 'cards' ? 'open' : ''}><summary><span class="ic">${ic.cards}</span><b>${esc(tt('Что такое Dialogue Cards?', 'What are Dialogue Cards?'))}</b><span class="chev" aria-hidden="true">▾</span></summary>
+        <div class="about-intro">${paras(ABOUT_CARDS)}</div></details>
+      <details class="about-big navy" id="flow" ${hash === 'flow' ? 'open' : ''}><summary><span class="ic">${ic.calendar}</span><b>${esc(tt('Что такое Dialogue Flow?', 'What is Dialogue Flow?'))}</b><span class="chev" aria-hidden="true">▾</span></summary>
+        <div class="about-intro">${paras(ABOUT_FLOW)}
+          <h3>${esc(tt('Как проходит встреча', 'How a meeting goes'))}</h3>
+          <ol class="steps">
+            <li>${esc(tt('Фасилитатор знакомит участников с форматом.', 'The facilitator introduces the format.'))}</li>
+            <li>${esc(tt('Участники выбирают карты и общаются в парах. Карта помогает начать диалог, а дальше он продолжается в естественном потоке.', 'Participants choose cards and talk in pairs. The card helps start the dialogue, and then it carries on in a natural flow.'))}</li>
+            <li>${esc(tt('В конце участники по желанию делятся впечатлениями.', 'At the end, participants share their impressions if they wish.'))}</li>
+          </ol></div></details>
+    </div>
+    <p class="about-closing">${esc(tt(ABOUT_CLOSING.ru, ABOUT_CLOSING.en))}</p>
+    ${assets.pdf ? `<a class="small" href="${u('/guides/project/guide.pdf')}" download>${esc(tt('Полный документ о проекте (PDF)', 'The full project document (PDF)'))}</a>` : ''}
     <section class="join-block" id="join">
-      <h2>${esc(tt('Хотите присоединиться к проекту?', 'Want to join the project?'))}</h2>
+      <h2>${esc(tt('Хотите присоединиться к проекту?', 'Would you like to join the project?'))}</h2>
       <div class="list">${more.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></span><span>→</span></a>`).join('')}</div>
     </section>
   </div>`;
+  // переход к нужной части: заголовок не прячется под закреплённой верхней панелью (scroll-margin)
+  if (hash === 'join' || hash === 'flow' || hash === 'cards') requestAnimationFrame(() => { const t = ctx.main.querySelector('#' + hash); if (t) t.scrollIntoView({ block: 'start' }); });
+  else window.scrollTo(0, 0);
 }
+// прежние адреса страницы о проекте
+export function about(ctx) { ctx.navigate('/start', { replace: true }); }
+export function aboutFlow(ctx) { ctx.navigate('/start#flow', { replace: true }); }
 
 // ---------- «Провести встречу»: что нужно будущему фасилитатору ----------
 export function facilitatorAbout(ctx) {
   const steps = [
     [tt('Войдите по email', 'Sign in with email'), tt('Простой вход без пароля.', 'A simple sign-in, no password.')],
-    [tt('Прочитайте руководство фасилитатора', 'Read the facilitator guide'), tt('Познакомьтесь с форматом, ролью фасилитатора и подготовкой встречи.', 'Learn about the format, the facilitator’s role and preparing a meeting.')],
-    [tt('Пройдите проверку знаний и подайте заявку', 'Take the quiz and apply'), tt('Несколько вопросов по руководству и пара слов о себе.', 'A few questions on the guide and a few words about yourself.')],
+    [tt('Прочитайте руководство фасилитатора', 'Read the facilitator guide'), tt('Формат встреч, роль фасилитатора и подготовка встречи.', 'The meeting format, the facilitator’s role and preparing a meeting.')],
+    [tt('Пройдите проверку знаний', 'Take the knowledge check'), tt('Несколько вопросов по руководству.', 'A few questions on the guide.')],
+    [tt('Подайте заявку', 'Apply'), tt('Пара слов о себе и о городе, где хотите проводить встречи.', 'A few words about yourself and the city where you want to host meetings.')],
     [tt('Дождитесь одобрения заявки', 'Wait for approval'), tt('После одобрения вы сможете создавать встречи и подборки карт для них.', 'Once approved, you can create meetings and card selections for them.')],
   ];
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <div class="page-head"><h1>${esc(tt('Проводите встречи Dialogue Flow в своём городе', 'Host Dialogue Flow meetings in your city'))}</h1></div>
-    <p class="lead" style="margin:0">${esc(tt('Соберите людей для живого диалога. Участники выбирают карты и беседуют в парах: карта помогает начать разговор, а дальше он идёт сам.', 'Bring people together for a living dialogue. Participants choose cards and talk in pairs: the card helps start the conversation, and then it flows on its own.'))}</p>
-    <p class="callout">${esc(tt('Предварительная подготовка не требуется.', 'No prior training is needed.'))}</p>
+    <p class="lead" style="margin:0">${esc(tt('Соберите людей для живого диалога. Участники выбирают карты и беседуют в парах. Карты помогают начать разговор, а дальше он развивается свободно.', 'Bring people together for a living dialogue. Participants choose cards and talk in pairs. The cards help start the conversation, and then it develops freely.'))}</p>
+    <p class="callout">${esc(tt('Опыт проведения встреч не нужен', 'No experience of hosting meetings is needed'))}</p>
     <section class="become card-ui stack" aria-labelledby="bf">
-      <h2 id="bf" style="margin:0">${esc(tt('Как стать фасилитатором', 'How to become a facilitator'))}</h2>
-      <p class="muted" style="margin:0">${esc(tt('Фасилитатор — человек, который проводит встречу и помогает участникам начать диалог.', 'A facilitator is the person who hosts the meeting and helps participants start a dialogue.'))}</p>
+      <h2 id="bf" style="margin:0">${esc(tt('Как стать фасилитатором?', 'How to become a facilitator?'))}</h2>
+      <p class="muted" style="margin:0">${esc(tt('Фасилитатор — человек, который проводит встречи и помогает участникам начать диалог.', 'A facilitator is a person who hosts meetings and helps participants start a dialogue.'))}</p>
       <ol class="path">${steps.map(([t1, t2]) => `<li><b>${esc(t1)}</b><span>${esc(t2)}</span></li>`).join('')}</ol>
       <div><a class="btn yellow big" href="${u('/facilitator/apply')}">${esc(tt('Начать путь фасилитатора', 'Start the facilitator path'))}</a></div>
     </section>
@@ -284,7 +276,7 @@ export async function curatorApply(ctx) {
     <div class="page-head"><h1>${esc(tt('Стать куратором', 'Become a curator'))}</h1></div>
     <p class="lead" style="margin:0">${esc(tt('Кураторы помогают отбирать иллюстрации для коллекции Dialogue Cards.', 'Curators help choose illustrations for the Dialogue Cards collection.'))}</p>
     <ul class="icon-lines">
-      <li>${ic.picCheck}<span>${esc(tt('Куратор рекомендует работу к публикации или возвращает её художнику и объясняет причину. Окончательно работу публикует администратор.', 'A curator recommends a work for publication or returns it to the artist and explains why. The administrator makes the final publishing decision.'))}</span></li>
+      <li>${ic.picCheck}<span>${esc(tt('Куратор рекомендует работу к публикации или возвращает её автору и объясняет причину. Окончательно работу публикует администратор.', 'A curator recommends a work for publication or returns it to the author and explains why. The administrator makes the final publishing decision.'))}</span></li>
       <li>${ic.chat}<span>${esc(tt('Спорные работы можно обсудить с коллегами в чате кураторов.', 'Difficult works can be discussed with colleagues in the curators’ chat.'))}</span></li>
     </ul>`;
   let body;
@@ -335,4 +327,20 @@ export function terms(ctx) {
         <li>${esc(tt('Согласие не означает отказа от выплат за будущие способы использования.', 'Consent does not waive payment for future ways of use.'))}</li></ul>
       <p class="small muted">${esc(tt('Сайт записывает версию условий и время согласия к каждой отправке работ.', 'The site records the terms version and the time of consent for every submission.'))}</p>
     </div></div>`;
+}
+
+// ---------- полный текст соглашения с авторами (25.11.2026): действующая редакция или конкретная, принятая автором ----------
+export async function termsAuthors(ctx, id) {
+  loading(ctx.main);
+  let ed = null;
+  try { ed = id ? (await api(`/api/terms/editions/${encodeURIComponent(id)}`)).edition : (await loadTerms()).edition; }
+  catch (e) { if (e.status !== 404) return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  if (!ed) { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('Новая редакция условий для авторов ещё не опубликована.', 'The new version of the terms for authors has not been published yet.'))}</p><a href="${u('/terms')}">${esc(tt('Действующие условия публикации', 'Current publication terms'))}</a></div>`; return; }
+  const cur = (await loadTerms().catch(() => ({}))).edition;
+  ctx.main.innerHTML = `<div class="wrap page narrow stack">
+    ${ed.status !== 'published' ? `<p class="notice demo small">${esc(tt('Черновик для администрации — не опубликован.', 'Draft for the administration — not published.'))}</p>` : ''}
+    ${cur && cur.id !== ed.id && ed.status === 'published' ? `<p class="notice small">${esc(tt('Это прежняя редакция — та, которую вы приняли.', 'This is an earlier version — the one you accepted.'))} <a href="${u('/terms/authors')}">${esc(tt('Действующая редакция', 'Current version'))}</a></p>` : ''}
+    ${ed.translationPending ? `<p class="notice small">${esc('The English translation is under review. The original Russian text is shown.')}</p>` : ''}
+    <article class="at-doc">${fullHtml(ed.body)}</article></div>`;
 }

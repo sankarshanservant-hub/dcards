@@ -1,11 +1,13 @@
 // «Играть компанией»: форматы для друзей без фасилитатора. Комната по QR/коду, каждый — со своего телефона.
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, toast, visitorId, storage } from '../util.js';
+import { morph, listen, esc, tt, u, shareLink, api, errorText, toast, visitorId, storage } from '../util.js';
 import { ic, loading, failed } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { subscribe, signHtml, unlockSound, soundsReady, play, clock, left, mmss, bellsFor, keepAwake } from '../live-common.js';
 import { QUESTION_FORMATS } from '../content.js';
 import * as personal from '../personal.js';
+import { ONLINE_KEYS, room as onlineRoom, offerHtml, wireOffer, crewBox } from './online.js';
+import { joinButton, wireScan } from '../qr-scan.js';
 
 export const GROUP_FORMATS = [
   { key: 'one', ru: 'Одна карта на всех', en: 'One card for everyone', dru: 'Все смотрят на одну карту и по кругу говорят, что заметили и о чём она напоминает. Самый простой формат.', den: 'Everyone looks at one card and takes turns saying what they notice and what it reminds them of. The simplest format.' },
@@ -25,32 +27,50 @@ const CIRCLE = () => [tt('Что из сказанного другими вас
 // Блок открывается и закрывается только по нажатию: при обновлении состояния игры его положение сохраняется (ui.open).
 const circleHtml = (open) => `<details class="about-df card-ui flat" data-k="circle" ${open ? 'open' : ''}><summary><span class="grow">${esc(tt('Дополнительные вопросы', 'More questions'))}</span><span class="chev" aria-hidden="true">▾</span></summary><div class="about-body"><ul class="qlist">${CIRCLE().map((q) => `<li>${esc(q)}</li>`).join('')}</ul></div></details>`;
 
-// ---------- выбор формата ----------
+// ---------- выбор формата (22.11.2026: сначала игра, затем имя и создание комнаты) ----------
 export async function choose(ctx) {
-  const name = storage.get('dc_live_name') || '';
-  // Источник карт: вся галерея или своя подборка (у гостя — из этого браузера)
   let cols = []; try { cols = (await personal.load()).collections.filter((c) => c.codes.length >= 2); } catch { /* только галерея */ }
   if (!ctx.alive()) return;
   const pre = ctx.query.get('collection');
+  const from = ctx.query.get('from'); // «Выбрать следующую игру»: код прежней комнаты
+  const fromQ = from ? '&from=' + encodeURIComponent(from) : '';
+  const crew = from ? await crewBox(from) : '';
+  if (!ctx.alive()) return;
+  const picked = GROUP_FORMATS.find((f) => f.key === ctx.query.get('f'));
+  if (!picked) {
+    ctx.main.innerHTML = `<div class="wrap page narrow stack">
+      <div class="page-head"><h1>${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</h1>
+        <p class="game-lead">${esc(tt('2–20 участников · каждый со своего телефона', '2–20 players · everyone on their own phone'))}</p>
+        <div class="game-how"><p>${esc(tt('Выберите игру. Один участник создаёт комнату и показывает QR-код — остальные заходят по нему. Регистрация не нужна.', 'Choose a game. One player creates a room and shows the QR code — the others join with it. No sign-up needed.'))}</p></div></div>
+      ${crew}
+      <div class="join-row">${joinButton(ic.qr)}</div>
+      <div class="list">${GROUP_FORMATS.map((f) => `<a class="item group-format" href="${u('/group?f=' + f.key + (pre ? '&collection=' + encodeURIComponent(pre) : '') + fromQ)}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>
+      <p class="small"><a href="${u('/library')}">${esc(tt('Один телефон на всех? Откройте карту и вопросы', 'One phone for everyone? Open a card and its questions'))}</a></p>
+    </div>`;
+    wireScan(ctx.main, ctx.navigate);
+    return;
+  }
+  const name = storage.get('dc_live_name') || '';
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Играть компанией', 'Play with friends'))}</h1>
-      <p class="game-lead">${esc(tt('2–20 участников', '2–20 players'))}</p>
-      <div class="game-how"><p>${esc(tt('Один участник открывает игру и создаёт QR-код. Остальные заходят по этому коду со своих телефонов.', 'One player opens the game and creates a QR code. The others join with this code from their own phones.'))}</p>
-        <p>${esc(tt('Регистрация не нужна.', 'No sign-up needed.'))}</p></div></div>
-    <label class="field" for="gname">${esc(tt('Ваше имя', 'Your name'))}</label><input id="gname" maxlength="40" value="${esc(name)}" autocomplete="given-name" aria-describedby="gname-h">
-    <p class="small muted" id="gname-h" style="margin:-6px 0 0">${esc(tt('Это имя увидят другие игроки.', 'Other players will see this name.'))}</p>
-    ${cols.length ? `<label class="field" for="gsrc">${esc(tt('Какие карты', 'Which cards'))}</label><select id="gsrc"><option value="">${esc(tt('Вся галерея', 'The whole gallery'))}</option>${cols.map((c) => `<option value="${esc(String(c.id))}" ${pre === String(c.id) ? 'selected' : ''}>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)} · ${c.codes.length}</option>`).join('')}</select>` : ''}
-    <p class="form-error" id="gerr" role="alert"></p>
-    <div class="list">${GROUP_FORMATS.map((f) => `<button class="item group-format" type="button" data-f="${f.key}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span><span aria-hidden="true">→</span></button>`).join('')}</div>
-  </div>`;
-  ctx.main.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', async () => {
+    <div class="page-head"><p class="eyebrow">${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</p><h1>${esc(fTitle(picked))}</h1><p class="lead">${esc(fDesc(picked))}</p></div>
+    ${crew}
+    <form class="stack" id="gcreate">
+      <label class="field" for="gname">${esc(tt('Ваше имя', 'Your name'))}</label><input id="gname" maxlength="40" value="${esc(name)}" autocomplete="given-name" aria-describedby="gname-h">
+      <p class="small muted" id="gname-h" style="margin:-6px 0 0">${esc(tt('Это имя увидят другие игроки.', 'Other players will see this name.'))}</p>
+      ${cols.length ? `<label class="field" for="gsrc">${esc(tt('Какие карты', 'Which cards'))}</label><select id="gsrc"><option value="">${esc(tt('Вся галерея', 'The whole gallery'))}</option>${cols.map((c) => `<option value="${esc(String(c.id))}" ${pre === String(c.id) ? 'selected' : ''}>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)} · ${c.codes.length}</option>`).join('')}</select>` : ''}
+      <p class="form-error" id="gerr" role="alert"></p>
+      <button class="btn yellow big" type="submit">${esc(from ? tt('Предложить участникам', 'Suggest to the players') : tt('Создать комнату', 'Create a room'))}</button>
+      <a class="small" href="${u('/group' + (from ? '?from=' + encodeURIComponent(from) : ''))}">${esc(tt('Выбрать другую игру', 'Choose another game'))}</a>
+    </form></div>`;
+  ctx.main.querySelector('#gcreate').addEventListener('submit', async (e) => {
+    e.preventDefault(); const b = e.target.querySelector('[type=submit]');
     const n = ctx.main.querySelector('#gname').value.trim();
     if (!n) { ctx.main.querySelector('#gerr').textContent = tt('Напишите имя — его увидят друзья.', 'Enter your name — your friends will see it.'); ctx.main.querySelector('#gname').focus(); return; }
     storage.set('dc_live_name', n); b.disabled = true;
     const src = ctx.main.querySelector('#gsrc'); const col = src && src.value ? cols.find((c) => String(c.id) === src.value) : null;
-    try { const r = await api('/api/group', { method: 'POST', body: { format: b.dataset.f, deviceId: visitorId(), name: n, codes: col ? col.codes : undefined } }); ctx.navigate('/g/' + r.code); }
+    try { const r = await api('/api/group', { method: 'POST', body: { format: picked.key, deviceId: visitorId(), name: n, codes: col ? col.codes : undefined, from: from || undefined } }); if (from && r.offerError) toast(errorText({ code: r.offerError })); ctx.navigate('/g/' + r.code); }
     catch (x) { b.disabled = false; ctx.main.querySelector('#gerr').textContent = errorText(x); }
-  }));
+  });
 }
 
 // ---------- комната ----------
@@ -64,10 +84,11 @@ export async function room(ctx, code) {
     return failed(ctx.main, e, ctx.rerender);
   }
   if (!ctx.alive()) return;
+  if (ONLINE_KEYS.includes(s.format)) return onlineRoom(ctx, code, s); // онлайн-игры — свои экраны
   const ui = { preview: null, slot: null, busy: false, text: '', found: {}, showSign: false, list: null, open: {}, change: false, step: null };
   let tick = null; const fired = new Set(); let lastRecall = s.recallAt || null;
   const f = F(s.format);
-  const url = `${location.origin}${u('/g/' + s.code)}`;
+  const url = shareLink('/g/' + s.code);
   const refresh = async () => { try { await load(); if (ctx.alive()) draw(); } catch { /* */ } };
   subscribe(`/api/group/${s.code}/events`, refresh, ctx.alive);
   const act = async (action, body = {}) => {
@@ -89,7 +110,9 @@ export async function room(ctx, code) {
 
   function body() {
     if (s.status === 'ended') return `<h1>${esc(tt('Игра закончена', 'The game is over'))}</h1><p class="lead">${esc(tt('Спасибо за разговор!', 'Thank you for the conversation!'))}</p>
-      <div class="list"><a class="item" href="${u('/group')}"><span class="body"><b>${esc(tt('Сыграть ещё', 'Play again'))}</b></span><span>→</span></a><a class="item" href="${u('/library')}"><span class="body"><b>${esc(tt('Галерея карт', 'Card gallery'))}</b></span><span>→</span></a><a class="item" href="${u('/meetings')}"><span class="body"><b>${esc(tt('Найти встречу Dialogue Flow', 'Find a Dialogue Flow meeting'))}</b></span><span>→</span></a><a class="item" href="${u('/')}"><span class="body"><b>${esc(tt('На главную', 'Home'))}</b></span><span>→</span></a></div>`;
+      ${offerHtml(ui.offerHidden ? null : s, (k) => fTitle(F(k)))}
+      <div class="on-next"><a class="btn on-calm" href="${u('/group' + (s.me ? '?from=' + s.code : ''))}">${esc(tt('Выбрать следующую игру', 'Choose the next game'))}</a></div>
+      ${s.me ? `<p class="small muted" style="margin:0">${esc(tt('Участники этой игры увидят предложение и сами решат, присоединиться ли.', 'Players of this game will see the suggestion and decide for themselves whether to join.'))}</p>` : ''}`;
     if (!s.me) return `<p class="lead">${esc(fDesc(f))}</p><form class="form" id="gj"><label class="field" for="gjn">${esc(tt('Ваше имя', 'Your name'))}</label><input id="gjn" maxlength="40" required value="${esc(storage.get('dc_live_name') || '')}" aria-describedby="gjn-h"><p class="small muted" id="gjn-h" style="margin:0">${esc(tt('Это имя увидят другие игроки.', 'Other players will see this name.'))}</p><p class="form-error" id="gjerr" role="alert"></p><button class="btn yellow wide big" type="submit">${esc(tt('Войти в игру', 'Join the game'))}</button></form>${people()}`;
     if (s.status === 'lobby') return `<p class="lead">${esc(fDesc(f))}</p>${invite(s.host)}${people()}
       <div class="card-ui flat"><b>${esc(tt('Договорённости', 'Agreements'))}</b><ul class="g-rules">${RULES().map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>
@@ -229,26 +252,27 @@ export async function room(ctx, code) {
     if (!root || !ctx.main.contains(root)) { ctx.main.innerHTML = '<div class="live" id="groot"></div>'; root = ctx.main.querySelector('#groot'); lastHtml = ''; }
     const html = `<div class="live-in">
       <p class="eyebrow">${esc(tt('Играть компанией', 'Play with friends'))} · ${esc(fTitle(f))}</p>
-      ${body()}
+      ${s.status !== 'ended' ? offerHtml(ui.offerHidden ? null : s, (k) => fTitle(F(k))) : ''}${body()}
       ${s.me && s.status !== 'ended' && s.status !== 'lobby' ? invite() : ''}
       ${s.me && s.status !== 'ended' ? `<div class="row between">${s.host ? `<button class="linkbtn" type="button" data-end>${esc(tt('Завершить игру', 'End the game'))}</button>` : `<button class="linkbtn" type="button" data-leave>${esc(tt('Выйти', 'Leave'))}</button>`}</div>` : ''}
     </div>`;
     // перерисовываем только то, что изменилось: без мигания при каждом обновлении и при новом круге
-    if (html !== lastHtml) { root.innerHTML = html; lastHtml = html; wire(); }
+    if (html !== lastHtml) { morph(root, html); lastHtml = html; wire(); }
     runTimer();
   }
   function wire() {
     const $ = (q) => ctx.main.querySelector(q);
-    root.querySelectorAll('details[data-k]').forEach((d) => d.addEventListener('toggle', () => { ui.open[d.dataset.k] = d.open; lastHtml = ''; }));
+    wireOffer(root, s, ctx.navigate, () => { ui.offerHidden = true; lastHtml = ''; draw(); });
+    root.querySelectorAll('details[data-k]').forEach((d) => listen(d, 'toggle', () => { ui.open[d.dataset.k] = d.open; lastHtml = ''; }));
     const ch = $('[data-change]'); if (ch) ch.onclick = () => { ui.change = true; draw(); };
     const fo = $('[data-force]'); if (fo) fo.onclick = () => { if (confirm(tt('Открыть карты тех, кто уже выбрал? Остальные увидят их без своей.', 'Reveal the cards of those who have chosen? The others will see them without theirs.'))) act('reveal', { force: true }); };
     const sp = $('[data-spot]'); if (sp) sp.onclick = () => act('spot', { on: true });
     const us = $('[data-unspot]'); if (us) us.onclick = () => act('spot', { on: false });
-    ctx.main.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { if (s.format === 'pairs') unlockSound(); const a = b.dataset.act; act(a, a === 'talk' ? { minutes: Number(($('#gmin') || {}).value) || s.minutes } : {}); }));
+    ctx.main.querySelectorAll('[data-act]').forEach((b) => listen(b, 'click', () => { if (s.format === 'pairs') unlockSound(); const a = b.dataset.act; act(a, a === 'talk' ? { minutes: Number(($('#gmin') || {}).value) || s.minutes } : {}); }));
     const gj = $('#gj');
     if (gj) gj.onsubmit = async (e) => { e.preventDefault(); if (s.format === 'pairs') unlockSound(); keepAwake(true); const n = $('#gjn').value.trim(); if (!n) return; storage.set('dc_live_name', n); try { await api(`/api/group/${s.code}/join`, { method: 'POST', body: { deviceId: dev, name: n } }); await refresh(); } catch (x) { $('#gjerr').textContent = errorText(x); } };
     const gq = $('#gq');
-    if (gq) { gq.gqt.addEventListener('input', () => { ui.text = gq.gqt.value; }); gq.onsubmit = async (e) => { e.preventDefault(); const t = gq.gqt.value.trim(); if (!t) return; await act('write', { text: t }); ui.text = ''; toast(tt('Вопрос принят', 'Question saved')); }; }
+    if (gq) { listen(gq.gqt, 'input', () => { ui.text = gq.gqt.value; }); gq.onsubmit = async (e) => { e.preventDefault(); const t = gq.gqt.value.trim(); if (!t) return; await act('write', { text: t }); ui.text = ''; toast(tt('Вопрос принят', 'Question saved')); }; }
     ctx.main.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => { ui.preview = b.dataset.pick; draw(); });
     const pc = $('[data-pv-close]'); if (pc) { pc.onclick = () => { ui.preview = null; draw(); }; pc.focus(); }
     const po = $('[data-pv-ok]'); if (po) po.onclick = async () => { const code0 = ui.preview; const slot = ui.slot; ui.preview = null; ui.slot = null; ui.change = false; if (slot) await act('partner', { slotId: slot }); else await act('pick', { code: code0 }); };
@@ -257,8 +281,8 @@ export async function room(ctx, code) {
     const sg = $('[data-sign]'); if (sg) sg.onclick = () => { ui.showSign = true; draw(); };
     ctx.main.querySelectorAll('[data-list]').forEach((b) => b.onclick = () => { ui.list = b.dataset.list; draw(); });
     const sd = $('[data-sound]'); if (sd) sd.onclick = () => { unlockSound(); setTimeout(draw, 300); };
-    ctx.main.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => { const c = cardsBy.get(b.dataset.zoom); if (c) openViewer({ cards: [c], index: 0, mode: 'admin' }); });
-    const gu = $('#gurl'); if (gu) gu.addEventListener('focus', () => gu.select());
+    ctx.main.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => { const c = cardsBy.get(b.dataset.zoom); if (c) openViewer({ cards: [c], index: 0, mode: 'admin', simple: true }); });
+    const gu = $('#gurl'); if (gu) listen(gu, 'focus', () => gu.select());
     const en = $('[data-end]'); if (en) en.onclick = () => { if (confirm(tt('Завершить игру для всех?', 'End the game for everyone?'))) act('end'); };
     const lv = $('[data-leave]'); if (lv) lv.onclick = async () => { await api(`/api/group/${s.code}/leave`, { method: 'POST', body: { deviceId: dev } }).catch(() => {}); ctx.navigate('/group'); };
   }
@@ -266,14 +290,43 @@ export async function room(ctx, code) {
 }
 
 // ---------- «Играть одному»: История из трёх карт ----------
-// Без регистрации, комнаты и QR. Три разные случайные карты открываются по очереди: первая помогает начать историю,
-// вторая меняет её ход, третья помогает закончить. Ход игры хранится в sessionStorage — перезагрузка его не сбрасывает.
-const SOLO_KEY = 'dc_solo_story';
+// Без регистрации, комнаты и QR (21.11.2026 — по тестированию). На каждом шаге: карта (стрелки и свайп листают галерею
+// внутри шага), вопрос и поле для своего фрагмента истории. Записи и карты хранятся в sessionStorage — переходы между
+// шагами, просмотр карты и перезагрузка их не теряют; к прежним шагам можно вернуться и поправить. В финале — три карты
+// и три фрагмента по порядку, «Поделиться» (картинка с картами и текстом + подпись и ссылка) и «Сыграть ещё».
+const SOLO_KEY = 'dc_solo_story3';
 const SOLO_STEPS = () => [
   tt('Первая карта помогает начать историю. Кто здесь? Где это происходит? С чего всё началось?', 'The first card helps start the story. Who is here? Where is it happening? How did it begin?'),
   tt('Вторая карта меняет ход истории. Что случилось неожиданно? Что изменилось?', 'The second card changes the course of the story. What happened unexpectedly? What changed?'),
   tt('Третья карта помогает закончить историю. Чем всё завершилось? С чем остался герой?', 'The third card helps end the story. How did it all end? What is the hero left with?'),
 ];
+function growArea(t) {
+  const fit = () => { t.style.height = 'auto'; const cs = getComputedStyle(t); const bd = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth); t.style.height = `${Math.ceil(t.scrollHeight + bd)}px`; };
+  t.addEventListener('input', fit); requestAnimationFrame(fit);
+}
+/** Картинка для отправки: три карты рядом и три фрагмента целиком (высота — по тексту). */
+async function storyImage(cs, texts) {
+  const W = 1080; const pad = 60; const gap = 24; const cw = Math.floor((W - pad * 2 - gap * 2) / 3); const ch = Math.round(cw * 1560 / 910);
+  const imgs = await Promise.all(cs.map((c) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = c.full || c.thumb; })));
+  try { await Promise.all([document.fonts.load('800 50px Rubik'), document.fonts.load('400 36px Onest')]); } catch { /* */ }
+  const m = document.createElement('canvas').getContext('2d'); m.font = '400 36px Onest, sans-serif';
+  const wrap = (s) => { const out = []; for (const para of String(s || '').split('\n')) { let cur = ''; for (const w of para.split(/\s+/).filter(Boolean)) { const t2 = cur ? `${cur} ${w}` : w; if (m.measureText(t2).width > W - pad * 2 - 60 && cur) { out.push(cur); cur = w; } else cur = t2; } out.push(cur); } return out; };
+  const blocks = texts.map((t2) => wrap(t2.trim() || '—'));
+  const H = pad + 70 + ch + 50 + blocks.reduce((s, b) => s + 60 + b.length * 48 + 20, 0) + 140;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = '#060c1e'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#f1e6c8'; x.font = '800 50px Rubik, sans-serif'; x.textAlign = 'center'; x.fillText(tt('История из трёх карт', 'A story from three cards'), W / 2, pad + 46);
+  let y = pad + 70;
+  imgs.forEach((im, i) => { const cx = pad + i * (cw + gap); x.save(); x.beginPath(); (x.roundRect ? x.roundRect(cx, y, cw, ch, 18) : x.rect(cx, y, cw, ch)); x.clip(); if (im) x.drawImage(im, cx, y, cw, ch); x.restore(); });
+  y += ch + 50; x.textAlign = 'left';
+  blocks.forEach((b, i) => {
+    x.fillStyle = '#f6c23c'; x.font = '600 30px Onest, sans-serif'; x.fillText(String(i + 1), pad, y + 34);
+    x.fillStyle = '#f1e6c8'; x.font = '400 36px Onest, sans-serif'; let ty = y + 34; for (const l of b) { x.fillText(l, pad + 60, ty); ty += 48; }
+    y += 60 + b.length * 48 + 20 - 26;
+  });
+  x.textAlign = 'center'; x.fillStyle = 'rgba(241,230,200,.75)'; x.font = '400 30px Onest, sans-serif'; x.fillText(tt('Dialogue Cards — повод для интересного разговора', 'Dialogue Cards — a reason for an interesting conversation'), W / 2, H - 70);
+  return c;
+}
 export async function solo(ctx) { // «История из трёх карт» (/group/solo/story)
   loading(ctx.main);
   let cards;
@@ -282,41 +335,79 @@ export async function solo(ctx) { // «История из трёх карт» (
   const byCode = new Map(cards.map((c) => [c.code, c]));
   let st = null;
   try { st = JSON.parse(sessionStorage.getItem(SOLO_KEY) || 'null'); } catch { st = null; }
-  if (!st || !Array.isArray(st.codes) || st.codes.some((c) => !byCode.has(c))) st = null;
+  if (!st || !Array.isArray(st.codes) || st.codes.some((c) => c && !byCode.has(c))) st = null;
   const save = () => { try { sessionStorage.setItem(SOLO_KEY, JSON.stringify(st)); } catch { /* без сохранения */ } };
   const deal = () => {
     const pool = cards.slice(); const codes = [];
     while (codes.length < 3 && pool.length) codes.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0].code);
-    st = { codes, open: 0 }; save();
+    st = { codes, texts: ['', '', ''], step: 0, reached: 0 }; save();
   };
   if (!st) deal();
-  const img = (c, cls = 'live-card') => `<button type="button" class="live-card-btn" data-zoom="${esc(c.code)}" aria-label="${esc(tt('Рассмотреть карту', 'View card'))} ${esc(c.code)}"><img class="${cls}" src="${esc(c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"></button>`;
+  const img = (c, cls = 'live-card') => `<button type="button" class="live-card-btn" data-zoom="${esc(c.code)}" aria-label="${esc(tt('Рассмотреть карту', 'View card'))} ${esc(c.code)}"><img class="${cls}" src="${esc(c.full || c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"></button>`;
+  let shareBlob = null;
   const draw = () => {
-    const opened = st.codes.slice(0, st.open).map((c) => byCode.get(c));
-    const last = opened[opened.length - 1];
     let html;
     if (cards.length < 3) html = `<p class="empty">${esc(tt('Для игры нужно хотя бы три карты в галерее.', 'The game needs at least three cards in the gallery.'))}</p>`;
-    else if (!st.open) {
-      html = `<p class="lead">${esc(tt('Вы откроете три разные карты, одну за другой, и сочините по ним историю — вслух, про себя или на бумаге.', 'You will open three different cards, one after another, and make up a story from them — out loud, silently or on paper.'))}</p>
-        <ol class="solo-steps">${SOLO_STEPS().map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
-        <button class="btn yellow big" type="button" data-next>${esc(tt('Открыть первую карту', 'Open the first card'))}</button>`;
+    else if (!st.step) {
+      html = `<p class="lead">${esc(tt('Ты откроешь три разные карты, одну за другой, и сочинишь по ним историю.', 'You will open three different cards, one after another, and make up a story from them.'))}</p>
+        <ol class="solo-steps">${SOLO_STEPS().map((t2) => `<li>${esc(t2)}</li>`).join('')}</ol>
+        <button class="btn yellow big" type="button" data-go="1">${esc(tt('Открыть первую карту', 'Open the first card'))}</button>`;
+    } else if (st.step <= 3) {
+      const k = st.step - 1; const c = byCode.get(st.codes[k]);
+      html = `<nav class="s3-steps" aria-label="${esc(tt('Шаги истории', 'Story steps'))}">${[1, 2, 3].map((n) => `<button type="button" class="${n === st.step ? 'on' : ''}" data-go="${n}" ${n > st.reached ? 'disabled' : ''} aria-current="${n === st.step ? 'step' : 'false'}">${n}</button>`).join('')}</nav>
+        <div class="imag-carousel"><button class="icon-btn" type="button" data-flip="-1" aria-label="${esc(tt('Другая карта: предыдущая', 'Another card: previous'))}">${ic.chevronLeft}</button>
+          <div class="imag-card" id="s3card">${img(c)}</div>
+          <button class="icon-btn" type="button" data-flip="1" aria-label="${esc(tt('Другая карта: следующая', 'Another card: next'))}">${ic.chevronRight}</button></div>
+        <p class="lead">${esc(SOLO_STEPS()[k])}</p>
+        <label class="sr-only" for="s3t">${esc(tt(`Фрагмент истории ${st.step}`, `Story part ${st.step}`))}</label>
+        <textarea id="s3t" class="s3-text" rows="2" maxlength="1200" placeholder="${esc(tt('Запиши свой фрагмент истории', 'Write your part of the story'))}">${esc(st.texts[k])}</textarea>
+        <button class="btn yellow big" type="button" data-go="${st.step + 1}">${esc(st.step === 1 ? tt('Открыть вторую карту', 'Open the second card') : st.step === 2 ? tt('Открыть третью карту', 'Open the third card') : tt('Посмотреть историю', 'See the story'))}</button>`;
     } else {
-      html = `<p class="eyebrow">${esc(tt(`Карта ${st.open} из 3`, `Card ${st.open} of 3`))}</p>
-        ${opened.length > 1 ? `<div class="g-strip">${opened.slice(0, -1).map((c) => img(c, '')).join('')}</div>` : ''}
-        ${img(last)}
-        <p class="lead">${esc(SOLO_STEPS()[st.open - 1])}</p>
-        ${st.open < 3 ? `<button class="btn yellow big" type="button" data-next>${esc(st.open === 1 ? tt('Открыть вторую карту', 'Open the second card') : tt('Открыть третью карту', 'Open the third card'))}</button>`
-          : `<div class="card-ui flat"><b>${esc(tt('История сложилась', 'The story is complete'))}</b><p class="small muted" style="margin:4px 0 0">${esc(tt('Можно рассказать её кому-нибудь — или сыграть ещё раз с другими картами.', 'You can tell it to someone — or play again with other cards.'))}</p></div>
-          <div class="row"><button class="btn yellow" type="button" data-again>${esc(tt('Сыграть ещё', 'Play again'))}</button><a class="btn light" href="${u('/library')}">${esc(tt('В галерею', 'To the gallery'))}</a><a class="btn light" href="${u('/')}">${esc(tt('На главную', 'Home'))}</a></div>`}`;
+      html = `<div class="s3-final">${st.codes.map((code, i) => `<div class="s3-part">${img(byCode.get(code), 'live-card s3-thumb')}<div><b>${i + 1}</b><p>${esc(st.texts[i] || '—')}</p><button class="link-btn small" type="button" data-go="${i + 1}">${esc(tt('Изменить', 'Edit'))}</button></div></div>`).join('')}</div>
+        <button class="btn yellow big send-btn" type="button" data-share>${esc(tt('Поделиться', 'Share'))}</button>
+        <p class="vb-note s3-hint" role="status"></p>
+        <button class="btn light" type="button" data-again>${esc(tt('Сыграть ещё', 'Play again'))}</button>
+        <a class="btn on-calm" href="${u('/group/solo')}">${esc(tt('Выбрать другую игру', 'Choose another game'))}</a>`;
     }
     ctx.main.querySelector('#solo').innerHTML = html;
+    const ta = ctx.main.querySelector('#s3t');
+    if (ta) { growArea(ta); ta.addEventListener('input', () => { st.texts[st.step - 1] = ta.value; save(); }); }
+    const sc = ctx.main.querySelector('#s3card');
+    if (sc) { let x0 = null; let y0 = 0; sc.style.touchAction = 'pan-y';
+      sc.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; });
+      sc.addEventListener('pointerup', (e) => { if (x0 == null) return; const dx = e.clientX - x0; const dy = e.clientY - y0; x0 = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) { sc.dataset.swiped = '1'; flip(dx < 0 ? 1 : -1); } });
+      sc.addEventListener('click', (e) => { if (sc.dataset.swiped) { e.stopPropagation(); e.preventDefault(); delete sc.dataset.swiped; } }, true); }
+    if (st.step === 4) { shareBlob = null; storyImage(st.codes.map((c) => byCode.get(c)), st.texts).then((cv) => cv.toBlob((b) => { shareBlob = b; }, 'image/png')); }
   };
+  // смена карты на текущем шаге — по порядку галереи, без повтора карт других шагов; текст фрагмента остаётся
+  const flip = (d) => {
+    const k = st.step - 1; const others = st.codes.filter((_, i) => i !== k); let i = cards.findIndex((c) => c.code === st.codes[k]);
+    for (let n = 0; n < cards.length; n++) { i = (i + d + cards.length) % cards.length; if (!others.includes(cards[i].code)) break; }
+    st.codes[k] = cards[i].code; save();
+    const box = ctx.main.querySelector('#s3card'); if (box) box.innerHTML = img(cards[i]);
+  };
+  const shareText = () => `${tt('История из трёх карт', 'A story from three cards')}\n\n${st.texts.map((t2, i) => `${i + 1}. ${t2.trim() || '—'}`).join('\n')}\n\n${tt('Dialogue Cards — повод для интересного разговора', 'Dialogue Cards — a reason for an interesting conversation')}\n${shareLink('/group/solo/story')}`; // ссылка для других — на нейтральный dialogue.cards (CLAUDE.md п.5), не на адрес входа
   ctx.main.innerHTML = `<div class="live"><div class="live-in"><p class="eyebrow">${esc(tt('Играть одному', 'Play solo'))}</p><h1 style="margin:0">${esc(tt('История из трёх карт', 'A story from three cards'))}</h1><div class="live-in" id="solo" style="max-width:none"></div></div></div>`;
-  ctx.main.querySelector('#solo').addEventListener('click', (e) => {
-    if (e.target.closest('[data-next]')) { st.open = Math.min(3, st.open + 1); save(); draw(); window.scrollTo({ top: 0 }); }
-    else if (e.target.closest('[data-again]')) { deal(); st.open = 1; save(); draw(); window.scrollTo({ top: 0 }); }
+  ctx.main.querySelector('#solo').addEventListener('click', async (e) => {
+    const go = e.target.closest('[data-go]'); if (go && !go.disabled) { st.step = Number(go.dataset.go); st.reached = Math.max(st.reached || 0, Math.min(3, st.step)); save(); draw(); window.scrollTo({ top: 0 }); return; }
+    const fl = e.target.closest('[data-flip]'); if (fl) { flip(Number(fl.dataset.flip)); return; }
+    if (e.target.closest('[data-again]')) { if (!confirm(tt('Начать новую историю? Эта история не сохранится.', 'Start a new story? This one will not be kept.'))) return; deal(); st.step = 1; st.reached = 1; save(); draw(); window.scrollTo({ top: 0 }); return; }
+    if (e.target.closest('[data-share]')) {
+      const hint = ctx.main.querySelector('.s3-hint');
+      const blob = shareBlob || await new Promise((res) => storyImage(st.codes.map((c) => byCode.get(c)), st.texts).then((cv) => cv.toBlob(res, 'image/png')));
+      const file = new File([blob], 'dialogue-cards-story.png', { type: 'image/png' });
+      if (navigator.share) {
+        try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], text: shareText() }); else await navigator.share({ text: shareText() }); return; }
+        catch (x) { if (x && x.name === 'AbortError') return; }
+      }
+      // системной отправки нет — сохраняем картинку и копируем текст целиком
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      let copied = false; try { await navigator.clipboard.writeText(shareText()); copied = true; } catch { /* */ }
+      if (hint) hint.textContent = copied ? tt('Картинка скачана, текст истории скопирован — вставь его в сообщение.', 'The image was downloaded and the story text copied — paste it into your message.') : tt('Картинка скачана.', 'The image was downloaded.');
+      return;
+    }
     const z = e.target.closest('[data-zoom]');
-    if (z) { const c = byCode.get(z.dataset.zoom); if (c) openViewer({ cards: [c], index: 0, mode: 'admin' }); }
+    if (z) { const c = byCode.get(z.dataset.zoom); if (c) openViewer({ cards: [c], index: 0, mode: 'admin', simple: true }); }
   });
   draw();
 }

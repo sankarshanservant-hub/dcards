@@ -3,7 +3,7 @@ import { lang } from '../i18n.js';
 import { esc, tt, u, api, errorText, toast } from '../util.js';
 import { session, refreshSession, rolesText, needLogin, stepsBar, ic, siteSession, siteProfileName, loginWithSite, skipSiteAutoLogin } from '../ui.js';
 
-const DEMO_ROLES = [['guest', 'Участник', 'Participant', 'Галерея и встречи', 'Gallery and meetings'], ['facilitator', 'Фасилитатор', 'Facilitator', 'Подборка, QR, встречи', 'Selection, QR, meetings'], ['artist', 'Художник', 'Artist', 'Работы и возвраты', 'Works and returns'], ['curator', 'Куратор', 'Curator', 'Работы на рассмотрении', 'Works under review'], ['admin', 'Администратор', 'Admin', 'Люди, заявки, встречи', 'People, applications, meetings']];
+const DEMO_ROLES = [['guest', 'Участник', 'Participant', 'Галерея и встречи', 'Gallery and meetings'], ['facilitator', 'Фасилитатор', 'Facilitator', 'Подборка, QR, встречи', 'Selection, QR, meetings'], ['artist', 'Автор', 'Author', 'Работы и возвраты', 'Works and returns'], ['curator', 'Куратор', 'Curator', 'Работы на рассмотрении', 'Works under review'], ['admin', 'Администратор', 'Admin', 'Люди, заявки, встречи', 'People, applications, meetings']];
 const demoBtn = ([k, ru, en, dru, den], i) => `<button class="btn ${i === 0 ? 'yellow' : 'light'}" type="button" data-demo="${k}"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></button>`;
 
 /** Отдельный экран выбора демо-ролей (все роли, включая тестовую кнопку администратора). */
@@ -66,9 +66,9 @@ export function login(ctx) {
             <button class="btn yellow wide" type="submit">${esc(tt('Войти', 'Sign in'))}</button>
             <button class="linkbtn" type="button" id="back" style="color:var(--on-navy)">${esc(tt('Другой email', 'Another email'))}</button></form>`}
       </div>` : ''}
-      <details class="card-ui flat"><summary><b>${esc(tt('Вход владельца проекта (пароль)', 'Project owner sign-in (password)'))}</b></summary>
+      ${session.config.ownerLogin ? `<details class="card-ui flat"><summary><b>${esc(tt('Первый вход администратора (пароль)', 'First administrator sign-in (password)'))}</b></summary>
         <form class="form" id="fo" style="margin-top:12px"><label class="field">${esc(tt('Пароль', 'Password'))}<input type="password" name="password" autocomplete="current-password" required></label>
-          <p class="form-error" id="oerr" role="alert"></p><button class="btn dark" type="submit">${esc(tt('Войти как владелец', 'Sign in as owner'))}</button></form></details>
+          <p class="form-error" id="oerr" role="alert"></p><button class="btn dark" type="submit">${esc(tt('Войти как владелец', 'Sign in as owner'))}</button></form></details>` : ''}
       ${step === 1 && session.config.demoMode ? `<div class="card-ui flat demo-entry row between" id="demo-entry"><span><b>${esc(tt('Демо-режим', 'Demo mode'))}</b><br><span class="small muted">${esc(tt('Тестовые роли и данные — отдельно от настоящих.', 'Test roles and data, kept apart from real ones.'))}</span></span>
         <a class="btn sm" href="${u('/demo')}">${esc(tt('Посмотреть демо', 'View the demo'))} →</a></div>` : ''}
     </div>`;
@@ -99,7 +99,7 @@ export function login(ctx) {
       });
       ctx.main.querySelector('#back').addEventListener('click', () => { step = 1; draw(); });
     }
-    ctx.main.querySelector('#fo').addEventListener('submit', async (e) => {
+    const fo = ctx.main.querySelector('#fo'); if (fo) fo.addEventListener('submit', async (e) => {
       e.preventDefault();
       try { await api('/api/auth/owner', { method: 'POST', body: { password: e.target.password.value } }); await refreshSession(); goAfterLogin(ctx); }
       catch (x) { ctx.main.querySelector('#oerr').textContent = errorText(x); }
@@ -118,10 +118,10 @@ export function profile(ctx) {
   const has = (...r) => s.roles.includes('admin') || r.some((x) => s.roles.includes(x));
   // «Мои кабинеты»: только доступные; администрирование — только администратору.
   const links = [
-    ...(has('artist') ? [['/artist', ic.brush, tt('Кабинет художника', 'Artist space')]] : []),
+    ...(has('artist') ? [['/artist', ic.brush, tt('Кабинет автора', 'Author space')]] : []),
     ...(has('facilitator') ? [['/facilitator', ic.qr, tt('Кабинет фасилитатора', 'Facilitator space')]] : []),
     ...(has('curator') ? [['/curator', ic.check, tt('Кабинет куратора', 'Curator space')]] : []),
-    ...(s.roles.includes('admin') ? [['/admin', ic.shield, tt('Администрирование', 'Administration')]] : []),
+    ...(s.roles.includes('admin') ? [['/admin', ic.shield, tt('Кабинет администратора', 'Admin space')]] : []),
   ];
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <p class="eyebrow">${esc(rolesText(s.roles))}${s.isDemo ? ' · ' + esc(tt('демо-пользователь', 'demo user')) : ''}</p>

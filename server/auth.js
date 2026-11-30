@@ -24,7 +24,9 @@ const PRIVILEGED = ['admin', 'curator', 'facilitator'];
 const ROLES = ['artist', 'curator', 'facilitator', 'admin'];
 // Без вложенного перебора и с пределом длины: прежний шаблон на строке «a@....@» в 150 КБ занимал сервер на 12 с.
 const EMAIL_RE = /^(?=.{3,254}$)[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
-const CPATH = config.basePath || '/';
+const site = require('./site');
+// путь cookie — путь приложения на этом входе ('/' на dialogue.cards, '/dialogue-cards' на портале)
+const cpath = () => site.base() || '/';
 
 function loadSecret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
@@ -98,7 +100,7 @@ const displayName = (u) => (u ? (u.public_name || u.name) : '');
 /** Срок новой сессии: с правами администратора — 7 дней, иначе 30. */
 const ttlFor = (userId) => (isAdminUser(userId) ? ADMIN_TTL_MS : TTL_MS);
 function setCookie(res, req, value, maxAge) {
-  res.cookie(COOKIE, value, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: Math.max(0, maxAge), path: CPATH });
+  res.cookie(COOKIE, value, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: Math.max(0, maxAge), path: cpath() });
 }
 /** Новая сессия: случайный идентификатор (256 бит) — в cookie, его хеш — в базе. */
 function issue(res, req, userId, via = '', { expiresAt } = {}) {
@@ -111,14 +113,14 @@ function issue(res, req, userId, via = '', { expiresAt } = {}) {
   setCookie(res, req, PREFIX + id, exp - now);
   stmt.touch.run(userId);
 }
-function clear(res) { res.clearCookie(COOKIE, { path: CPATH }); res.clearCookie(DEMO_COOKIE, { path: CPATH }); }
+function clear(res) { res.clearCookie(COOKIE, { path: cpath() }); res.clearCookie(DEMO_COOKIE, { path: cpath() }); }
 /** «Выйти» на этом устройстве: сессия удаляется из базы, cookie — из браузера. */
 function logout(req, res) {
   const raw = req.cookies && req.cookies[COOKIE];
   if (raw && raw.startsWith(PREFIX)) S.drop.run(sha(raw.slice(PREFIX.length)));
   clear(res);
 }
-const clearSession = (res) => res.clearCookie(COOKIE, { path: CPATH });
+const clearSession = (res) => res.clearCookie(COOKIE, { path: cpath() });
 /** «Выйти на всех устройствах»: все сессии человека удаляются, прежние подписанные cookie перестают действовать. */
 function revokeAll(userId) {
   S.dropUser.run(userId);
@@ -168,7 +170,7 @@ function loadUser(req, res, next) {
   if (raw) {
     const u = raw.startsWith(PREFIX) ? fromSession(req, raw) : fromLegacy(req, res, raw);
     // демо-сессия, выданная, пока демо было включено, без демо-режима не действует (22.11.2026): иначе новый
-    // посетитель этого браузера видит общий тестовый аккаунт («Мира (демо-художник)») и его имя в формах
+    // посетитель этого браузера видит общий тестовый аккаунт («Мира (демо-автор)») и его имя в формах
     if (u && u.is_demo && !config.demoMode) { if (raw.startsWith(PREFIX)) S.drop.run(sha(raw.slice(PREFIX.length))); clear(res); }
     else if (u) { req.user = u; req.roles = rolesOf(u.id); }
     else clearSession(res); // недействительная или отозванная сессия
@@ -240,11 +242,12 @@ function findOrCreateUser(email, name, publicName) {
 // ---------- вход общим аккаунтом сайта ----------
 /** Проверяет сессию сайта (API «me») и возвращает его пользователя: { su } или { error }. */
 async function siteMe(siteSession) {
-  if (!config.siteAuthUrl) return { error: 'site_login_disabled' };
+  // только на входе через портал: на dialogue.cards о портале ничего нет
+  if (!config.siteAuthUrl || !site.portalNow()) return { error: 'site_login_disabled' };
   if (typeof siteSession !== 'string' || siteSession.length < 10 || siteSession.length > 400) return { error: 'bad_session' };
   let r;
   try {
-    const url = `${config.siteAuthUrl}?${new URLSearchParams({ api: 'me', session: siteSession, siteOrigin: config.publicUrl || '' })}`;
+    const url = `${config.siteAuthUrl}?${new URLSearchParams({ api: 'me', session: siteSession, siteOrigin: config.siteUrl || config.publicUrl || '' })}`;
     const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     r = await res.json();
   } catch { return { error: 'site_unreachable' }; }
@@ -319,6 +322,11 @@ function checkOwnerPassword(req, password) {
   attempts.set(key, a);
   return { ok: false, error: 'wrong_password' };
 }
+/** Вход владельца по паролю убран (решение владельца 22.11.2026). Остаётся только аварийно — пока ни у одного
+ *  настоящего аккаунта (вход по почте или аккаунтом портала) нет роли администратора: иначе в кабинет не попасть. */
+function ownerLoginOpen() {
+  return !db.prepare("SELECT 1 FROM user_roles r JOIN users u ON u.id = r.user_id WHERE r.role = 'admin' AND u.is_demo = 0 AND (u.demo_key IS NULL OR u.demo_key <> 'owner') LIMIT 1").get();
+}
 /**
  * Смена пароля владельца (ADMIN_PASSWORD в /etc/dcards.env) отзывает все сессии владельца: при запуске отпечаток
  * нового пароля сравнивается с сохранённым. Сам пароль не хранится.
@@ -345,7 +353,7 @@ function ownerUser() {
 
 // ---------- демо-пользователи (тестовый переключатель ролей) ----------
 const DEMO_USERS = [
-  { key: 'artist', name: 'Мира (демо-художник)', roles: ['artist'] },
+  { key: 'artist', name: 'Мира (демо-автор)', roles: ['artist'] },
   { key: 'curator', name: 'Олег (демо-куратор)', roles: ['curator'] },
   { key: 'curator2', name: 'Анна (демо-куратор)', roles: ['curator'] },
   { key: 'facilitator', name: 'Лея (демо-фасилитатор)', roles: ['facilitator'] },
@@ -367,8 +375,8 @@ function demoUser(key) {
 function grant(userId, role, by) { if (ROLES.includes(role)) stmt.grant.run(userId, role, by || null); }
 function revoke(userId, role) { stmt.revoke.run(userId, role); }
 
-module.exports = {
-  CPATH, COOKIE, DEMO_COOKIE, ROLES, EMAIL_RE, DEMO_USERS,
+module.exports = { ownerLoginOpen,
+  cpath, COOKIE, DEMO_COOKIE, ROLES, EMAIL_RE, DEMO_USERS,
   loadUser, requireUser, requireRole, issue, clear, logout, revokeAll, sessionCount, publicUser, displayName, rolesOf,
   siteLogin, linkSite, userById, checkOwnerPasswordRotation, ADMIN_TTL_MS, TTL_MS, requestCode, checkCode, consumeCode, verifyCode, findOrCreateUser, checkOwnerPassword, ownerUser, ownerPassword, ownerPasswordTooShort, demoUser, grant, revoke,
 };
