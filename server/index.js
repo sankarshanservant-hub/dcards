@@ -35,6 +35,7 @@ cards.syncSeed();
 if (config.demoMode) for (const u of auth.DEMO_USERS) auth.demoUser(u.key);
 
 const site = require('./site');
+const feedback = require('./feedback');
 const app = express();
 // Адрес клиента: nginx на этом же сервере (127.0.0.1) дописывает его в X-Forwarded-For; верим только ему,
 // иначе первый адрес списка мог бы прислать сам клиент. TRUST_PROXY — для другой схемы (например, контейнер за своим прокси).
@@ -162,6 +163,12 @@ r.post('/api/auth/owner', (req, res) => {
   auth.issue(res, req, u.id);
   res.json({ user: auth.publicUser(u) });
 });
+// «?» — вопрос, идея или ошибка из приложения → общая сводка сообщений (server/feedback.js); можно и без входа
+r.post('/api/feedback', wrap(async (req, res) => {
+  const r2 = await feedback.submit(req.body, { who: req.user ? (req.user.public_name || req.user.name || '') : '', ip: req.ip, origin: baseUrl(req), ua: req.get('user-agent') || '' });
+  if (r2.error) return bad(res, r2.error, r2.status || 400);
+  res.json(r2);
+}));
 r.post('/api/auth/logout', (req, res) => { auth.clear(res); res.json({ ok: true }); });
 // Тестовый переключатель ролей (только в демо-режиме). Права всё равно проверяются по ролям демо-пользователя.
 r.post('/api/demo/login', wrap(async (req, res) => {
