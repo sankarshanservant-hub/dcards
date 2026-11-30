@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js && node scripts/check-sql.mjs && node scripts/check-secrets.mjs --no-dist --allow=scripts/secrets-allow.json",
     "import-cards": "node scripts/import-cards.js",
     "build-static": "node scripts/build-static.js"
   },
