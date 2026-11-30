@@ -13,6 +13,7 @@ const app = require('../server/index.js');
 let server; let base;
 async function call(method, url, body, visitor) {
   const headers = {};
+  if (method !== 'GET') headers.Origin = base; // как браузер: изменяющий запрос — со своего сайта (проверка Origin)
   if (body) headers['Content-Type'] = 'application/json';
   if (visitor) headers['X-DC-Visitor'] = visitor;
   const res = await fetch(base + url, { method, headers, body: body ? JSON.stringify(body) : undefined });

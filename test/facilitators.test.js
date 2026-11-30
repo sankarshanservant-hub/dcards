@@ -18,6 +18,7 @@ const config = require('../server/config');
 let server; let base;
 async function call(method, url, body, { cookie, form } = {}) {
   const headers = {};
+  if (method !== 'GET') headers.Origin = base; // как браузер: изменяющий запрос — со своего сайта (проверка Origin)
   if (body) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   const res = await fetch(base + url, { method, headers, body: form || (body ? JSON.stringify(body) : undefined) });

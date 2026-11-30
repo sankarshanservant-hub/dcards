@@ -23,11 +23,32 @@ function middleware(req, res, next) {
   req.site = ctx;
   als.run(ctx, next);
 }
+const originOf = (u) => { try { return new URL(u).origin.toLowerCase(); } catch { return ''; } };
+/** Источники (Origin) обоих входов: PUBLIC_URL с www и без, SITE_URL с www и без. */
+const entryOrigins = (() => {
+  const list = new Set();
+  for (const u of [config.publicUrl, config.siteUrl]) {
+    const o = originOf(u); if (!o) continue;
+    list.add(o);
+    const x = new URL(o);
+    list.add(x.hostname.startsWith('www.') ? `${x.protocol}//${x.host.slice(4)}` : `${x.protocol}//www.${x.host}`);
+  }
+  return list;
+})();
+/** Запрос пришёл со своей страницы: Origin — один из входов или адрес, на который пришёл сам запрос (Host). */
+function ownOrigin(req, origin) {
+  const o = String(origin || '').toLowerCase();
+  if (!o || o === 'null') return false;
+  if (entryOrigins.has(o)) return true;
+  const host = String(req.get('host') || '').toLowerCase();
+  if (!host) return false;
+  return o === `${req.protocol}://${host}` || o === `https://${host}`;
+}
 const fallback = () => (config.siteUrl ? { base: '', origin: config.publicUrl, portal: false } : { base: config.basePath, origin: config.publicUrl, portal: true });
 const current = () => als.getStore() || fallback();
 
 module.exports = {
-  middleware, contextFor, appHost, siteHost,
+  middleware, contextFor, appHost, siteHost, ownOrigin, entryOrigins,
   /** Путь приложения для текущего запроса ('' или '/dialogue-cards'); вне запроса — основной вход. */
   base: () => current().base,
   /** Полный адрес приложения для текущего запроса, без «/» в конце. */

@@ -268,8 +268,9 @@ function stats(days = 30, showDemo = false) {
   const since = new Date(Date.now() - days * 864e5).toISOString();
   const demo = ` AND ${demoWhere(showDemo, 'x.is_demo')}`;
   const q = (sql, ...a) => db.prepare(sql).get(since, ...a).n;
-  const created = (origin) => q(`SELECT COUNT(*) AS n FROM exchanges x WHERE x.created_at >= ?${demo}${origin ? ` AND x.origin = '${origin}'` : ''}`);
-  const withEv = (kind, origin) => q(`SELECT COUNT(*) AS n FROM exchanges x JOIN x_events e ON e.exchange_id = x.id AND e.kind = '${kind}' WHERE x.created_at >= ?${demo}${origin ? ` AND x.origin = '${origin}'` : ''}`);
+  const byOrigin = (origin) => (origin ? [' AND x.origin = ?', origin] : ['']);
+  const created = (origin) => { const [o, ...a] = byOrigin(origin); return q(`SELECT COUNT(*) AS n FROM exchanges x WHERE x.created_at >= ?${demo}${o}`, ...a); };
+  const withEv = (kind, origin) => { const [o, ...a] = byOrigin(origin); return q(`SELECT COUNT(*) AS n FROM exchanges x JOIN x_events e ON e.exchange_id = x.id WHERE x.created_at >= ? AND e.kind = ?${demo}${o}`, kind, ...a); };
   const by = (origin) => ({ created: created(origin), sent: withEv('sent', origin), opened: withEv('opened', origin), answered: withEv('answered', origin) });
   // 4: уникальные ответившие, которые затем сами воспользовались отправкой нового приглашения (ответ следующего не нужен)
   const responders = db.prepare(`SELECT DISTINCT COALESCE('u' || x.b_user_id, 'v' || x.b_visitor) AS who, MIN(x.b_answered_at) AS at, x.b_user_id AS uid, x.b_visitor AS vid FROM exchanges x

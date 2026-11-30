@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test test/*.test.js && node scripts/check-sql.mjs && node scripts/check-secrets.mjs --no-dist --allow=scripts/secrets-allow.json",
     "import-cards": "node scripts/import-cards.js",
     "build-static": "node scripts/build-static.js"
   },
@@ -28,11 +28,11 @@
     "nodemailer": "^10.5.0",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
-    "web-push": "^3.6.7"
+    "web-push": "^4.0.0"
   },
   "private": true,
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.12"
   },
   "devDependencies": {
     "qrcode-generator": "^1.4.4"

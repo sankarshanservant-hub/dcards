@@ -14,6 +14,7 @@ const app = require('../server/index.js');
 let server; let base; let admin;
 async function call(method, url, body, cookie) {
   const headers = {}; if (body) headers['Content-Type'] = 'application/json'; if (cookie) headers.Cookie = cookie;
+  if (method !== 'GET') headers.Origin = base; // как браузер: изменяющий запрос — со своего сайта (проверка Origin)
   const res = await fetch(base + url, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text(); let json = null; try { json = JSON.parse(text); } catch { /* */ }
   return { status: res.status, json, cookie: (res.headers.get('set-cookie') || '').split(';')[0] };

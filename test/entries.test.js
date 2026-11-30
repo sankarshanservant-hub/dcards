@@ -28,10 +28,10 @@ before(async () => { server = app.listen(0); await new Promise((r) => server.onc
 after(() => { server.close(); siteApi.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 /** Запрос «как от nginx»: свой Host для каждого домена. */
-function call(host, method, url, body, cookie) {
+function call(host, method, url, body, cookie, extra = {}) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
-    const req = http.request({ port, method, path: url, headers: { Host: host, ...(data ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) } }, (res) => {
+    const req = http.request({ port, method, path: url, headers: { Host: host, ...extra, ...(data ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) } }, (res) => {
       let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => {
         let json = null; try { json = JSON.parse(t); } catch { /* */ }
         resolve({ status: res.statusCode, text: t, json, headers: res.headers, cookie: String((res.headers['set-cookie'] || [''])[0]) });
@@ -79,4 +79,23 @@ test('портал: /dialogue-cards/, вход аккаунтом портала
   assert.match(o.cookie, /Path=\/(;|$)/);
   const users = await call('dialogue.cards', 'GET', '/api/admin/users', null, o.cookie.split(';')[0]);
   assert.ok(JSON.stringify(users.json).includes('Гость портала'), 'пользователь портала виден на dialogue.cards');
+});
+
+test('Подделка запросов: свои — оба входа (dialogue.cards с www и без, портал), чужой источник — нет', async () => {
+  const post = (host, origin, cookie, url = '/api/auth/logout') => call(host, 'POST', url, {}, cookie, origin ? { Origin: origin } : {});
+  for (const [host, origin] of [['dialogue.cards', 'https://dialogue.cards'], ['dialogue.cards', 'https://www.dialogue.cards'],
+    ['harekrishna.info', 'https://harekrishna.info'], ['harekrishna.info', 'https://www.harekrishna.info'], ['www.dialogue.cards', 'https://www.dialogue.cards']]) {
+    const url = host === 'harekrishna.info' ? '/dialogue-cards/api/auth/logout' : '/api/auth/logout';
+    assert.equal((await post(host, origin, 'dc_session=s2.x', url)).status, 200, `${host} ← ${origin}`);
+  }
+  for (const origin of ['https://evil.example', 'https://dialogue.cards.evil.example', 'https://harekrishna.info.evil.example', 'null', 'http://dialogue.cards:8080']) {
+    const r = await post('dialogue.cards', origin, 'dc_session=s2.x');
+    assert.equal(r.status, 403, origin); assert.equal(r.json.error, 'bad_origin');
+  }
+  // путь в другом регистре ведёт к тому же обработчику — проверка тоже действует
+  assert.equal((await post('harekrishna.info', 'https://evil.example', null, '/dialogue-cards/API/auth/logout')).status, 403);
+  assert.equal((await post('dialogue.cards', 'https://evil.example', null, '/Api/feedback')).status, 403);
+  // с cookie сессии, но без Origin и Sec-Fetch-Site — отказ на обоих входах
+  assert.equal((await post('dialogue.cards', null, 'dc_session=s2.x')).status, 403);
+  assert.equal((await post('harekrishna.info', null, 'dc_session=s2.x', '/dialogue-cards/api/auth/logout')).status, 403);
 });

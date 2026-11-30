@@ -4,3 +4,10 @@ node_modules/
 .DS_Store
 dist/
 .claude/worktrees/
+
+# Секреты — только на сервере (/etc/*.env), не в репозитории
+.env
+.env.*
+!.env.example
+*.pem
+*.key

@@ -1,0 +1,28 @@
+{
+  "_": "Осознанные исключения для scripts/check-sql.mjs: вставки в текст SQL, куда ввод человека попасть не может. file — путь от корня, expr — текст внутри ${…} как его печатает проверка, reason — откуда значение и почему оно безопасно. Значение от человека (id, текст, код, email) сюда не записывать — его место «?».",
+  "allow": [
+    { "file": "server/bell.js", "expr": "who[0]", "reason": "одна из двух строк своего кода: 'user_id = ?' или 'visitor_id = ?'" },
+    { "file": "server/bell.js", "expr": "w[0]", "reason": "whoSql(): 'user_id = ?' или 'visitor_id = ?', значения — через «?»" },
+    { "file": "server/bell.js", "expr": "demo", "reason": "'' или ' AND is_demo = 0' — строки своего кода" },
+    { "file": "server/meeting-subs.js", "expr": "w[0]", "reason": "who(): 'user_id = ?' или 'visitor_id = ?', значения — через «?»" },
+    { "file": "server/choices.js", "expr": "alias", "reason": "псевдоним таблицы из своего кода ('k'), не из запроса" },
+    { "file": "server/talk.js", "expr": "alias", "reason": "псевдоним таблицы из своего кода ('k'), не из запроса" },
+    { "file": "server/choices.js", "expr": "require('./talk').sql(alias)", "reason": "кусок запроса из talk.js с тем же псевдонимом" },
+    { "file": "server/community.js", "expr": "CATEGORIES.includes(category) ? 'AND a.category = ?' : ''", "reason": "строка своего кода; сама категория — через «?»" },
+    { "file": "server/db.js", "expr": "table", "reason": "миграции: имя таблицы — константа в db.js" },
+    { "file": "server/db.js", "expr": "column", "reason": "миграции: имя столбца — константа в db.js" },
+    { "file": "server/db.js", "expr": "def", "reason": "миграции: определение столбца — константа в db.js" },
+    { "file": "server/db.js", "expr": "cols", "reason": "миграция чата: список столбцов из PRAGMA table_info" },
+    { "file": "server/exchanges.js", "expr": "c", "reason": "addCol(): имя столбца — константа при запуске" },
+    { "file": "server/exchanges.js", "expr": "def", "reason": "addCol(): определение столбца — константа при запуске" },
+    { "file": "server/exchanges.js", "expr": "me", "reason": "роль 'a' или 'b' — вычисляется сервером (same()), не приходит из запроса" },
+    { "file": "server/exchanges.js", "expr": "cond.join(' OR ')", "reason": "условия — строки своего кода, значения — через «?»" },
+    { "file": "server/exchanges.js", "expr": "demo", "reason": "' AND ' + demoWhere() — строка своего кода" },
+    { "file": "server/exchanges.js", "expr": "o", "reason": "byOrigin(): '' или ' AND x.origin = ?', значение — через «?»" },
+    { "file": "server/group.js", "expr": "keys.map((k) => `${k} = @${k}`).join(', ')", "reason": "setRoom(): имена полей задаёт свой код (status, step), значения — именованные параметры" },
+    { "file": "server/index.js", "expr": "table", "reason": "isDemoRow()/byStatus(): имя таблицы — строка в вызове из своего кода" },
+    { "file": "server/index.js", "expr": "where", "reason": "isDemoRow(): имя столбца — строка в вызове из своего кода" },
+    { "file": "server/push.js", "expr": "cols.join(', ')", "reason": "имена столбцов — константа CATS" },
+    { "file": "server/push.js", "expr": "cols.map((c) => `${c} = excluded.${c}`).join(', ')", "reason": "имена столбцов — константа CATS" }
+  ]
+}
