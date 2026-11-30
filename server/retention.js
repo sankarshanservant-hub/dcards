@@ -1,6 +1,7 @@
 // Сроки хранения записей без аккаунта (19.11.2026). Запускается при старте службы и раз в 6 часов.
 // - обмены, в которых никто не вошёл в аккаунт (только браузеры гостей), — через год после последнего изменения;
 // - общие обмены («нескольким людям») без единого аккаунта — так же;
+// - «Глаз-алмаз» другу и отправленные открытки без аккаунта (ни у отправителя, ни у ответивших) — через год после создания;
 // - комнаты игр компанией: закончившиеся или заброшенные — через 30 дней;
 // - уведомления колокольчика гостей — через год; истёкшие сессии и коды входа — сразу после срока.
 // Общий счётчик «Выбрали для разговора» не меняется: выборы хранятся отдельно (talk_choices) и не удаляются.
@@ -13,7 +14,7 @@ const has = (table) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 't
 function run(now = Date.now()) {
   const yearAgo = iso(now - 365 * DAY);
   const monthAgo = iso(now - 30 * DAY);
-  const out = { exchanges: 0, groups: 0, rooms: 0, notifications: 0, sessions: 0, codes: 0, requests: 0 };
+  const out = { exchanges: 0, groups: 0, eagle: 0, postcards: 0, rooms: 0, notifications: 0, sessions: 0, codes: 0, requests: 0 };
   db.transaction(() => {
     if (has('exchanges')) {
       const ids = db.prepare(`SELECT id FROM exchanges WHERE updated_at < ? AND a_user_id IS NULL AND b_user_id IS NULL AND target_user_id IS NULL`).all(yearAgo).map((x) => x.id);
@@ -28,6 +29,13 @@ function run(now = Date.now()) {
       for (const id of ids) { db.prepare('DELETE FROM x_group_members WHERE group_id = ?').run(id); db.prepare('DELETE FROM x_groups WHERE id = ?').run(id); }
       out.groups = ids.length;
     }
+    if (has('eagle_x')) {
+      const ids = db.prepare(`SELECT x.id FROM eagle_x x WHERE x.created_at < ? AND x.from_user IS NULL
+        AND NOT EXISTS (SELECT 1 FROM eagle_replies r WHERE r.x_id = x.id AND (r.user_id IS NOT NULL OR r.created_at >= ?))`).all(yearAgo, yearAgo).map((x) => x.id);
+      for (const id of ids) { db.prepare('DELETE FROM eagle_replies WHERE x_id = ?').run(id); db.prepare('DELETE FROM eagle_x WHERE id = ?').run(id); }
+      out.eagle = ids.length;
+    }
+    if (has('shared_postcards')) out.postcards = Number(db.prepare('DELETE FROM shared_postcards WHERE user_id IS NULL AND created_at < ?').run(yearAgo).changes);
     if (has('group_rooms')) {
       const ids = db.prepare('SELECT id FROM group_rooms WHERE updated_at < ?').all(monthAgo).map((x) => x.id);
       for (const id of ids) {

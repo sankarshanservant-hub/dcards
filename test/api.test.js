@@ -1875,3 +1875,48 @@ test('23.11: «Глаз-алмаз» компанией онлайн — воп�
   assert.ok(nx.code && nx.offered >= 2);
   assert.equal((await st(c, 2)).next.code, nx.code, 'участнику пришло предложение');
 });
+
+test('Новые изменяющие маршруты — тоже только со своего сайта; квоты без входа; сроки хранения открыток и «Глаз-алмаза»', async () => {
+  const u = await emailLogin('csrf-new@example.org', 'Новые маршруты');
+  const codes = (await call('GET', '/api/cards')).json.cards.filter((c) => !c.isDemo).map((c) => c.code);
+  const evil = { origin: 'https://evil.example' };
+  const routes = [
+    ['POST', '/api/postcards/shared', { code: codes[0], design: {} }], ['POST', '/api/eagle/x', { token: 'x', qid: 'q', name: 'А', answer: 'Б' }],
+    ['POST', '/api/workshops', { name: 'А', contact: 'a@example.org' }], ['POST', '/api/meeting-subs', { mode: 'online', language: 'ru' }],
+    ['POST', '/api/feedback', { kind: 'idea', text: 'Идея' }], ['POST', `/api/chats/dm-${u.user.id}`, { text: 'Здравствуйте' }],
+    ['POST', '/api/fac/print-request', { count: 1, country: 'Т', city: 'Ч' }], ['POST', '/api/x/abcdefabcdefabcdef/story', { on: true }],
+  ];
+  for (const [m, url, body] of routes) {
+    for (const opts of [{ cookie: u.cookie }, { visitor: visitorA }]) {
+      const r = await call(m, url, body, { ...opts, ...evil });
+      assert.equal(r.status, 403, `${url} ${Object.keys(opts)[0]}`); assert.equal(r.json.error, 'bad_origin');
+    }
+  }
+  // со своей страницы новые маршруты работают с сессией как обычно
+  const dm = await call('POST', `/api/chats/dm-${u.user.id}`, { text: 'Здравствуйте', clientId: 'csrf-new-1' }, { cookie: u.cookie });
+  assert.equal(dm.status, 201, JSON.stringify(dm.json));
+  // квоты: отправленные открытки — по браузеру и адресу, заявки на онлайн-занятия гостей — по адресу
+  const ip = (n) => ({ 'X-Forwarded-For': `203.0.113.${n}` });
+  const VP = 'quota-postcard-0000-1111';
+  const pc = (i) => call('POST', '/api/postcards/shared', { code: codes[1], design: {}, clientKey: 'qpc' + i }, { visitor: VP, headers: ip(40) });
+  for (let i = 0; i < 20; i++) assert.equal((await pc(i)).status, 201);
+  assert.equal((await pc(20)).status, 429, 'открытки: не больше 20 в час с одного браузера');
+  const ws = (i) => call('POST', '/api/workshops', { name: 'Гость ' + i, contact: `ws-quota-${i}@example.org` }, { visitor: `quota-workshop-${String(i).padStart(4, '0')}-xx`, headers: ip(41) });
+  for (let i = 0; i < 20; i++) assert.equal((await ws(i)).status, 201, 'одна сеть — до 20 заявок в час');
+  assert.equal((await ws(20)).status, 429);
+  assert.equal((await call('POST', '/api/workshops', { name: 'С аккаунтом', contact: 'ws-quota-user@example.org' }, { cookie: u.cookie, headers: ip(41) })).status, 201, 'вошедшего квота адреса не касается');
+  // сроки хранения: гостевая открытка и гостевой «Глаз-алмаз» без ответов с аккаунтом — через год
+  const db = authDb(); const retention = require('../server/retention');
+  const bank = (await call('GET', '/api/eagle/bank')).json; const ecode = Object.keys(bank.items)[0]; const it = bank.items[ecode][0];
+  const etok = 'eagleRetentionTokenAAAA01';
+  assert.equal((await call('POST', '/api/eagle/x', { token: etok, qid: it.id, ver: it.v, name: 'Гость', answer: 'Ответ' }, { visitor: 'retention-eagle-0000-1111' })).status, 201);
+  const ptok = db.prepare('SELECT token FROM shared_postcards WHERE client_key = ?').get('qpc0').token;
+  const old = new Date(Date.now() - 400 * 24 * 3600e3).toISOString();
+  db.prepare('UPDATE eagle_x SET created_at = ? WHERE secret = ?').run(old, etok);
+  db.prepare('UPDATE eagle_replies SET created_at = ? WHERE x_id = (SELECT id FROM eagle_x WHERE secret = ?)').run(old, etok);
+  db.prepare('UPDATE shared_postcards SET created_at = ? WHERE token = ?').run(old, ptok);
+  const r = retention.run();
+  assert.ok(r.eagle >= 1 && r.postcards >= 1, JSON.stringify(r));
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM eagle_x WHERE secret = ?').get(etok).n, 0);
+  assert.equal((await call('GET', `/api/postcards/shared/${ptok}`)).status, 404);
+});

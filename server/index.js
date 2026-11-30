@@ -58,13 +58,15 @@ r.use(site.middleware); // какой вход: dialogue.cards или порта
 r.use(express.json({ limit: '200kb' }));
 r.use(cookieParser());
 r.use(auth.loadUser);
-// Подделка запросов с чужих сайтов (CSRF): изменяющий запрос к /api принимается только со своего сайта.
+// Подделка запросов с чужих сайтов (CSRF): изменяющий запрос принимается только со своего сайта — с любого из двух входов
+// (dialogue.cards, в том числе www, и портал; site.ownOrigin). Проверяются все изменяющие запросы, а не только пути /api:
+// маршруты Express не различают регистр (/API/… — тот же обработчик), и новый маршрут вне /api защищён сразу.
 // Браузеры присылают Origin (или хотя бы Sec-Fetch-Site) — чужой источник отклоняется всегда. Запрос с cookie сессии без
 // обоих заголовков тоже отклоняется (так поступает только не браузер — а ему cookie сессии ни к чему). Запросы гостей
 // без cookie (их узнают по заголовку X-DC-Visitor, который чужая страница прислать не может) работают как раньше.
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 r.use((req, res, next) => {
-  if (!MUTATING.has(req.method) || !req.path.startsWith('/api/')) return next();
+  if (!MUTATING.has(req.method)) return next();
   const origin = req.get('origin');
   const fetchSite = req.get('sec-fetch-site');
   // свои источники — оба входа (dialogue.cards, в том числе www, и портал) и адрес самого запроса: site.ownOrigin
@@ -85,13 +87,27 @@ const who = (req) => (req.user ? 'u' + req.user.id : req.visitor || (req.body &&
 const Q = {
   exIpH: limits.win(HOUR, 30), exIpD: limits.win(DAY, 150), exWhoH: limits.win(HOUR, 20), exWhoD: limits.win(DAY, 100),     // обмены
   ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),                                                               // ответы на обмены
-  roomIpH: limits.win(HOUR, 20), roomIpD: limits.win(DAY, 60), roomWhoH: limits.win(HOUR, 10),                              // комнаты игр
+  // комнаты игр: по адресу — с запасом для встречи, где несколько компаний в одной сети и «продолжить компанией» — новая комната
+  roomIpH: limits.win(HOUR, 40), roomIpD: limits.win(DAY, 120), roomWhoH: limits.win(HOUR, 10),
   chooseIp: limits.win(HOUR, 120), chooseWho: limits.win(HOUR, 60),                                                         // выбор карты
   chooseIpCard: limits.win(DAY, 20),            // выборов одной карты с одного адреса в сутки, которые идут в общий счёт
+  // «Глаз-алмаз» другу и отправленные открытки — свои окна с теми же числами, что у обменов (не съедают квоту обменов)
+  eaIpH: limits.win(HOUR, 30), eaIpD: limits.win(DAY, 150), eaWhoH: limits.win(HOUR, 20), eaWhoD: limits.win(DAY, 100),
+  eaAnsIpH: limits.win(HOUR, 60), eaAnsIpD: limits.win(DAY, 300),
+  pcIpH: limits.win(HOUR, 30), pcIpD: limits.win(DAY, 150), pcWhoH: limits.win(HOUR, 20), pcWhoD: limits.win(DAY, 100),
+  // заявки на онлайн-занятия и подписки на встречи без входа: у браузера одна заявка и до 10 подписок, но новый браузер —
+  // новый счёт, поэтому ещё и по адресу (с запасом для встречи, где все в одной сети)
+  wsIpH: limits.win(HOUR, 20), wsIpD: limits.win(DAY, 60),
+  subIpH: limits.win(HOUR, 40), subIpD: limits.win(DAY, 150),
 };
 const exchangeQuota = limits.guard((req) => [[Q.exIpH, req.ip], [Q.exIpD, req.ip], [Q.exWhoH, who(req)], [Q.exWhoD, who(req)]]);
 const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip]]);
 const roomQuota = limits.guard((req) => [[Q.roomIpH, req.ip], [Q.roomIpD, req.ip], [Q.roomWhoH, who(req)]]);
+const eagleQuota = limits.guard((req) => [[Q.eaIpH, req.ip], [Q.eaIpD, req.ip], [Q.eaWhoH, who(req)], [Q.eaWhoD, who(req)]]);
+const eagleAnswerQuota = limits.guard((req) => [[Q.eaAnsIpH, req.ip], [Q.eaAnsIpD, req.ip]]);
+const postcardQuota = limits.guard((req) => [[Q.pcIpH, req.ip], [Q.pcIpD, req.ip], [Q.pcWhoH, who(req)], [Q.pcWhoD, who(req)]]);
+const workshopQuota = limits.guard((req) => (req.user ? [] : [[Q.wsIpH, req.ip], [Q.wsIpD, req.ip]]));
+const subQuota = limits.guard((req) => (req.user ? [] : [[Q.subIpH, req.ip], [Q.subIpD, req.ip]]));
 const chooseQuota = limits.guard((req) => [[Q.chooseIp, req.ip], [Q.chooseWho, who(req)]]);
 const CODE_RE = /^DC-\d{4,6}$/;
 const baseUrl = (req) => req.site.origin; // адрес входа, с которого пришёл человек (server/site.js)
@@ -338,10 +354,10 @@ const msubs = require('./meeting-subs');
 // Предварительные заявки на онлайн-занятия (28.11.2026): без регистрации; повтор — та же заявка.
 const workshops = require('./workshops');
 r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
-r.post('/api/workshops', (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
+r.post('/api/workshops', workshopQuota, (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
 const subWho = (req, res) => { if (!req.user && !req.visitor) { bad(res, 'bad_visitor'); return false; } return true; };
 r.get('/api/meeting-subs', (req, res) => res.json({ subs: msubs.list(req.user, req.visitor) }));
-r.post('/api/meeting-subs', (req, res) => { if (subWho(req, res)) out(res, msubs.create(req.user, req.visitor, req.body || {}), 201); });
+r.post('/api/meeting-subs', subQuota, (req, res) => { if (subWho(req, res)) out(res, msubs.create(req.user, req.visitor, req.body || {}), 201); });
 r.patch('/api/meeting-subs/:id', (req, res) => { if (subWho(req, res)) out(res, msubs.update(req.user, req.visitor, req.params.id, req.body || {})); });
 r.delete('/api/meeting-subs/:id', (req, res) => { if (subWho(req, res)) out(res, msubs.remove(req.user, req.visitor, req.params.id)); });
 r.get('/api/meetings/dates/:id', (req, res) => {
@@ -1067,14 +1083,14 @@ r.get('/api/eagle/bank', (req, res) => {
   const codes = db.prepare("SELECT code, is_demo FROM cards WHERE status = 'published'").all().filter((c) => !c.is_demo || req.showDemo).map((c) => c.code);
   res.set('Cache-Control', 'no-store').json(eagle.forCards(codes));
 });
-r.post('/api/eagle/x', (req, res) => { if (!req.visitor && !req.user) return bad(res, 'bad_visitor'); out(res, eagle.create(req.user, req.visitor, req.body || {}, !!req.showDemo && !!(req.user && req.user.is_demo)), 201); });
+r.post('/api/eagle/x', eagleQuota, (req, res) => { if (!req.visitor && !req.user) return bad(res, 'bad_visitor'); out(res, eagle.create(req.user, req.visitor, req.body || {}, !!req.showDemo && !!(req.user && req.user.is_demo)), 201); });
 r.get('/api/eagle/x/:t', (req, res) => {
   const v = eagle.view(String(req.params.t), req.user, req.visitor, { look: req.query.look === '1' });
   if (!v) return bad(res, 'not_found', 404);
   const c = pubCard(v.code);
   res.set('Cache-Control', 'no-store').json({ ...v, card: c ? cards.publicCard(c) : null });
 });
-r.post('/api/eagle/x/:t/answer', (req, res) => {
+r.post('/api/eagle/x/:t/answer', eagleAnswerQuota, (req, res) => {
   const r0 = eagle.reply(String(req.params.t), req.user, req.visitor, req.body || {});
   if (r0.error) return out(res, r0);
   if (!r0.repeated) safe(() => bell.add(r0.x.from_user ? { userId: r0.x.from_user } : { visitorId: r0.x.from_visitor }, { kind: 'eagle_answered', title: 'Друг ответил', body: 'Открой, чтобы сравнить ваши ответы', url: `/e/${r0.x.secret}`, dedupe: `e:${r0.x.id}:${req.visitor}`, isDemo: !!r0.x.is_demo }));
@@ -1093,7 +1109,7 @@ r.get('/og/eagle.jpg', wrap(async (req, res) => {
 }));
 
 // Отправленная открытка (26.11.2026): ссылка на карту с посланием; превью — «Вам открытка!», без текста послания
-r.post('/api/postcards/shared', (req, res) => {
+r.post('/api/postcards/shared', postcardQuota, (req, res) => {
   const b = req.body || {}; const c = pubCard(b.code);
   if (!c || (c.is_demo && !req.showDemo)) return bad(res, 'not_found', 404);
   out(res, pcshare.create(c, req.user, req.visitor, { design: b.design, clientKey: b.clientKey, token: b.token }), 201);
