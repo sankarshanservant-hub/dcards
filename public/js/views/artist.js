@@ -6,9 +6,10 @@ import { openViewer } from '../viewer.js';
 import { session, needLogin, loading, failed, WORK_STATUS, statusPill, demoPill, timeline, stepsBar, ic, hasRole } from '../ui.js';
 import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullHtml } from '../author-terms.js';
 import { inviteHtml } from './workshops.js';
+import * as rui from '../reasons-ui.js';
 
-const critHtml = (c) => `<li><b>${c.number}.</b>${esc(c.text)}${c.placeholder ? ` <span class="pill demo">${esc(tt('формулировка не утверждена', 'wording not approved'))}</span>` : ''}</li>`;
-const reasonsHtml = (d) => (d && d.criteria.length ? `<ul class="reasons">${d.criteria.map(critHtml).join('')}</ul>` : '')
+// Причины решения — из единого справочника (03.12.2026): номер, название, пояснение, «Подробнее в гайде».
+const reasonsHtml = (d) => (d ? rui.reasonsHtml(d.criteria) + rui.detailsHtml(d.details) : '')
   + (d && d.comment ? `<p class="small" style="margin:6px 0 0">${esc(tt('Комментарий куратора:', 'Curator’s comment:'))} ${esc(d.comment)}</p>` : '');
 
 let termsEd = null; // действующая редакция соглашения (если включена) — для форм новой версии и исправления
@@ -304,7 +305,9 @@ export async function work(ctx, id) {
     <h1>${esc(tt('Работа', 'Work'))} №${w.id}</h1>
     <div class="cols-2">
       <div class="card-ui stack">${timeline(steps)}
-        ${['needs_changes', 'rejected'].includes(w.status) && r ? `<div><b>${esc(tt('Причины решения', 'Reasons'))}</b>${reasonsHtml(r)}</div>` : ''}
+        ${['needs_changes', 'rejected', 'review', 'appeal'].includes(w.status) && r ? `<div><b>${esc(tt('Причины решения', 'Reasons'))}</b>${reasonsHtml(r)}
+          <p class="small" style="margin:6px 0 0"><a href="${u('/artist/reasons')}">${esc(tt('Все причины решений', 'All decision reasons'))}</a></p></div>` : ''}
+        ${authorBlock(w)}
         ${['needs_changes', 'submitted'].includes(w.status) && w.artistId === session.user.id ? `<form class="form" id="vf"><b>${esc(w.status === 'needs_changes' ? tt('Отправить исправление в ту же заявку', 'Send a fix in the same submission') : tt('Заменить файл до решения', 'Replace the file before the decision'))}</b>
           <input type="file" name="image" accept="image/jpeg,image/png" required><label class="field">${esc(tt('Что исправлено', 'What was fixed'))}<input type="text" name="note" maxlength="300"></label>
           <button class="btn dark" type="submit">${esc(tt('Отправить новую версию', 'Send new version'))}</button></form>` : ''}
@@ -315,6 +318,7 @@ export async function work(ctx, id) {
     <div class="list">${w.history.map((h) => historyRow(h)).join('')}</div>
   </div>`;
   ctx.main.querySelectorAll('.compare img').forEach((img) => img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' })));
+  wireAuthor(ctx, id);
   const vf = ctx.main.querySelector('#vf');
   if (vf) vf.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -322,18 +326,68 @@ export async function work(ctx, id) {
   });
 }
 
+// Пересмотр и обращение к администратору — что видит автор (без голосов и внутренних обсуждений кураторов).
+const OUTCOME = { accept: ['Работа принята — ждёт публикации администратором', 'Accepted — awaiting publication by the administrator'], return: ['Работа возвращена на доработку', 'Returned for changes'], reject: ['Отказ подтверждён', 'The decline was confirmed'] };
+function textForm(id, title, hint, cta) {
+  return `<form class="form card-ui flat stack au-form" id="${id}"><b>${esc(title)}</b>${hint ? `<p class="small muted" style="margin:0">${esc(hint)}</p>` : ''}
+    <label class="field">${esc(tt('С чем вы не согласны', 'What you disagree with'))}<textarea name="text" rows="4" maxlength="3000" required></textarea></label>
+    <label class="field small">${esc(tt('Материалы (изображения, по желанию)', 'Materials (images, optional)'))}<input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <p class="form-error" role="alert"></p><div><button class="btn yellow" type="submit">${esc(cta)}</button></div></form>`;
+}
+function authorBlock(w) {
+  const a = w.author; if (!a || w.artistId !== session.user.id) return '';
+  const rv = a.review; let h = '';
+  if (rv && rv.status === 'open') h += `<div class="notice"><b>${esc(tt('На повторной проверке', 'Under re-review'))}</b><p class="small" style="margin:4px 0 0">${esc(tt('Решение пересматривают другие кураторы. Итог и его основания появятся здесь.', 'Other curators are reviewing the decision. The outcome and its grounds will appear here.'))}</p></div>`;
+  if (rv && rv.status === 'done') {
+    h += `<div class="card-ui flat stack"><b>${esc(tt('Итог пересмотра:', 'Re-review outcome:'))} ${esc(tt(...(OUTCOME[rv.outcome] || ['—', '—'])))}</b>
+      ${rv.explanation ? `<p class="small" style="margin:0">${esc(rv.explanation)}</p>` : ''}</div>`;
+    if (rv.appeal) h += `<div class="${rv.appeal.status === 'open' ? 'notice' : 'card-ui flat'}"><b>${esc(rv.appeal.status === 'open' ? tt('Обращение у администратора', 'Appeal with the administrator') : tt('Решение администратора:', 'Administrator’s decision:') + ' ' + tt(...(OUTCOME[rv.appeal.outcome] || ['—', '—'])))}</b>
+      ${rv.appeal.status === 'open' ? `<p class="small" style="margin:4px 0 0">${esc(tt('Администратор видит всю историю работы и вынесет окончательное решение.', 'The administrator sees the full history and will make the final decision.'))}</p>` : rv.appeal.explanation ? `<p class="small" style="margin:4px 0 0">${esc(rv.appeal.explanation)}</p>` : ''}</div>`;
+  }
+  if (w.status === 'needs_changes') h += `<form class="form card-ui flat stack au-form" id="replyf"><b>${esc(tt('Ответить на возврат', 'Reply to the return'))}</b>
+    <p class="small muted" style="margin:0">${esc(tt('Можно пояснить замысел и приложить исходники — кураторы увидят это вместе с новой версией.', 'You can explain the idea and attach source files — curators will see them with the new version.'))}</p>
+    <label class="field">${esc(tt('Ваш ответ', 'Your reply'))}<textarea name="text" rows="3" maxlength="3000"></textarea></label>
+    <label class="field small">${esc(tt('Исходники (изображения, по желанию)', 'Source files (images, optional)'))}<input type="file" name="files" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <p class="form-error" role="alert"></p><div><button class="btn light" type="submit">${esc(tt('Отправить ответ', 'Send reply'))}</button></div></form>`;
+  if (a.canRequest) h += `<details class="au-more"><summary class="btn light">${esc(tt('Попросить пересмотреть решение', 'Ask to review the decision'))}</summary>
+    ${textForm('reqf', tt('Попросить пересмотреть решение', 'Ask to review the decision'), tt('Работу посмотрят другие кураторы и проголосуют. Пересмотр одного решения — один раз.', 'Other curators will look at the work and vote. One review per decision.'), tt('Отправить на пересмотр', 'Send for review'))}</details>`;
+  if (a.canAppeal) h += `<details class="au-more"><summary class="btn light">${esc(tt('Обратиться к администратору', 'Contact the administrator'))}</summary>
+    ${textForm('apf', tt('Обратиться к администратору', 'Contact the administrator'), tt('Администратор увидит всю историю работы и вынесет окончательное решение.', 'The administrator will see the full history and make the final decision.'), tt('Отправить обращение', 'Send the appeal'))}</details>`;
+  return h;
+}
+function wireAuthor(ctx, id) {
+  const send = (sel, path, okText) => {
+    const f = ctx.main.querySelector(sel); if (!f) return;
+    let busy = false;
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); if (busy) return; busy = true; const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      const err = f.querySelector('.form-error'); err.textContent = '';
+      try {
+        const fileIds = await rui.uploadFiles(id, f.files.files);
+        await api(path, { method: 'POST', body: { text: f.text.value, fileIds } });
+        toast(okText); ctx.rerender();
+      } catch (x) { err.textContent = errorText(x); busy = false; btn.disabled = false; }
+    });
+  };
+  send('#replyf', `/api/artist/works/${id}/reply`, tt('Ответ отправлен', 'Reply sent'));
+  send('#reqf', `/api/artist/works/${id}/review-request`, tt('Запрос отправлен — работа на повторной проверке', 'Request sent — the work is under re-review'));
+  send('#apf', `/api/artist/works/${id}/appeal`, tt('Обращение отправлено администратору', 'The appeal was sent to the administrator'));
+}
+
 export const ACTION_LABEL = {
   submitted: ['Отправлено', 'Submitted'], resubmitted: ['Отправлена новая версия', 'New version sent'], approve: ['Опубликовано', 'Published'], recommend: ['Рекомендовано к публикации', 'Recommended for publication'],
   return: ['Возвращено на доработку', 'Returned for changes'], reject: ['Отклонено', 'Declined'], assign: ['Передано куратору', 'Assigned to curator'],
   discuss: ['Вынесено на обсуждение', 'Moved to discussion'], vote: ['Голос куратора', 'Curator vote'],
   withdraw: ['Снята автором с рассмотрения', 'Withdrawn by the author'],
+  reply: ['Ответ автора', 'Author’s reply'], review_request: ['Автор просит пересмотреть решение', 'The author asks to review the decision'],
+  appeal: ['Обращение к администратору', 'Appeal to the administrator'],
 };
 export function historyRow(h) {
   const [ru, en] = ACTION_LABEL[h.action] || [h.action, h.action];
   const rt = h.replacementType === 'fix' ? tt(' · новая версия', ' · new version') : h.replacementType === 'new' ? tt(' · новая карта', ' · new card') : '';
   return `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(tt(ru, en))}${esc(rt)}</b>
     <span class="small">${esc(h.actor)} · ${esc(tt('версия', 'version'))} ${h.versionN} · ${esc(fmtDate(h.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}${h.toUser ? ' → ' + esc(h.toUser) : ''}</span>
-    ${h.criteria.length ? `<ul class="reasons">${h.criteria.map(critHtml).join('')}</ul>` : ''}
+    ${rui.reasonsHtml(h.criteria)}${rui.detailsHtml(h.details)}
     ${h.comment ? `<span class="small">${esc(h.comment)}</span>` : ''}</span></div>`;
 }
 

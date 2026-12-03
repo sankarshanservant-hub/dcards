@@ -178,6 +178,9 @@ test('снятие с рассмотрения и окончательное о�
   const s2 = await call('POST', '/api/artist/works', null, { cookie: artist.cookie, form: await form({ consentId: await cons() }, [['images', await png('#a1a'), 'q.png']]) });
   const crit = db.prepare('SELECT number FROM criteria LIMIT 1').get().number;
   assert.equal((await call('POST', `/api/curation/works/${s2.json.ids[0]}/decide`, { action: 'reject', criteria: [crit] }, { cookie: curatorU.cookie })).status, 200);
+  // 03.12.2026: пока автор может попросить пересмотр, изображение хранится; после срока — удаляется
+  assert.ok(!db.prepare('SELECT purged_at FROM work_versions WHERE work_id = ?').get(s2.json.ids[0]).purged_at, 'до конца срока пересмотра изображение хранится');
+  require('../server/reviews').sweepRejected(Date.now() + 31 * 864e5);
   const v = db.prepare('SELECT * FROM work_versions WHERE work_id = ?').get(s2.json.ids[0]); assert.ok(v.purged_at, 'отклонённая работа — изображение удалено');
   assert.ok(!fs.existsSync(path.join(config.mediaDir, 'works', 'full', v.image_full)));
   assert.equal((await call('GET', '/api/bell', null, { cookie: fac1.cookie })).json.items.length, before, 'фасилитаторам — ничего');

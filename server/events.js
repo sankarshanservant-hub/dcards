@@ -134,4 +134,40 @@ function workDecided(decisionId) {
   worksQueued(!!w.is_demo, null);
 }
 
-module.exports = { chatMessage, registered, registrationCancelled, dateCancelled, placeChanged, meetingRemoved, applicationSubmitted, applicationDecided, worksQueued, workDiscussed, workRecommended, workDecided };
+// ---------- пересмотр решений (03.12.2026) ----------
+const OUT_TITLE = { accept: 'Пересмотр: работа принята — ждёт публикации администратором', return: 'Пересмотр: работа возвращена на доработку', reject: 'Пересмотр: отказ подтверждён' };
+/** Автор попросил пересмотр — кураторам с правом голоса (кроме исходного и автора); администраторам — задача. */
+function reviewRequested(reviewId) {
+  const rv = require('./reviews');
+  const r = db.prepare('SELECT * FROM reviews WHERE id = ?').get(reviewId); if (!r) return;
+  const w = db.prepare('SELECT * FROM works WHERE id = ?').get(r.work_id);
+  for (const c of rv.voters(r, w)) bell.add({ userId: c }, { kind: 'review_request', title: 'Автор просит пересмотреть решение', body: `Работа №${w.id} · голосование в карточке`, url: `/curator/works/${w.id}`, dedupe: `review:${r.id}:req`, isDemo: !!r.is_demo });
+  bell.add({ userId: r.original_actor_id }, { kind: 'review_request', title: 'Ваше решение пересматривают коллеги', body: `Работа №${w.id} · можно оставить пояснение`, url: `/curator/works/${w.id}`, dedupe: `review:${r.id}:orig`, isDemo: !!r.is_demo });
+  for (const a of bell.usersWithRole('admin', !!r.is_demo)) if (a !== w.artist_id) bell.add({ userId: a }, { kind: 'review_admin', title: 'Новый запрос на пересмотр', body: `Работа №${w.id} · ${nm(w.artist_id)}`, url: '/admin/reviews', group: `review:${r.id}:admin`, isDemo: !!r.is_demo });
+}
+function reviewEscalated(reviewId) {
+  const r = db.prepare('SELECT * FROM reviews WHERE id = ?').get(reviewId); if (!r || r.status !== 'admin') return;
+  for (const a of bell.usersWithRole('admin', !!r.is_demo)) bell.add({ userId: a }, { kind: 'review_admin', title: 'Пересмотр ждёт вашего решения: нет большинства', body: `Работа №${r.work_id}`, url: '/admin/reviews', dedupe: `review:${r.id}:esc`, isDemo: !!r.is_demo });
+}
+/** Итог пересмотра — автору (одна запись на пересмотр), задачу администраторов — закрыть. */
+function reviewFinished(reviewId) {
+  const r = db.prepare('SELECT * FROM reviews WHERE id = ?').get(reviewId); if (!r || r.status !== 'done') return;
+  const w = db.prepare('SELECT * FROM works WHERE id = ?').get(r.work_id);
+  bell.add({ userId: w.artist_id }, { kind: 'review_result', title: OUT_TITLE[r.outcome] || 'Итог пересмотра', body: `Работа №${w.id}`, url: `/artist/works/${w.id}`, dedupe: `review:${r.id}:done`, isDemo: !!r.is_demo });
+  bell.resolve(`review:${r.id}:admin`, 'Пересмотр завершён', null);
+  if (r.outcome === 'accept') workRecommended(w.id, r.decided_by);
+}
+function appealCreated(appealId) {
+  const a = db.prepare('SELECT * FROM appeals WHERE id = ?').get(appealId); if (!a) return;
+  const w = db.prepare('SELECT * FROM works WHERE id = ?').get(a.work_id);
+  for (const u of bell.usersWithRole('admin', !!a.is_demo)) if (u !== w.artist_id) bell.add({ userId: u }, { kind: 'appeal_new', title: 'Автор обращается к администратору', body: `Работа №${w.id} · ${nm(w.artist_id)}`, url: '/admin/reviews', group: `appeal:${a.id}`, isDemo: !!a.is_demo });
+}
+function appealDecided(appealId) {
+  const a = db.prepare('SELECT * FROM appeals WHERE id = ?').get(appealId); if (!a || a.status !== 'done') return;
+  const w = db.prepare('SELECT * FROM works WHERE id = ?').get(a.work_id);
+  bell.add({ userId: w.artist_id }, { kind: 'appeal_result', title: 'Администратор принял окончательное решение', body: `Работа №${w.id}`, url: `/artist/works/${w.id}`, dedupe: `appeal:${a.id}:done`, isDemo: !!a.is_demo });
+  bell.resolve(`appeal:${a.id}`, 'Обращение рассмотрено', null);
+  if (a.outcome === 'accept') workRecommended(w.id, a.decided_by);
+}
+
+module.exports = { reviewRequested, reviewEscalated, reviewFinished, appealCreated, appealDecided, chatMessage, registered, registrationCancelled, dateCancelled, placeChanged, meetingRemoved, applicationSubmitted, applicationDecided, worksQueued, workDiscussed, workRecommended, workDecided };

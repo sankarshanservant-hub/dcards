@@ -13,7 +13,8 @@ const cards = require('./cards');
 const mediaUrl = (kind, file) => `${require('./site').base()}/media/works/${kind}/${file}`;
 
 const PLACEHOLDER_CRITERIA = 5;
-const effStatus = (w) => (w.recommended_at && ['submitted', 'discussion'].includes(w.status) ? 'recommended' : w.status);
+const effStatus = (w) => (reviews && reviews.openReview(w.id) ? 'review' : reviews && reviews.openAppeal(w.id) ? 'appeal'
+  : w.recommended_at && ['submitted', 'discussion'].includes(w.status) ? 'recommended' : w.status);
 /** Пока администрация не внесла утверждённые критерии — номера с пометкой «не утверждена» (самим формулировки не придумываем). */
 function ensureCriteria() {
   // прежние временные строки (до 28.11.2026) упоминали PDF — меняем только их текст, утверждённые не трогаем
@@ -24,12 +25,16 @@ function ensureCriteria() {
 }
 ensureCriteria();
 
-const criteriaList = () => db.prepare('SELECT number, text, is_placeholder AS placeholder FROM criteria ORDER BY number').all()
-  .map((c) => ({ ...c, placeholder: !!c.placeholder }));
-function criteriaByNumbers(nums) {
-  const all = new Map(criteriaList().map((c) => [c.number, c]));
-  return (nums || []).map((n) => all.get(Number(n))).filter(Boolean);
-}
+// Причины решения (03.12.2026): единый справочник server/reasons.js вместо временных критериев. Прежние решения хранят
+// номера старых критериев (поле criteria) — их тексты остаются в таблице criteria и показываются как «прежний критерий».
+const reasons = require('./reasons');
+const reviews = require('./reviews');
+const criteriaList = () => reasons.list().map((r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide, similarity: !!r.similarity, visual: !!r.visual, placeholder: false }));
+const legacyCriteria = (nums) => {
+  const all = new Map(db.prepare('SELECT number, text FROM criteria').all().map((c) => [c.number, c]));
+  return (nums || []).map((n) => all.get(Number(n))).filter(Boolean).map((c) => ({ number: c.number, text: c.text, legacy: true }));
+};
+const reasonOut = (r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide });
 function setCriteria(list) {
   const clean = (list || []).map((c, i) => ({ number: Number(c.number) || i + 1, text: String(c.text || '').trim().slice(0, 500) }))
     .filter((c) => c.text);
@@ -66,8 +71,11 @@ function versionOut(v) {
   return { n: v.n, id: v.id, thumb: mediaUrl('thumb', v.image_thumb), full: mediaUrl('full', v.image_full), width: v.width, height: v.height, note: v.note, createdAt: v.created_at };
 }
 function decisionOut(d) {
-  const crit = criteriaByNumbers(JSON.parse(d.criteria || '[]'));
-  return { action: d.action, versionN: d.version_n, actor: userName(d.actor_id), criteria: crit, comment: d.comment,
+  const legacy = d.reasons == null;
+  return { id: d.id, action: d.action, versionN: d.version_n, actor: userName(d.actor_id), comment: d.comment,
+    // criteria — общий вид для интерфейсов: причины справочника или (у решений до 03.12.2026) прежние критерии с пометкой legacy
+    criteria: legacy ? legacyCriteria(JSON.parse(d.criteria || '[]')) : reasons.pick(JSON.parse(d.reasons || '[]')).map(reasonOut),
+    details: reviews.detailsOut(d.work_id, d.details), reviewId: d.review_id || null,
     replacementType: d.replacement_type, toUser: userName(d.to_user_id), createdAt: d.created_at };
 }
 function workOut(w, { full = false } = {}) {
@@ -83,6 +91,7 @@ function workOut(w, { full = false } = {}) {
     targetCard: target ? cards.publicCard(target, { withDetails: true }) : null,
     card: w.card_id ? (() => { const c = q.card.get(w.card_id); return c ? { code: c.code, status: c.status } : null; })() : null,
     lastResult: result ? decisionOut(result) : null,
+    rawStatus: w.status,
     createdAt: w.created_at, updatedAt: w.updated_at,
   };
   if (full) {
@@ -165,6 +174,8 @@ async function addVersion(artist, workId, file, note = '', consentId = null) {
   const w = q.work.get(workId);
   if (!w || w.artist_id !== artist.id) return { error: 'not_found' };
   if (!['needs_changes', 'submitted'].includes(w.status)) return { error: 'not_editable', status: w.status };
+  // пока идёт пересмотр или обращение — новая версия не подменяет изображение под голосами
+  if (reviews.openReview(w.id) || reviews.openAppeal(w.id)) return { error: 'review_open' };
   let consent = null;
   if (terms.active()) { const c = terms.check(artist, consentId, 'resubmit'); if (c.error) return c; consent = c.consent; }
   const img = await cards.processImage(file.buffer, file.originalname, 'works');
@@ -180,6 +191,21 @@ async function addVersion(artist, workId, file, note = '', consentId = null) {
   return { ok: true };
 }
 
+/** Ответ автора на возврат: пояснение и (по № 3) исходники — в историю работы, кураторы видят его при новом рассмотрении. */
+function reply(artist, workId, { text, fileIds } = {}) {
+  const w = q.work.get(workId);
+  if (!w || w.artist_id !== artist.id) return { error: 'not_found' };
+  if (!['needs_changes', 'submitted', 'discussion'].includes(w.status)) return { error: 'not_editable', status: w.status };
+  const t = String(text || '').trim().slice(0, 3000);
+  const files = reviews.ownFiles(artist, w.id, fileIds);
+  if (!t && !files.length) return { error: 'text_required' };
+  db.transaction(() => {
+    db.prepare("INSERT INTO decisions (work_id, version_n, actor_id, action, criteria, comment, details) VALUES (?, ?, ?, 'reply', '[]', ?, ?)")
+      .run(w.id, q.lastVersion.get(w.id).n, artist.id, t, files.length ? JSON.stringify({ files }) : null);
+    reviews.attach(files);
+  })();
+  return { ok: true };
+}
 function myWorks(artistId) {
   return db.prepare('SELECT * FROM works WHERE artist_id = ? ORDER BY id DESC').all(artistId).map((w) => workOut(w, { full: true }));
 }
@@ -238,7 +264,24 @@ function recentDecided(showDemo) {
   return db.prepare(`SELECT * FROM works WHERE (status NOT IN ('submitted','discussion') OR recommended_at IS NOT NULL) AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND ${demoWhere(showDemo, 'is_demo')} ORDER BY updated_at DESC LIMIT 200`)
     .all().map((w) => workOut(w));
 }
-function detail(id) { const w = q.work.get(id); return w ? workOut(w, { full: true }) : null; }
+/**
+ * Работа целиком. Кураторам и администратору — всё, включая открытый пересмотр с голосами. Автору — без голосов, обсуждения
+ * кураторов и внутренних пояснений: только решения, причины, итог пересмотра и что он может сделать дальше.
+ */
+function detail(id, viewer = null, roles = []) {
+  const w = q.work.get(id); if (!w) return null;
+  const out = workOut(w, { full: true });
+  const staff = roles.includes('curator') || roles.includes('admin');
+  if (staff && (!viewer || viewer.id !== w.artist_id)) {
+    const r = reviews.openReview(w.id) || db.prepare('SELECT * FROM reviews WHERE work_id = ? ORDER BY id DESC LIMIT 1').get(w.id);
+    out.review = r ? reviews.reviewForStaff(r, viewer) : null;
+    return out;
+  }
+  delete out.votes;
+  out.history = out.history.filter((h) => !['vote', 'discuss', 'assign'].includes(h.action));
+  out.author = reviews.forAuthor(w);
+  return out;
+}
 function canSee(user, roles, workId) {
   const w = q.work.get(workId);
   if (!w) return false;
@@ -252,32 +295,36 @@ function canSee(user, roles, workId) {
  * return / reject — сразу, с хотя бы одним критерием (комментарий — по желанию). Прежний action 'approve' от куратора
  * теперь тоже означает рекомендацию. Новая версия: тип (fix — та же карта, new — новая карта) выбирает куратор при рекомендации.
  */
-function decide(curator, workId, { action, criteria = [], comment = '', replacementType }) {
+function decide(curator, workId, { action, criteria = [], reasons: reasonNums, comment = '', replacementType, details }) {
   const w = q.work.get(workId);
   if (!w) return { error: 'not_found' };
   if (w.artist_id === curator.id) return { error: 'own_work' }; // свою работу рассматривают другие кураторы
   if (!['submitted', 'discussion'].includes(w.status)) return { error: 'not_in_review', status: w.status };
   if (action === 'approve') action = 'recommend';
   if (!['recommend', 'return', 'reject'].includes(action)) return { error: 'bad_action' };
-  const crit = criteriaByNumbers(criteria).map((c) => c.number);
+  const crit = action === 'recommend' ? [] : reasons.numbers(reasonNums != null ? reasonNums : criteria);
   if (action !== 'recommend' && !crit.length) return { error: 'criteria_required' };
+  const det = action === 'recommend' ? { details: {} } : reviews.cleanDetails(curator, w.id, crit, details || {});
+  if (det.error) return det;
   if (action === 'recommend' && w.recommended_at) return { error: 'already_recommended' };
   if (action === 'recommend' && w.kind === 'replacement' && !['fix', 'new'].includes(replacementType)) return { error: 'replacement_type_required' };
   const v = q.lastVersion.get(workId);
-  const rejectedIds = [];
   const res = db.transaction(() => {
     if (action === 'recommend') {
       db.prepare(`UPDATE works SET recommended_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), recommended_by = ?, recommended_type = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`)
         .run(curator.id, w.kind === 'replacement' ? replacementType : null, w.id);
     } else {
       q.setStatus.run(action === 'return' ? 'needs_changes' : 'rejected', w.id);
-      if (action === 'reject') rejectedIds.push(w.id); // окончательно отклонена — изображение удаляется (после записи решения)
       db.prepare('UPDATE works SET recommended_at = NULL, recommended_by = NULL, recommended_type = NULL WHERE id = ?').run(w.id);
     }
-    const info = q.log.run(w.id, v.n, curator.id, action, JSON.stringify(crit), String(comment).slice(0, 2000), action === 'recommend' ? (replacementType || null) : null, null);
+    const info = db.prepare('INSERT INTO decisions (work_id, version_n, actor_id, action, criteria, reasons, details, comment, replacement_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(w.id, v.n, curator.id, action, '[]', JSON.stringify(crit), Object.keys(det.details).length ? JSON.stringify(det.details) : null,
+        String(comment).slice(0, 2000), action === 'recommend' ? (replacementType || null) : null);
+    reviews.attach((det.details.sourceFiles || []));
     return { ok: true, decisionId: Number(info.lastInsertRowid), recommended: action === 'recommend' };
   })();
-  for (const id of rejectedIds) require('./collection').purgeWorkFiles(id);
+  // отклонённая работа: изображение хранится, пока автор может попросить пересмотр (затем удаляется — reviews.sweepRejected)
+  if (action === 'reject') reviews.sweepRejected();
   return res;
 }
 
@@ -286,12 +333,12 @@ function decide(curator, workId, { action, criteria = [], comment = '', replacem
  * с автоматическим кодом; новая версия fix — та же карта: код и обсуждение сохраняются, прежнее изображение уходит в историю
  * card_versions; new — новая карта). Можно также вернуть или отклонить (с критериями).
  */
-function adminDecide(admin, workId, { action, criteria = [], comment = '', replacementType }) {
+function adminDecide(admin, workId, { action, criteria = [], reasons: reasonNums, comment = '', replacementType, details }) {
   const w = q.work.get(workId);
   if (!w) return { error: 'not_found' };
   if (!['submitted', 'discussion'].includes(w.status)) return { error: 'not_in_review', status: w.status };
   if (!['publish', 'return', 'reject'].includes(action)) return { error: 'bad_action' };
-  if (action !== 'publish') return decide(admin, workId, { action, criteria, comment });
+  if (action !== 'publish') return decide(admin, workId, { action, criteria, reasons: reasonNums, comment, details });
   if (!w.recommended_at) return { error: 'not_recommended' };
   const type = w.kind === 'replacement' ? (replacementType || w.recommended_type) : null;
   if (w.kind === 'replacement' && !['fix', 'new'].includes(type)) return { error: 'replacement_type_required' };
@@ -367,6 +414,6 @@ function workMediaAllowed(file, user, roles) {
 }
 
 module.exports = {
-  criteriaList, setCriteria, submit, proposeReplacement, addVersion, myWorks, myCards, withdrawCard, withdrawWork, revokeOldVersion,
+  reply, criteriaList, setCriteria, submit, proposeReplacement, addVersion, myWorks, myCards, withdrawCard, withdrawWork, revokeOldVersion,
   queue, recommendedQueue, decisionsLog, recentDecided, detail, canSee, decide, adminDecide, discuss, vote, curators, workMediaAllowed,
 };
