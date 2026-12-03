@@ -64,6 +64,8 @@ export const WORK_STATUS = {
   rejected: () => [tt('Отклонена', 'Declined'), 'red'],
   published: () => [tt('Опубликована', 'Published'), 'mint'],
   withdrawn: () => [tt('Снята автором с рассмотрения', 'Withdrawn by the author'), ''],
+  review: () => [tt('На повторной проверке', 'Under re-review'), 'yellow'],
+  appeal: () => [tt('Обращение у администратора', 'Appeal with the administrator'), 'yellow'],
 };
 export const statusPill = (map, s) => { const [label, cls] = (map[s] || (() => [s, '']))(); return `<span class="pill ${cls} status-tag">${esc(label)}</span>`; };
 export const demoPill = (on) => (on ? `<span class="pill demo">${esc(tt('демо', 'demo'))}</span>` : '');

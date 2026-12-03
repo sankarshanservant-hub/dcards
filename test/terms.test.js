@@ -15,7 +15,15 @@ const db = require('../server/db');
 const config = require('../server/config');
 
 let server; let base;
+// Перед первой подачей автор отмечает все разделы «Кратких критериев» (03.12.2026) — тесты делают это сами.
+const criteriaRead = new Set();
+async function readCriteria(cookie) {
+  if (criteriaRead.has(cookie)) return; criteriaRead.add(cookie);
+  const { sections } = await (await fetch(base + '/api/author/criteria')).json();
+  for (const s of sections) await fetch(base + '/api/author/criteria/' + s.key, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: base }, body: JSON.stringify({ read: true }) });
+}
 async function call(method, url, body, { cookie, form } = {}) {
+  if (method === 'POST' && url === '/api/artist/works' && cookie) await readCriteria(cookie);
   const headers = {};
   if (method !== 'GET') headers.Origin = base; // как браузер: изменяющий запрос — со своего сайта (проверка Origin)
   if (body) headers['Content-Type'] = 'application/json';
@@ -29,7 +37,7 @@ async function emailLogin(email, name) {
   const r2 = await call('POST', '/api/auth/verify', { email, code: r1.json.demoCode, name });
   return { cookie: r2.cookie, user: r2.json.user };
 }
-const png = (color = '#88aacc') => sharp({ create: { width: 700, height: 1200, channels: 3, background: color } }).png().toBuffer();
+const png = (color = '#88aacc') => sharp({ create: { width: 1050, height: 1800, channels: 3, background: color } }).png().toBuffer();
 async function form(fields, files = []) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.append(k, v);
@@ -178,6 +186,9 @@ test('снятие с рассмотрения и окончательное о�
   const s2 = await call('POST', '/api/artist/works', null, { cookie: artist.cookie, form: await form({ consentId: await cons() }, [['images', await png('#a1a'), 'q.png']]) });
   const crit = db.prepare('SELECT number FROM criteria LIMIT 1').get().number;
   assert.equal((await call('POST', `/api/curation/works/${s2.json.ids[0]}/decide`, { action: 'reject', criteria: [crit] }, { cookie: curatorU.cookie })).status, 200);
+  // 03.12.2026: пока автор может попросить пересмотр, изображение хранится; после срока — удаляется
+  assert.ok(!db.prepare('SELECT purged_at FROM work_versions WHERE work_id = ?').get(s2.json.ids[0]).purged_at, 'до конца срока пересмотра изображение хранится');
+  require('../server/reviews').sweepRejected(Date.now() + 31 * 864e5);
   const v = db.prepare('SELECT * FROM work_versions WHERE work_id = ?').get(s2.json.ids[0]); assert.ok(v.purged_at, 'отклонённая работа — изображение удалено');
   assert.ok(!fs.existsSync(path.join(config.mediaDir, 'works', 'full', v.image_full)));
   assert.equal((await call('GET', '/api/bell', null, { cookie: fac1.cookie })).json.items.length, before, 'фасилитаторам — ничего');

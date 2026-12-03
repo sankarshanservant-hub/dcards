@@ -1894,3 +1894,63 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 .g-turn { margin: 4px 0 0; font-size: 1.05rem; }
 .on-declined { margin: 4px 0 0; }
 .on-declined .link-btn { font-weight: 600; }
+/* 03.12 найти встречу */
+.meet-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; }
+.meet-head .create-meet { flex: none; }
+.city-box { display: grid; gap: 10px; padding: 14px; }
+.cb-cur { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cb-empty { display: grid; gap: 10px; justify-items: start; }
+.cb-pick { display: grid; gap: 6px; }
+.cb-pick[hidden], #cpick-open[hidden] { display: none; }
+.cb-pick input { width: 100%; font-size: 16px; }
+/* подсказки — в потоке под полем: ничего не перекрывает их и они не перекрывают кнопки */
+.city-sugg { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); display: grid; gap: 2px; max-height: 280px; overflow-y: auto; }
+.city-sugg[hidden] { display: none; }
+.city-sugg li { padding: 10px 12px; border-radius: 9px; cursor: pointer; min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; overflow-wrap: anywhere; }
+.city-sugg li:hover, .city-sugg li.on { background: var(--surface-3); }
+.city-sugg li.cs-none { cursor: default; }
+.cb-lang { max-width: 320px; }
+.meet-search .mt-list { margin: 8px 0 0; }
+/* 03.12 причины и пересмотр */
+.rs-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.rs-list li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 8px; align-items: start; }
+.rs-n { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em; border-radius: 8px; background: var(--surface-3); font-weight: 700; font-size: .9rem; }
+.rs-b { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rs-guide { font-size: .85rem; color: var(--text-2); }
+.rs-guide a { color: var(--accent-text); }
+.rs-pick { display: grid; gap: 4px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; border: 1px solid var(--border); border-radius: 12px; }
+.rs-opt { display: grid; grid-template-columns: auto 2.2em minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px; border-radius: 10px; cursor: pointer; }
+.rs-opt:hover { background: var(--surface-3); }
+.rs-opt input { margin-top: 5px; }
+.rs-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.rs-files img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block; }
+.rs-src a { overflow-wrap: anywhere; }
+.rv-box { border-color: var(--accent); }
+.rv-ver img { width: 120px; border-radius: 10px; cursor: zoom-in; display: block; }
+.rv-ver { margin: 0; }
+.rv-votes { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.rv-thumb { width: 72px; border-radius: 8px; flex: none; }
+.au-more > summary { list-style: none; display: inline-flex; cursor: pointer; }
+.au-more > summary::-webkit-details-marker { display: none; }
+.au-more[open] > summary { margin-bottom: 8px; }
+.au-form textarea, .rv-fin textarea { font-size: 16px; }
+/* 03.12 авторы: критерии и гайд */
+.ag-dl { display: grid; gap: 8px; justify-items: start; }
+.ag-prog { align-items: center; gap: 8px; }
+.ag-page .chapter .ch-body p { line-height: 1.55; }
+.ag-page .chapter .ch-body ul { margin: 8px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.ag-doc { display: grid; gap: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.ag-doc p { margin: 0; }
+.ag-doc .ag-title { margin: 0 0 4px; }
+.ag-doc h2.ag-part { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.ag-doc h3 { margin: 16px 0 0; font-size: 1.15rem; }
+.ag-doc h4 { margin: 12px 0 0; font-size: 1.02rem; }
+.ag-doc h5 { margin: 8px 0 0; font-size: 1rem; font-weight: 700; }
+.ag-doc [id] { scroll-margin-top: 84px; }
+.ag-doc [id]:focus { outline: none; }
+.ag-list { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.ag-fig { margin: 4px 0; }
+.ag-fig img { display: block; width: min(100%, 360px); height: auto; border-radius: 14px; }
+.ag-toc ol { margin: 6px 0 0; padding-left: 1.2em; }
+.ag-cta { display: grid; gap: 6px; justify-items: start; margin: 4px 0; }
+.up-errs { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }

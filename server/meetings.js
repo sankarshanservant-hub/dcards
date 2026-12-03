@@ -3,6 +3,7 @@
 const { demoWhere } = require('./demo-scope');
 const crypto = require('crypto');
 const db = require('./db');
+const placesDir = require('./places');
 const config = require('./config');
 const mail = require('./mail');
 const site = require('./site');
@@ -83,11 +84,21 @@ function upcoming({ country, city, mode, language, from }, showDemo) {
   const lg = LANGS.includes(language) ? language : null;
   const fromIso = from && !Number.isNaN(Date.parse(from)) && new Date(from).toISOString() > nowIso() ? new Date(from).toISOString() : nowIso();
   const geo = md !== 'online'; // у онлайн-встреч города нет
+  // Город — по смыслу, а не по точному написанию (03.12.2026): город выбирают из общего справочника, а фасилитатор мог
+  // записать его иначе («Чианг-Май», «Chiang Mai»). Поэтому при выбранном городе фильтр — после запроса, через placesDir.sameCity.
+  const byCity = geo && city ? String(city) : null;
   const rows = db.prepare(`SELECT d.*, m.id AS mid FROM meeting_dates d JOIN meetings m ON m.id = d.meeting_id
     WHERE ${visible(showDemo)} AND d.status = 'active' AND d.starts_at >= ? AND (? IS NULL OR m.mode = ?) AND (? IS NULL OR m.language = ?)
-      AND (? IS NULL OR m.country = ?) AND (? IS NULL OR m.city = ?)
-    ORDER BY d.starts_at LIMIT 200`).all(fromIso, md, md, lg, lg, geo && country || null, geo && country || null, geo && city || null, geo && city || null);
-  return rows.map((d) => { const m = db.prepare('SELECT * FROM meetings WHERE id = ?').get(d.mid); return { ...dateOut(d, m), meeting: meetingOut(m) }; });
+      AND (? IS NULL OR m.country = ?) AND (? IS NULL OR m.mode = 'live')
+    ORDER BY d.starts_at LIMIT 1000`).all(fromIso, md, md, lg, lg, geo && !byCity && country || null, geo && !byCity && country || null, byCity);
+  const out = [];
+  for (const d of rows) {
+    const m = db.prepare('SELECT * FROM meetings WHERE id = ?').get(d.mid);
+    if (byCity && !placesDir.sameCity(byCity, m.city)) continue;
+    out.push({ ...dateOut(d, m), meeting: meetingOut(m) });
+    if (out.length >= 200) break;
+  }
+  return out;
 }
 function datePublic(id, showDemo, viewer = null) {
   const d = db.prepare('SELECT * FROM meeting_dates WHERE id = ?').get(id);

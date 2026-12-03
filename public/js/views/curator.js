@@ -3,6 +3,7 @@ import { esc, tt, u, api, errorText, toast, fmtDate } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, WORK_STATUS, statusPill, demoPill, ic } from '../ui.js';
 import { historyRow } from './artist.js';
+import * as rui from '../reasons-ui.js';
 
 export async function queue(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Раздел кураторов.', 'Curators’ section.'));
@@ -14,8 +15,9 @@ export async function queue(ctx) {
   const tab = ['all', 'discussion', 'recent'].includes(ctx.query.get('tab')) ? ctx.query.get('tab') : 'all';
   const disc = d.queue.filter((w) => w.status === 'discussion');
   const list = tab === 'discussion' ? disc : tab === 'recent' ? d.recent : d.queue;
-  const placeholders = d.criteria.some((c) => c.placeholder);
-  const TABS = [['all', 'На рассмотрении', 'Under review', d.queue.length], ['discussion', 'На обсуждении у кураторов', 'Discussed by curators', disc.length], ['recent', 'Принятые решения', 'Decisions made', d.recent.length]];
+  const placeholders = false;
+  const rv = d.reviews || [];
+  const TABS = [['all', 'На рассмотрении', 'Under review', d.queue.length + rv.length], ['discussion', 'На обсуждении у кураторов', 'Discussed by curators', disc.length], ['recent', 'Принятые решения', 'Decisions made', d.recent.length]];
   const head = tab === 'all'
     ? [tt('Работы на рассмотрении', 'Works under review'), tt(`Ожидают решения: ${d.queue.length}`, `Awaiting a decision: ${d.queue.length}`), tt('Список общий для всех кураторов.', 'The list is shared by all curators.')]
     : tab === 'discussion'
@@ -28,11 +30,15 @@ export async function queue(ctx) {
     <nav class="cur-tabs" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}"><span>${esc(tt(ru, en))}</span><b class="n">${n}</b></a>`).join('')}</nav>
     <div><h2 style="margin:0">${esc(head[0])}</h2><p style="margin:4px 0 0;font-weight:600">${esc(head[1])}</p><p class="small muted" style="margin:2px 0 0">${esc(head[2])}</p></div>
     ${placeholders ? `<div class="notice demo small">${esc(tt('Формулировки критериев ещё не утверждены — их вносит администрация в разделе «Критерии».', 'The criteria wording has not been approved yet — the administration adds it under “Criteria”.'))}</div>` : ''}
+    ${tab === 'all' && rv.length ? `<div class="list">${rv.map((x) => `<a class="work rv-item" href="${u('/curator/works/' + x.work.id)}" style="text-decoration:none;color:inherit">
+        <div class="thumb">${x.work.version && x.work.version.thumb ? `<img src="${esc(x.work.version.thumb)}" alt="" loading="lazy">` : ''}</div>
+        <div class="body"><div class="row" style="gap:6px"><span class="pill yellow">${esc(tt('На повторной проверке', 'Under re-review'))}</span>${demoPill(x.work.isDemo)}${x.status === 'admin' ? `<span class="pill">${esc(tt('ждёт администратора', 'awaiting the administrator'))}</span>` : ''}</div>
+          <b>${esc(tt('Работа', 'Work'))} №${x.work.id} · ${esc(x.work.artist)}</b><span class="small muted">${esc(tt('Автор просит пересмотреть решение', 'The author asks to review the decision'))} · ${esc(fmtDate(x.createdAt, { day: 'numeric', month: 'long' }))}</span></div></a>`).join('')}</div>` : ''}
     ${list.length ? `<div class="list">${list.map((w) => `<a class="work" href="${u('/curator/works/' + w.id)}" style="text-decoration:none;color:inherit">
         <div class="thumb">${w.version ? `<img src="${esc(w.version.thumb)}" alt="" loading="lazy">` : ''}</div>
         <div class="body"><div class="row" style="gap:6px">${tab === 'recent' ? `<span class="pill">${esc(DEC[w.status] || w.status)}</span>` : statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill">${esc(tt('Новая версия', 'New version'))} ${esc(w.targetCard.code)}</span>` : ''}</div>
           <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? tt('решение', 'decided') : tt('обновлено', 'updated'))} ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
-      : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
+      : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
   </div>`;
 }
 
@@ -41,7 +47,8 @@ export async function review(ctx, id) {
   if (!hasRole('curator')) return noRole(ctx.main, tt('куратор', 'curator'));
   loading(ctx.main);
   let w; let q;
-  try { [w, q] = await Promise.all([api(`/api/works/${id}`), api('/api/curation/queue')]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  let R;
+  try { [w, q, R] = await Promise.all([api(`/api/works/${id}`), api('/api/curation/queue'), rui.loadReasons()]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   // свою работу куратор не рассматривает — решение, обсуждение и голос у других кураторов
   const own = w.artistId === session.user.id;
@@ -56,7 +63,7 @@ export async function review(ctx, id) {
   ctx.main.innerHTML = `<div class="wrap page stack">
     <a href="${u('/curator')}" class="small">← ${esc(tt('К работам', 'To works'))}</a>
     <div class="page-head"><h1>${esc(tt('Работа', 'Work'))} №${w.id}</h1><p class="sub">${esc(w.artist)} · ${esc(tt('версия', 'version'))} ${cur.n} · ${esc(tt('подана', 'submitted'))} ${esc(fmtDate(cur.createdAt || w.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }))}${w.targetCard ? ` · ${esc(tt('карта', 'card'))} ${esc(w.targetCard.code)}` : ''}</p></div>
-    ${(() => { const ret = (w.history || []).filter((h) => h.action === 'return').pop(); return ret && versions.length > 1 ? `<div class="notice small"><b>${esc(tt(`Повторная подача. Причины прошлого возврата (версия ${ret.versionN}):`, `Resubmission. Reasons for the previous return (version ${ret.versionN}):`))}</b><ul class="reasons">${ret.criteria.map((c) => `<li><b>${c.number}.</b>${esc(c.text)}</li>`).join('')}</ul>${ret.comment ? `<p style="margin:6px 0 0">${esc(tt('Комментарий:', 'Comment:'))} ${esc(ret.comment)}</p>` : ''}</div>` : ''; })()}
+    ${(() => { const ret = (w.history || []).filter((h) => h.action === 'return').pop(); return ret && versions.length > 1 ? `<div class="notice small"><b>${esc(tt(`Повторная подача. Причины прошлого возврата (версия ${ret.versionN}):`, `Resubmission. Reasons for the previous return (version ${ret.versionN}):`))}</b>${rui.reasonsHtml(ret.criteria)}${ret.comment ? `<p style="margin:6px 0 0">${esc(tt('Комментарий:', 'Comment:'))} ${esc(ret.comment)}</p>` : ''}</div>` : ''; })()}
     <div class="row" style="gap:8px">${statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill navy">${esc(tt('Новая версия опубликованной карты', 'New version of a published card'))}</span>` : ''}</div>
     ${w.status === 'recommended' ? `<div class="notice small">${esc(tt(`Рекомендована к публикации (${w.recommendedBy || 'куратор'}). Окончательное решение — за администратором; до него работа не в галерее.`, `Recommended for publication (${w.recommendedBy || 'curator'}). The administrator makes the final decision; until then the work is not in the gallery.`))}</div>` : ''}
     <div class="review-layout"><div class="stack">
@@ -67,9 +74,10 @@ export async function review(ctx, id) {
       <figure class="ba-b"><div class="frame"><img src="${esc(cur.full)}" data-full="${esc(cur.full)}" data-w="${cur.width}" data-h="${cur.height}" alt=""></div><figcaption>${compareA ? `<b>${esc(tt('Стало', 'After'))}:</b> ` : ''}${esc(tt(`Новая версия (${cur.n})`, `New version (${cur.n})`))}${cur.note ? ' · ' + esc(cur.note) : ''}</figcaption></figure>
     </div>
     </div><div class="decide stack">
-    <details class="card-ui flat cur-crit" ${inReview ? 'open' : ''}><summary><b>${esc(tt('Критерии отбора', 'Selection criteria'))}</b></summary>
-      <p class="small muted" style="margin:6px 0">${esc(tt('Возвращая или отклоняя работу, отметьте номера критериев — автор увидит их формулировки и ваш комментарий.', 'When returning or declining a work, tick the criteria numbers — the author will see their wording and your comment.'))}</p>
-      <ol class="cur-crit-list small">${q.criteria.map((c) => `<li value="${c.number}">${esc(c.text)}${c.placeholder ? ` <span class="pill demo">${esc(tt('не утверждена', 'not approved'))}</span>` : ''}</li>`).join('')}</ol></details>
+    ${reviewBlock(w, R)}
+    <details class="card-ui flat cur-crit"><summary><b>${esc(tt('Причины решения', 'Decision reasons'))}</b></summary>
+      <p class="small muted" style="margin:6px 0">${esc(tt('Возвращая или отклоняя работу, выберите одну или несколько причин — автор увидит номер, название, пояснение и ссылку на раздел гайда. Причина не определяет решение сама: результат вы выбираете отдельно.', 'When returning or declining a work, choose one or more reasons — the author sees the number, title, explanation and a link to the guide. A reason does not decide by itself: you choose the outcome separately.'))}</p>
+      <p class="small" style="margin:0"><a href="${u('/artist/reasons')}" target="_blank">${esc(tt('Справочник причин', 'Reasons list'))}</a></p></details>
     ${inReview ? `<form class="card-ui stack" id="df">
       <h2>${esc(tt('Решение', 'Decision'))}</h2>
       <div class="chips" id="acts">${[['approve', 'Рекомендовать к публикации', 'Recommend for publication'], ['return', 'Вернуть на доработку', 'Return for changes'], ['reject', 'Отклонить', 'Decline']].map(([k, ru, en], i) => `<label class="chip ${i === 0 ? 'on' : ''}"><input type="radio" name="action" value="${k}" ${i === 0 ? 'checked' : ''} hidden>${esc(tt(ru, en))}</label>`).join('')}</div>
@@ -77,8 +85,12 @@ export async function review(ctx, id) {
         <p class="small muted" style="margin:0">${esc(tt('При небольших доработках изображения номер карты сохраняется. Новая работа получает новый номер.', 'Small refinements of the image keep the card number. A new work gets a new number.'))}</p>
         <label class="check"><input type="radio" name="rt" value="fix"> <span><b>${esc(tt('Новая версия', 'New version'))}</b> — ${esc(tt('доработка цвета, деталей, качества; сюжет и основная метафора те же. Номер карты сохраняется, прежняя версия уходит в историю', 'refined colour, details or quality; the same subject and core metaphor. The card number is kept, the previous version goes to history'))}</span></label>
         <label class="check"><input type="radio" name="rt" value="new"> <span><b>${esc(tt('Новая карта', 'New card'))}</b> — ${esc(tt('другая работа, изменён сюжет или основная метафора. Новый номер; прежняя карта остаётся в коллекции, пока её не снимут отдельно', 'a different work, or the subject or core metaphor changed. A new number; the previous card stays in the collection unless it is removed separately'))}</span></label></fieldset>` : ''}
-      <div id="crit-wrap" hidden><b>${esc(tt('Причины — критерии (обязательно хотя бы один)', 'Reasons — criteria (at least one is required)'))}</b>
-        <div class="crit">${q.criteria.map((c) => `<label><input type="checkbox" name="crit" value="${c.number}"><span class="num">${c.number}</span><span>${esc(c.text)}${c.placeholder ? ` <span class="pill demo">${esc(tt('не утверждена', 'not approved'))}</span>` : ''}</span></label>`).join('')}</div></div>
+      <div id="crit-wrap" hidden><b>${esc(tt('Причины (хотя бы одна)', 'Reasons (at least one)'))}</b>
+        ${rui.pickerHtml(R)}
+        <div class="stack" id="x-sim" hidden style="gap:6px"><b class="small">${esc(tt('Источник сходства (№ 2, 3)', 'Source of the similarity (No. 2, 3)'))}</b>
+          <input type="url" name="sourceUrl" maxlength="500" placeholder="https://…">
+          <label class="small">${esc(tt('или изображение источника', 'or an image of the source'))} <input type="file" name="sourceFile" accept="image/jpeg,image/png,image/webp"></label></div>
+        <label class="field" id="x-vis" hidden>${esc(tt('Что не так визуально (№ 13, коротко)', 'What is wrong visually (No. 13, briefly)'))}<input type="text" name="visualNote" maxlength="500"></label></div>
       <label class="field">${esc(tt('Комментарий для автора', 'Comment for the author'))} <span class="hint" id="chint">${esc(tt('по желанию', 'optional'))}</span><textarea name="comment" maxlength="2000"></textarea></label>
       <p class="form-error" id="err" role="alert"></p>
       <p class="small muted" id="dhint" style="margin:0">${esc(tt('Рекомендация уходит администратору: работа появится в галерее после его решения. Возврат и отклонение — сразу, автор увидит причины.', 'A recommendation goes to the administrator: the work appears in the gallery after their decision. Return and decline apply at once; the author sees the reasons.'))}</p>
@@ -105,6 +117,7 @@ export async function review(ctx, id) {
     ctx.main.querySelectorAll('[data-ba]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
   }));
   ctx.main.querySelectorAll('.compare img').forEach((img) => img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' })));
+  wireReview(ctx, w);
   const df = ctx.main.querySelector('#df');
   if (!df) return;
   const sync = () => {
@@ -118,14 +131,18 @@ export async function review(ctx, id) {
     btn.className = 'btn ' + (a === 'reject' ? 'danger' : 'yellow');
     ctx.main.querySelector('#chint').textContent = a === 'approve' ? tt('по желанию', 'optional') : tt('Достаточно выбрать причины. Комментарий — по желанию.', 'Choosing the reasons is enough. A comment is optional.');
   };
-  df.addEventListener('change', sync); sync();
+  const extras = () => { const n = rui.pickedNumbers(df); ctx.main.querySelector('#x-sim').hidden = !n.some((x) => x === 2 || x === 3); ctx.main.querySelector('#x-vis').hidden = !n.includes(13); };
+  df.addEventListener('change', () => { sync(); extras(); }); sync(); extras();
   df.addEventListener('submit', async (e) => {
     e.preventDefault();
     const action = df.action.value;
-    const criteria = [...df.querySelectorAll('input[name=crit]:checked')].map((x) => Number(x.value));
+    const reasons = rui.pickedNumbers(df);
     const replacementType = df.rt ? (df.querySelector('input[name=rt]:checked') || {}).value : undefined;
     try {
-      const r = await api(`/api/curation/works/${id}/decide`, { method: 'POST', body: { action, criteria, comment: df.comment.value, replacementType } });
+      const details = {};
+      if (reasons.some((n) => n === 2 || n === 3)) { details.sourceUrl = df.sourceUrl.value; const ids = await rui.uploadFiles(id, df.sourceFile.files); if (ids.length) details.sourceFileId = ids[0]; }
+      if (reasons.includes(13)) details.visualNote = df.visualNote.value;
+      const r = await api(`/api/curation/works/${id}/decide`, { method: 'POST', body: { action, reasons, details, comment: df.comment.value, replacementType } });
       toast(action === 'approve' ? tt('Рекомендовано — работа ушла администратору', 'Recommended — the work went to the administrator') : tt('Решение сохранено, автор увидит причины', 'Decision saved; the author will see the reasons'));
       ctx.rerender();
     } catch (x) { ctx.main.querySelector('#err').textContent = errorText(x); }
@@ -147,4 +164,62 @@ export async function review(ctx, id) {
   ctx.main.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', async () => {
     try { await api(`/api/curation/works/${id}/vote`, { method: 'POST', body: { vote: b.dataset.vote, comment: ctx.main.querySelector('#vcomment').value } }); toast(tt('Голос учтён', 'Vote recorded')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
   }));
+}
+
+// ---------- повторная проверка (03.12.2026): коллективное голосование в карточке работы ----------
+const RV_VOTE = { accept: ['Принять работу', 'Accept the work'], return: ['Вернуть на доработку', 'Return for changes'], reject: ['Подтвердить отказ', 'Confirm the decline'] };
+const RV_DEC = { return: ['Возврат на доработку', 'Return for changes'], reject: ['Отказ', 'Decline'] };
+function reviewBlock(w, R) {
+  const r = w.review; if (!r || r.status === 'done') return '';
+  const byN = new Map(R.map((x) => [x.n, x]));
+  const asList = (nums) => (nums || []).map((n) => byN.get(n)).filter(Boolean).map((x) => ({ number: x.n, title: x.title, text: x.text, guide: x.guide }));
+  const mine = r.votes.find((v) => v.mine);
+  const tally = ['accept', 'return', 'reject'].map((k) => `${esc(tt(...RV_VOTE[k]))}: <b>${r.votes.filter((v) => v.vote === k).length}</b>`).join(' · ');
+  return `<section class="card-ui stack rv-box" id="rv">
+    <div class="row" style="gap:6px"><span class="pill yellow">${esc(tt('На повторной проверке', 'Under re-review'))}</span>${r.status === 'admin' ? `<span class="pill">${esc(tt('ждёт администратора', 'awaiting the administrator'))}</span>` : ''}</div>
+    <h2 style="margin:0">${esc(tt('Автор просит пересмотреть решение', 'The author asks to review the decision'))}</h2>
+    <p style="margin:0;white-space:pre-wrap">${esc(r.authorText)}</p>${rui.filesHtml(r.files)}
+    <div class="small"><b>${esc(tt(...(RV_DEC[r.decision.action] || ['Решение', 'Decision'])))}</b> · ${esc(r.originalCurator)} · ${esc(tt('версия', 'version'))} ${r.versionN}</div>
+    ${rui.reasonsHtml(asList(r.decision.reasons))}${rui.detailsHtml(r.decision.details)}${r.decision.comment ? `<p class="small" style="margin:0">${esc(r.decision.comment)}</p>` : ''}
+    ${r.version && r.version.thumb ? `<figure class="rv-ver"><img src="${esc(r.version.thumb)}" data-full="${esc(r.version.full)}" data-w="${r.version.width}" data-h="${r.version.height}" alt=""><figcaption class="small muted">${esc(tt(`Голосование — по версии ${r.versionN}`, `Voting is on version ${r.versionN}`))}</figcaption></figure>` : ''}
+    <p class="small" style="margin:0">${tally} · ${esc(tt(`могут голосовать: ${r.eligible}`, `eligible: ${r.eligible}`))}</p>
+    <p class="small muted" style="margin:0">${esc(r.rules.auto ? tt(`Итог — по большинству, когда проголосуют ${r.rules.threshold}; без большинства решает администратор.`, `The outcome is by majority once ${r.rules.threshold} have voted; without a majority the administrator decides.`) : tt('Правила завершения ещё не утверждены: голоса видит администратор и выносит итог.', 'The completion rules are not approved yet: the administrator sees the votes and decides.'))}</p>
+    ${r.votes.length ? `<ul class="rv-votes small">${r.votes.map((v) => `<li><b>${esc(v.curator)}</b> — ${esc(tt(...RV_VOTE[v.vote]))}${v.reasons.length ? ` (${v.reasons.join(', ')})` : ''}${v.comment ? `: ${esc(v.comment)}` : ''}</li>`).join('')}</ul>` : ''}
+    ${r.notes.length ? `<div class="small"><b>${esc(tt('Пояснения', 'Notes'))}</b>${r.notes.map((n) => `<p style="margin:4px 0 0"><b>${esc(n.author)}:</b> ${esc(n.text)}</p>`).join('')}</div>` : ''}
+    ${r.canVote ? `<form class="stack" id="rvf" style="gap:8px"><b>${esc(mine ? tt('Ваш голос (можно изменить до итога)', 'Your vote (can be changed until the outcome)') : tt('Ваш голос', 'Your vote'))}</b>
+      <div class="chips">${['accept', 'return', 'reject'].map((k) => `<label class="chip ${mine && mine.vote === k ? 'on' : ''}"><input type="radio" name="rvv" value="${k}" ${mine && mine.vote === k ? 'checked' : ''} hidden>${esc(tt(...RV_VOTE[k]))}</label>`).join('')}</div>
+      ${w.kind === 'replacement' ? `<div class="row small" id="rvrt" hidden><label><input type="radio" name="rvrt" value="fix"> ${esc(tt('Новая версия', 'New version'))}</label> <label><input type="radio" name="rvrt" value="new"> ${esc(tt('Новая карта', 'New card'))}</label></div>` : ''}
+      <div id="rvr" hidden><b class="small">${esc(tt('Причины', 'Reasons'))}</b>${rui.pickerHtml(R, 'rvreason')}</div>
+      <input type="text" name="comment" maxlength="1000" placeholder="${esc(tt('Комментарий к голосу (по желанию)', 'Comment on your vote (optional)'))}" value="${esc(mine ? mine.comment : '')}">
+      <p class="form-error" role="alert"></p><div><button class="btn yellow" type="submit">${esc(tt('Проголосовать', 'Vote'))}</button></div></form>`
+    : r.isOriginal ? `<p class="small muted" style="margin:0">${esc(tt('Это ваше решение: голосуют другие кураторы. Вы можете пояснить его.', 'This is your decision: other curators vote. You can explain it.'))}</p>`
+      : w.artistId === session.user.id || r.status === 'admin' ? '' : `<p class="small muted" style="margin:0">${esc(tt('Голосование для вас недоступно.', 'Voting is not available to you.'))}</p>`}
+    ${w.artistId !== session.user.id ? `<form class="row" id="rvn" style="gap:8px"><input type="text" name="text" maxlength="2000" placeholder="${esc(r.isOriginal ? tt('Пояснить своё решение', 'Explain your decision') : tt('Пояснение для коллег', 'A note for colleagues'))}" style="flex:1;min-width:0"><button class="btn light sm" type="submit">${esc(tt('Добавить', 'Add'))}</button></form>` : ''}
+  </section>`;
+}
+function wireReview(ctx, w) {
+  const r = w.review; if (!r) return;
+  const img = ctx.main.querySelector('.rv-ver img');
+  if (img) img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' }));
+  const f = ctx.main.querySelector('#rvf');
+  if (f) {
+    const sync = () => { const v = (f.querySelector('input[name=rvv]:checked') || {}).value; f.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); f.querySelector('#rvr').hidden = !v || v === 'accept'; const rt = f.querySelector('#rvrt'); if (rt) rt.hidden = v !== 'accept'; };
+    const mine = r.votes.find((v) => v.mine);
+    if (mine) for (const n of mine.reasons) { const c = f.querySelector(`input[name=rvreason][value="${n}"]`); if (c) c.checked = true; }
+    f.addEventListener('change', sync); sync();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      const vote = (f.querySelector('input[name=rvv]:checked') || {}).value;
+      try {
+        const res = await api(`/api/curation/reviews/${r.id}/vote`, { method: 'POST', body: { vote, reasons: rui.pickedNumbers(f, 'rvreason'), comment: f.comment.value, replacementType: (f.querySelector('input[name=rvrt]:checked') || {}).value } });
+        toast(res.finished ? tt('Голос учтён — пересмотр завершён', 'Vote recorded — the review is complete') : res.escalated ? tt('Голос учтён — без большинства, решает администратор', 'Vote recorded — no majority, the administrator decides') : tt('Голос учтён', 'Vote recorded'));
+        ctx.rerender();
+      } catch (x) { btn.disabled = false; f.querySelector('.form-error').textContent = errorText(x); }
+    });
+  }
+  const n = ctx.main.querySelector('#rvn');
+  if (n) n.addEventListener('submit', async (e) => {
+    e.preventDefault(); if (!n.text.value.trim()) return;
+    try { await api(`/api/curation/reviews/${r.id}/note`, { method: 'POST', body: { text: n.text.value } }); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+  });
 }

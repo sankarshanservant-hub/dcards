@@ -4,25 +4,26 @@ import { esc, tt, u, api, errorText, toast, fmtDate, storage } from '../util.js'
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
 import { langName, whereText } from './meetings.js';
+import * as rui from '../reasons-ui.js';
 
 // Разделы кабинета (28.11.2026, согласовано с владельцем): «Требует внимания» — стартовый; затем Карты, Участники, Встречи,
 // Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
 const TABS = [['', 'Требует внимания', 'Needs attention'],
-  ['works', 'Работы', 'Works'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Критерии', 'Criteria'], ['terms', 'Условия для авторов', 'Author terms'],
+  ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Критерии', 'Criteria'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
   ['Требует внимания', 'Needs attention', ['']],
-  ['Карты', 'Cards', ['works', 'cards', 'decks', 'removals', 'criteria', 'terms']],
+  ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
   ['Общение', 'Communication', ['messages', 'comments']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
 ];
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
-const BADGE = { '': (a) => (a.works + a.facApps + a.facManual + a.curApps + a.decks + a.messages + a.workshops), works: (a) => a.works, applications: (a) => a.facApps + a.facManual + a.curApps, decks: (a) => a.decks, messages: (a) => a.messages, workshops: (a) => a.workshops };
+const BADGE = { '': (a) => (a.works + a.facApps + a.facManual + a.curApps + a.decks + a.messages + a.workshops + (a.reviews || 0)), works: (a) => a.works, reviews: (a) => a.reviews || 0, applications: (a) => a.facApps + a.facManual + a.curApps, decks: (a) => a.decks, messages: (a) => a.messages, workshops: (a) => a.workshops };
 const groupOf = (k) => GROUPS.find((g) => g[2].includes(k)) || GROUPS[0];
 const tabs = (cur) => {
   const g = groupOf(cur); const lbl = (k) => { const t = TABS.find((x) => x[0] === k); return tt(t[1], t[2]); };
@@ -57,6 +58,7 @@ export async function overview(ctx) {
   try { a = await api('/api/admin/attention'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   const items = [
+    [a.reviews, '/admin/reviews', 'Пересмотры и обращения авторов', 'Re-reviews and author appeals', 'Ждут вашего итога или окончательного решения', 'Awaiting your outcome or final decision'],
     [a.works, '/admin/works', 'Работы к публикации', 'Works to publish', 'Кураторы рекомендовали — ждут вашего решения', 'Recommended by curators — awaiting your decision'],
     [a.messages, '/admin/messages', 'Новые сообщения', 'New messages', 'Переписки с непрочитанными сообщениями участников', 'Conversations with unread messages from members'],
     [a.facApps, '/admin/applications?type=fac', 'Заявки фасилитаторов', 'Facilitator applications', 'Курс и проверка пройдены', 'Course and quiz completed'],
@@ -128,6 +130,7 @@ export async function section(ctx, name, arg) {
 const ACTION_LABEL = { withdraw: () => tt('Снята автором с рассмотрения', 'Withdrawn by the author'), recommend: () => tt('Рекомендована кураторами', 'Recommended by curators'), approve: () => tt('Опубликована', 'Published'), return: () => tt('Возвращена на доработку', 'Returned for changes'), reject: () => tt('Отклонена', 'Declined') };
 const SECTIONS = {
   settings: settingsSection,
+  reviews: reviewsSection,
   // Личные переписки участников с администрацией: список и переписка с одним человеком (/admin/messages/<id>)
   async messages(ctx, uid) {
     const msgs = await import('./messages.js');
@@ -434,19 +437,12 @@ const SECTIONS = {
     });
   },
 
+  // Причины решения (03.12.2026): единый справочник из 26 записей — у куратора, у автора и на странице /artist/reasons
   async criteria(ctx) {
-    const { criteria } = await api('/api/criteria');
-    if (!ctx.alive()) return;
-    const sec = shell(ctx, 'criteria', tt('Критерии кураторов', 'Curator criteria'), `<div class="notice demo">${esc(tt('Список критериев должен быть перенесён из PDF владельца проекта дословно по смыслу. Пока стоят временные пункты. Пришлите PDF — перенесём.', 'The criteria list must be taken from the owner’s PDF, keeping its meaning. Placeholders are used for now. Send the PDF and we will transfer it.'))}</div>
-      <form class="form" id="cf" style="margin-top:14px"><div class="stack" id="lst">${criteria.map((c) => row(c)).join('')}</div>
-        <div class="row"><button class="btn" type="button" id="add">${esc(tt('Добавить пункт', 'Add item'))}</button><button class="btn dark" type="submit">${esc(tt('Сохранить список', 'Save list'))}</button></div></form>`);
-    function row(c) { return `<div class="row"><input type="number" min="1" name="n" value="${c.number}" style="width:80px"><input type="text" name="t" value="${esc(c.text)}" class="grow" style="flex:1 1 260px"></div>`; }
-    sec.querySelector('#add').onclick = () => sec.querySelector('#lst').insertAdjacentHTML('beforeend', row({ number: sec.querySelectorAll('#lst .row').length + 1, text: '' }));
-    sec.querySelector('#cf').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const list = [...sec.querySelectorAll('#lst .row')].map((r) => ({ number: Number(r.querySelector('[name=n]').value), text: r.querySelector('[name=t]').value }));
-      try { await api('/api/admin/criteria', { method: 'PUT', body: { criteria: list } }); toast(tt('Критерии сохранены', 'Criteria saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
-    });
+    const R = await rui.loadReasons(); if (!ctx.alive()) return;
+    shell(ctx, 'criteria', tt('Причины решений', 'Decision reasons'), `<p class="small muted" style="margin-top:0">${esc(tt('Справочник утверждён авторами проекта. Кураторы выбирают причины при возврате и отказе; автор видит номер, название, пояснение и ссылку на раздел гайда.', 'The list was approved by the project authors. Curators pick reasons when returning or declining; the author sees the number, title, explanation and a link to the guide section.'))}
+      <a href="${u('/artist/reasons')}">${esc(tt('Страница для авторов', 'Page for authors'))}</a></p>
+      ${rui.reasonsHtml(R.map((r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide })))}`);
   },
 
   async letters(ctx) {
@@ -463,3 +459,63 @@ const SECTIONS = {
       ${letters.map((l) => `<tr><td>${esc(fmtDate(l.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</td><td>${esc(l.to)}</td><td>${esc(l.subject.replace(/\d{6}/, '••••••'))}</td><td><span class="pill ${ST[l.status][1]}">${esc(ST[l.status][0])}</span></td></tr>`).join('')}</table></div>`);
   },
 };
+
+// ---------- пересмотры и обращения авторов (03.12.2026) ----------
+// Пока автоматическое завершение выключено (правила не утверждены), каждый пересмотр завершает администратор, видя голоса.
+const RV_OUT = { accept: ['Принять работу', 'Accept the work'], return: ['Вернуть на доработку', 'Return for changes'], reject: ['Подтвердить отказ', 'Confirm the decline'] };
+async function reviewsSection(ctx) {
+  const [d, R] = await Promise.all([api('/api/admin/reviews'), rui.loadReasons()]); if (!ctx.alive()) return;
+  const s = d.settings;
+  const byN = new Map(R.map((x) => [x.n, x]));
+  const asList = (nums) => (nums || []).map((n) => byN.get(n)).filter(Boolean).map((x) => ({ number: x.n, title: x.title, text: x.text, guide: x.guide }));
+  const votes = (r) => (r.votes.length ? `<ul class="rv-votes small">${r.votes.map((v) => `<li><b>${esc(v.curator)}</b> — ${esc(tt(...RV_OUT[v.vote]))}${v.reasons.length ? ` (${v.reasons.join(', ')})` : ''}${v.comment ? `: ${esc(v.comment)}` : ''}</li>`).join('')}</ul>` : `<p class="small muted" style="margin:0">${esc(tt('Голосов пока нет.', 'No votes yet.'))}</p>`);
+  const notes = (r) => (r.notes.length ? `<div class="small">${r.notes.map((n) => `<p style="margin:2px 0"><b>${esc(n.author)}:</b> ${esc(n.text)}</p>`).join('')}</div>` : '');
+  const form = (kind, id, isRepl) => `<form class="stack rv-fin" data-kind="${kind}" data-id="${id}" style="gap:8px">
+      <div class="chips">${Object.keys(RV_OUT).map((k) => `<label class="chip"><input type="radio" name="o" value="${k}" hidden>${esc(tt(...RV_OUT[k]))}</label>`).join('')}</div>
+      ${isRepl ? `<div class="row small rt" hidden><label><input type="radio" name="rt" value="fix"> ${esc(tt('Новая версия', 'New version'))}</label> <label><input type="radio" name="rt" value="new"> ${esc(tt('Новая карта', 'New card'))}</label></div>` : ''}
+      <details class="rs-wrap" hidden><summary class="small">${esc(tt('Причины для автора', 'Reasons for the author'))}${kind === 'review' ? ` · ${esc(tt('если не выбрать — из голосов за этот итог', 'if none — from the votes for this outcome'))}` : ''}</summary>${rui.pickerHtml(R, 'fr')}</details>
+      <label class="field small">${esc(tt('Объяснение для автора (обязательно)', 'Explanation for the author (required)'))}<textarea name="explanation" rows="2" maxlength="2000"></textarea></label>
+      <p class="form-error" role="alert"></p>
+      <div><button class="btn yellow sm" type="submit">${esc(kind === 'review' ? tt('Завершить пересмотр', 'Complete the review') : tt('Вынести окончательное решение', 'Make the final decision'))}</button></div></form>`;
+  const head = (r) => `<div class="row" style="gap:10px;align-items:flex-start">${r.version && r.version.thumb ? `<img class="rv-thumb" src="${esc(r.version.thumb)}" alt="">` : ''}
+      <div class="stack" style="gap:4px;flex:1;min-width:0"><b><a href="${u('/curator/works/' + r.workId)}">${esc(tt('Работа', 'Work'))} №${r.workId}</a> · ${esc(tt('версия', 'version'))} ${r.versionN}</b>
+      <span class="small muted">${esc(tt('Решение:', 'Decision:'))} ${esc(r.decision.action === 'reject' ? tt('отказ', 'decline') : tt('возврат', 'return'))} · ${esc(r.originalCurator)}</span>
+      ${rui.reasonsHtml(asList(r.decision.reasons))}
+      <p class="small" style="margin:0"><b>${esc(tt('Автор:', 'Author:'))}</b> ${esc(r.authorText)}</p>${rui.filesHtml(r.files)}</div></div>`;
+  const sec = shell(ctx, 'reviews', tt('Пересмотры и обращения', 'Re-reviews and appeals'), `
+    <form class="card-ui flat stack" id="rvs" style="gap:8px"><h2 style="margin:0;font-size:1.1rem">${esc(tt('Правила пересмотра', 'Re-review rules'))}</h2>
+      <p class="small muted" style="margin:0">${esc(tt('Правила ещё не утверждены. Пока автоматическое завершение выключено, каждый пересмотр завершаете вы, видя голоса кураторов.', 'The rules are not approved yet. While automatic completion is off, you complete each review after seeing the curators’ votes.'))}</p>
+      <label class="check"><input type="checkbox" name="auto" ${s.auto ? 'checked' : ''}> <span>${esc(tt('Завершать автоматически по большинству, когда проголосует нужное число кураторов', 'Complete automatically by majority once enough curators have voted'))}</span></label>
+      <label class="field small" style="max-width:260px">${esc(tt('Сколько голосов других кураторов нужно', 'How many votes of other curators are needed'))}<input type="number" name="threshold" min="1" max="20" value="${s.threshold}"></label>
+      <p class="small" style="margin:0">${esc(tt(`Кураторов сейчас: ${d.curators}. Голосуют все, кроме принявшего решение и автора работы.`, `Curators now: ${d.curators}. Everyone votes except the one who decided and the work’s author.`))}</p>
+      ${d.warning ? `<p class="notice small" style="margin:0">${esc(tt(`Кураторов меньше, чем порог + 1: при порог ${s.threshold} голосов может не набраться — пересмотр перейдёт к вам.`, `There are fewer curators than the threshold + 1: with ${s.threshold} the votes may not be reached — the review will come to you.`))}</p>` : ''}
+      <p class="small muted" style="margin:0">${esc(tt('Без большинства или при нехватке голосов итог выносит администратор. Одно решение — один пересмотр, один пересмотр — одно обращение к администратору.', 'Without a majority or enough votes, the administrator decides. One decision — one review; one review — one appeal.'))}</p>
+      <div><button class="btn light sm" type="submit">${esc(tt('Сохранить правила', 'Save the rules'))}</button></div></form>
+    <h2 style="margin:18px 0 6px">${esc(tt('Пересмотры', 'Re-reviews'))} · ${d.reviews.length}</h2>
+    ${d.reviews.length ? d.reviews.map((r) => `<article class="card-ui stack rv-adm" style="gap:8px">${head(r)}
+      <div class="row" style="gap:6px">${r.status === 'admin' ? `<span class="pill yellow">${esc(tt('нет большинства — решаете вы', 'no majority — you decide'))}</span>` : `<span class="pill">${esc(tt(`голосов: ${r.votes.length} из ${r.eligible}`, `votes: ${r.votes.length} of ${r.eligible}`))}</span>`}</div>
+      ${votes(r)}${notes(r)}${form('review', r.id, false)}</article>`).join('') : `<p class="empty">${esc(tt('Открытых пересмотров нет.', 'No open re-reviews.'))}</p>`}
+    <h2 style="margin:18px 0 6px">${esc(tt('Обращения к администратору', 'Appeals to the administrator'))} · ${d.appeals.length}</h2>
+    ${d.appeals.length ? d.appeals.map((a) => `<article class="card-ui stack rv-adm" style="gap:8px">${head(a.review)}
+      <p class="small" style="margin:0"><b>${esc(tt('Итог пересмотра:', 'Re-review outcome:'))}</b> ${esc(tt(...(RV_OUT[a.review.outcome] || ['—', '—'])))}${a.review.explanation ? ` — ${esc(a.review.explanation)}` : ''}</p>
+      ${rui.reasonsHtml(asList(a.review.outcomeReasons))}${votes(a.review)}
+      <p class="small" style="margin:0"><b>${esc(tt('Обращение автора:', 'Author’s appeal:'))}</b> ${esc(a.authorText)}</p>${rui.filesHtml(a.files)}
+      ${form('appeal', a.id, false)}</article>`).join('') : `<p class="empty">${esc(tt('Обращений нет.', 'No appeals.'))}</p>`}
+    ${d.recent.length ? `<h2 style="margin:18px 0 6px">${esc(tt('Завершённые пересмотры', 'Completed re-reviews'))}</h2><div class="list">${d.recent.map((r) => `<a class="item" href="${u('/curator/works/' + r.workId)}"><span class="body"><b>${esc(tt('Работа', 'Work'))} №${r.workId} — ${esc(tt(...(RV_OUT[r.outcome] || ['—', '—'])))}</b><span class="small muted">${esc(r.decidedHow === 'auto' ? tt('по голосам кураторов', 'by curators’ votes') : tt('администратор', 'administrator'))} · ${esc(fmtDate(r.decidedAt, { day: 'numeric', month: 'short' }))}</span></span></a>`).join('')}</div>` : ''}`);
+  sec.querySelector('#rvs').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { await api('/api/admin/review-settings', { method: 'PUT', body: { auto: f.auto.checked, threshold: Number(f.threshold.value) } }); toast(tt('Правила сохранены', 'Rules saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+  });
+  sec.querySelectorAll('.rv-fin').forEach((f) => {
+    const sync = () => { const o = (f.querySelector('input[name=o]:checked') || {}).value; f.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); f.querySelector('.rs-wrap').hidden = !o || o === 'accept'; const rt = f.querySelector('.rt'); if (rt) rt.hidden = o !== 'accept'; };
+    f.addEventListener('change', sync); sync();
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); const err = f.querySelector('.form-error'); err.textContent = '';
+      const outcome = (f.querySelector('input[name=o]:checked') || {}).value;
+      if (!outcome) { err.textContent = tt('Выберите итог.', 'Choose the outcome.'); return; }
+      const body = { outcome, reasons: rui.pickedNumbers(f, 'fr'), explanation: f.explanation.value, replacementType: (f.querySelector('input[name=rt]:checked') || {}).value };
+      const path = f.dataset.kind === 'review' ? `/api/admin/reviews/${f.dataset.id}/finish` : `/api/admin/appeals/${f.dataset.id}/decide`;
+      try { await api(path, { method: 'POST', body }); toast(tt('Решение сохранено, автор его увидит', 'Decision saved; the author will see it')); ctx.rerender(); } catch (x) { err.textContent = errorText(x); }
+    });
+  });
+}

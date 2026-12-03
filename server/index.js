@@ -99,6 +99,9 @@ const Q = {
   // новый счёт, поэтому ещё и по адресу (с запасом для встречи, где все в одной сети)
   wsIpH: limits.win(HOUR, 20), wsIpD: limits.win(DAY, 60),
   subIpH: limits.win(HOUR, 40), subIpD: limits.win(DAY, 150),
+  placeIpM: limits.win(MIN, 60), placeIpH: limits.win(HOUR, 600), // подсказки городов при вводе (запрос на каждую букву)
+  // изображения к работе (исходники автора, источник сходства) — по человеку
+  wfWhoH: limits.win(HOUR, 30), wfWhoD: limits.win(DAY, 120),
 };
 const exchangeQuota = limits.guard((req) => [[Q.exIpH, req.ip], [Q.exIpD, req.ip], [Q.exWhoH, who(req)], [Q.exWhoD, who(req)]]);
 const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip]]);
@@ -107,6 +110,8 @@ const eagleQuota = limits.guard((req) => [[Q.eaIpH, req.ip], [Q.eaIpD, req.ip], 
 const eagleAnswerQuota = limits.guard((req) => [[Q.eaAnsIpH, req.ip], [Q.eaAnsIpD, req.ip]]);
 const postcardQuota = limits.guard((req) => [[Q.pcIpH, req.ip], [Q.pcIpD, req.ip], [Q.pcWhoH, who(req)], [Q.pcWhoD, who(req)]]);
 const workshopQuota = limits.guard((req) => (req.user ? [] : [[Q.wsIpH, req.ip], [Q.wsIpD, req.ip]]));
+const placeQuota = limits.guard((req) => [[Q.placeIpM, req.ip], [Q.placeIpH, req.ip]]);
+const workFileQuota = limits.guard((req) => [[Q.wfWhoH, who(req)], [Q.wfWhoD, who(req)]]);
 const subQuota = limits.guard((req) => (req.user ? [] : [[Q.subIpH, req.ip], [Q.subIpD, req.ip]]));
 const chooseQuota = limits.guard((req) => [[Q.chooseIp, req.ip], [Q.chooseWho, who(req)]]);
 const CODE_RE = /^DC-\d{4,6}$/;
@@ -132,9 +137,10 @@ const upload = multer({
   fileFilter: (req, file, cb) => cb(null, /^image\/(jpeg|png|webp|tiff)$/.test(file.mimetype)),
 });
 // Работы авторов: только JPEG или PNG (условие проекта); неподходящий файл — понятная ошибка, а не молчаливый пропуск.
+// До 10 МиБ на файл (требования для авторов, 03.12.2026); подробная проверка содержимого — server/author-image.js.
 const artistUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 60 * 1024 * 1024, files: 20 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 20 },
   fileFilter: (req, file, cb) => (/^image\/(jpeg|png)$/.test(file.mimetype) ? cb(null, true) : cb(Object.assign(new Error('bad_image_type'), { code: 'bad_image_type' }))),
 });
 
@@ -286,6 +292,8 @@ r.post('/api/cards/:code/comments', auth.requireUser, (req, res) => {
 });
 r.delete('/api/comments/:id', auth.requireUser, (req, res, next) => (demoOnly(req, res, isDemoRow('comments', 'id', Number(req.params.id)) || !req.has('admin')) ? next() : undefined), (req, res) => out(res, community.deleteComment(Number(req.params.id), req.user, req.has('admin'))));
 r.get('/api/criteria', (req, res) => res.json({ criteria: works.criteriaList() }));
+// Справочник причин решения — открытый (страница /artist/reasons, интерфейс куратора, результат для автора).
+r.get('/api/reasons', (req, res) => res.json({ reasons: reasons.list() }));
 r.get('/api/terms', (req, res) => res.json({ version: config.termsVersion, draft: true }));
 // ---------- соглашение с авторами (25.11.2026) ----------
 const terms = require('./terms');
@@ -346,7 +354,7 @@ r.get('/api/c/:slug/qr.:fmt(svg|png)', wrap(async (req, res) => {
 
 // ---------- встречи (публично) ----------
 // Справочник городов для подписки на новые встречи — открытый, только названия (без пояса и координат).
-r.get('/api/places/search', (req, res) => res.json({ places: places.search(String(req.query.q || '').slice(0, 80), String(req.query.country || '').slice(0, 80)) }));
+r.get('/api/places/search', placeQuota, (req, res) => res.json({ places: req.query.suggest ? places.suggest(String(req.query.q || '').slice(0, 80)) : places.search(String(req.query.q || '').slice(0, 80), String(req.query.country || '').slice(0, 80)) }));
 r.get('/api/meetings/places', (req, res) => res.json({ places: meetings.places(req.showDemo) }));
 r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ country: req.query.country, city: req.query.city, mode: req.query.mode, language: req.query.language, from: req.query.from }, req.showDemo) }));
 // Подписки на новые встречи (22.11.2026): аккаунт или гость (этот браузер)
@@ -424,12 +432,14 @@ r.post('/api/fac/changes/seen', auth.requireUser, (req, res) => { if (!req.has('
 r.get('/api/works/:id', auth.requireUser, (req, res) => {
   const id = Number(req.params.id);
   if (!works.canSee(req.user, req.roles, id)) return bad(res, 'not_found', 404);
-  res.json(works.detail(id));
+  res.json(works.detail(id, req.user, req.roles));
 });
 
 // ---------- кураторы ----------
 const curator = auth.requireRole('curator');
-r.get('/api/curation/queue', curator, (req, res) => res.json({ queue: works.queue(demoScope(req)), recent: works.recentDecided(demoScope(req)), criteria: works.criteriaList(), me: req.user.id }));
+r.get('/api/curation/queue', curator, (req, res) => res.json({ queue: works.queue(demoScope(req)), recent: works.recentDecided(demoScope(req)), criteria: works.criteriaList(), me: req.user.id,
+  // открытые пересмотры — в общей очереди «На рассмотрении» с пометкой «На повторной проверке»
+  reviews: require('./reviews').queue(demoScope(req)).map((x) => ({ reviewId: x.id, status: x.status, createdAt: x.created_at, work: works.detail(x.work_id, req.user, ['curator']) })).map((x) => ({ ...x, work: { ...x.work, versions: undefined, history: undefined, review: undefined } })) }));
 r.use('/api/curation/works/:id', (req, res, next) => (demoOnly(req, res, isDemoRow('works', 'id', Number(req.params.id))) ? next() : undefined));
 r.post('/api/curation/works/:id/decide', curator, (req, res) => {
   const result = works.decide(req.user, Number(req.params.id), req.body || {});
@@ -457,6 +467,49 @@ async function chatImage(buf) {
   fs.writeFileSync(path.join(CHAT_DIR, 'full', name), full.data);
   return { file: name, width: full.info.width, height: full.info.height };
 }
+// ---------- пересмотр решений и изображения к работе (03.12.2026) ----------
+const reviews = require('./reviews');
+const reasons = require('./reasons');
+const idOf = (v) => (/^\d{1,9}$/.test(String(v)) ? Number(v) : 0);
+// Изображения к работе: автор — исходники к ответу, пересмотру, обращению; куратор и администратор — источник сходства (№ 2/3).
+// Тип — по содержимому (sharp), сохраняется своё перекодированное изображение без метаданных.
+r.post('/api/works/:id/files', auth.requireUser, workFileQuota, chatUpload.array('images', 6), wrap(async (req, res) => {
+  const id = idOf(req.params.id);
+  const w = id && db.prepare('SELECT artist_id, is_demo FROM works WHERE id = ?').get(id);
+  if (!w || !works.canSee(req.user, req.roles, id)) return bad(res, 'not_found', 404);
+  if (req.user.is_demo && !w.is_demo) return bad(res, 'demo_readonly', 403);
+  const purpose = w.artist_id === req.user.id ? 'author' : 'similarity';
+  if (purpose === 'similarity' && !req.has('curator', 'admin')) return bad(res, 'not_found', 404);
+  if (!(req.files || []).length) return bad(res, 'no_images');
+  const ids = [];
+  for (const f of req.files) ids.push(reviews.addFile(req.user, id, purpose, await chatImage(f.buffer)));
+  res.status(201).json({ files: reviews.filesOut(id, ids) });
+}));
+r.get('/api/works/:id/files/:kind(full|thumb)/:file', auth.requireUser, (req, res) => {
+  const id = idOf(req.params.id); const file = path.basename(String(req.params.file));
+  if (!id || !works.canSee(req.user, req.roles, id) || !reviews.fileOfWork(id, file)) return bad(res, 'not_found', 404);
+  res.set('Cache-Control', 'private, no-cache');
+  res.sendFile(path.join(CHAT_DIR, req.params.kind, file), (e) => { if (e && !res.headersSent) res.sendStatus(404); });
+});
+r.post('/api/artist/works/:id/reply', auth.requireUser, (req, res) => out(res, works.reply(req.user, idOf(req.params.id), req.body || {})));
+r.post('/api/artist/works/:id/review-request', auth.requireUser, (req, res) => {
+  const r0 = reviews.request(req.user, idOf(req.params.id), req.body || {});
+  if (r0.ok && !r0.repeated) safe(() => events.reviewRequested(r0.id));
+  out(res, r0, 201);
+});
+r.post('/api/artist/works/:id/appeal', auth.requireUser, (req, res) => {
+  const r0 = reviews.appeal(req.user, idOf(req.params.id), req.body || {});
+  if (r0.ok && !r0.repeated) safe(() => events.appealCreated(r0.id));
+  out(res, r0, 201);
+});
+const reviewDemo = (req, res, next) => (demoOnly(req, res, isDemoRow('reviews', 'id', idOf(req.params.id))) ? next() : undefined);
+r.post('/api/curation/reviews/:id/vote', auth.requireRole('curator'), reviewDemo, (req, res) => {
+  const r0 = reviews.vote(req.user, idOf(req.params.id), req.body || {});
+  if (r0.finished) safe(() => events.reviewFinished(r0.finished.reviewId));
+  else if (r0.escalated) safe(() => events.reviewEscalated(idOf(req.params.id)));
+  out(res, r0);
+});
+r.post('/api/curation/reviews/:id/note', auth.requireRole('curator'), reviewDemo, (req, res) => out(res, reviews.note(req.user, idOf(req.params.id), (req.body || {}).text)));
 const roomGuard = (req, res, next) => {
   const room = req.params.room;
   const owner = community.dmOwner(room);
@@ -469,6 +522,23 @@ const roomGuard = (req, res, next) => {
   if (!community.canRoom(room, req.has)) return bad(res, 'forbidden', 403);
   next();
 };
+// Краткие критерии и полный гайд для авторов (03.12.2026): тексты открыты всем; отметки прочтения — в аккаунте.
+const authorGuide = require('./author-guide');
+r.get('/api/author/criteria', (req, res) => res.json({ intro: authorGuide.INTRO[req.get('x-dc-lang') === 'en' ? 'en' : 'ru'], sections: authorGuide.sections(req.get('x-dc-lang') === 'en' ? 'en' : 'ru'),
+  progress: req.user ? authorGuide.progress(req.user.id) : null }));
+r.put('/api/author/criteria/:key', auth.requireUser, (req, res) => {
+  const key = String(req.params.key); if (!/^[a-z]{2,20}$/.test(key)) return bad(res, 'not_found', 404);
+  out(res, authorGuide.mark(req.user.id, key, (req.body || {}).read !== false));
+});
+r.get('/api/author/guide', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json(authorGuide.fullGuide()); });
+r.get('/guide/authors.docx', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  // имя: латиницей для старых программ и по-русски (filename*) для браузеров
+  res.set('Content-Disposition', `attachment; filename="Dialogue_Cards_Guide_Authors.docx"; filename*=UTF-8''${encodeURIComponent('Карты Диалога — гайд для авторов.docx')}`);
+  res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.sendFile(authorGuide.DOCX);
+});
+r.get('/guide/authors/ship.jpg', (req, res) => { res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(authorGuide.SHIP); });
 // Руководство фасилитатора — открытое: скачать может любой.
 r.get('/guide/dialogue-flow-guide.docx', (req, res) => {
   const f = guide.docxPath(); if (!f) return bad(res, 'not_found', 404);
@@ -904,6 +974,11 @@ admin.get('/overview', (req, res) => {
 admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
 admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
 // «Требует внимания»: только то, что ждёт решения администратора, — счётчики для стартового экрана и меню разделов.
+// Пересмотры и обращения к администратору; настройки правил (порог, автоматическое завершение — пока выключено)
+admin.get('/reviews', (req, res) => res.json(reviews.adminLists(demoScope(req), req.user)));
+admin.put('/review-settings', (req, res) => out(res, reviews.setSettings(req.body || {})));
+admin.post('/reviews/:id/finish', (req, res) => { const r0 = reviews.adminFinish(req.user, idOf(req.params.id), req.body || {}); if (r0.ok) safe(() => events.reviewFinished(r0.reviewId)); out(res, r0); });
+admin.post('/appeals/:id/decide', (req, res) => { const r0 = reviews.appealDecide(req.user, idOf(req.params.id), req.body || {}); if (r0.ok) { safe(() => events.appealDecided(r0.appealId)); safe(() => reviews.sweepRejected()); } out(res, r0); });
 admin.get('/attention', (req, res) => {
   const sc = demoScope(req); const demo = sc !== false; const dw = (col) => (sc === false ? `${col} = 0` : sc === 'only' ? `${col} = 1` : '1=1');
   const n = (sql) => db.prepare(sql).get().n;
@@ -915,6 +990,7 @@ admin.get('/attention', (req, res) => {
     decks: n(`SELECT COUNT(*) AS n FROM print_requests WHERE status = 'new' AND ${dw('is_demo')}`),
     messages: community.dmUnreadAdmin(req.user.id, demo),
     workshops: workshops.newCount(demo),
+    reviews: reviews.adminPending(sc),
   });
 });
 // «Сообщения»: личные переписки участников с администрацией. Сам текст — через /api/chats/dm-<id> (общие механизмы чата).
@@ -1277,6 +1353,9 @@ if (require.main === module) {
   console.log(`Demo mode: ${config.demoMode ? 'on' : 'off'}; mail: ${mail.connected() ? 'SMTP' : 'not connected (letters shown on screen)'}`);
   app.listen(config.port, () => console.log(`Dialogue Cards: http://localhost:${config.port}${B}/`));
   retention.schedule(); // удаление устаревших записей без аккаунта: при запуске и раз в 6 часов
+  // файлы окончательно отклонённых работ (срок для пересмотра истёк или решение окончательное) — при запуске и раз в час
+  const sweep = () => { try { reviews.sweepRejected(); } catch (e) { console.error('reviews sweep:', e.message); } };
+  sweep(); setInterval(sweep, 3600e3).unref();
 }
 
 module.exports = app;
