@@ -7,6 +7,8 @@ import { session, needLogin, loading, failed, WORK_STATUS, statusPill, demoPill,
 import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullHtml } from '../author-terms.js';
 import { inviteHtml } from './workshops.js';
 import * as rui from '../reasons-ui.js';
+import { mountSections, downloadHtml } from './author-guide.js';
+import { checkImageFile, UPLOAD_HINT, MAX_BATCH_BYTES } from '../author-image.js';
 
 // Причины решения — из единого справочника (03.12.2026): номер, название, пояснение, «Подробнее в гайде».
 const reasonsHtml = (d) => (d ? rui.reasonsHtml(d.criteria) + rui.detailsHtml(d.details) : '')
@@ -51,6 +53,7 @@ export async function cabinet(ctx) {
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Мои работы', 'My works'))}</h1><p class="sub">${esc(session.user.publicName)} · ${esc(tt('кабинет автора', 'author space'))}</p></div>
     <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
+      <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a>
       <span class="small muted" style="max-width:34em">${esc(tt('При возврате на доработку вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</span></div>
     <span id="works"></span>
     ${!data.works.length && !data.cards.length ? `<p class="empty">${esc(tt('Вы ещё не предлагали иллюстраций.', 'You have not suggested any illustrations yet.'))}</p>` : ''}
@@ -144,7 +147,7 @@ export async function cabinet(ctx) {
 const TERMS_KEY = 'dc_terms_ok';
 export async function submit(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Чтобы подать работы, войдите по email: имя и email, без пароля.', 'To submit works, sign in with email: name and email, no password.'));
-  let step = 1; let files = []; let guideOk = false; let result = null;
+  let step = 1; let files = []; let result = null; let fileErrs = [];
   let accepted = false; try { accepted = localStorage.getItem(TERMS_KEY) === session.config.termsVersion; } catch { /* */ }
   // Новая редакция соглашения (25.11.2026): включается только после публикации администрацией. Администрация видит
   // предпросмотр по ?terms=preview — согласие в предпросмотре не записывается.
@@ -159,7 +162,9 @@ export async function submit(ctx) {
     if (!ctx.alive()) return;
   }
   const send = { state: 'idle', progress: 0, error: '', key: null }; // idle | uploading | processing | error
-  let gAssets = null; api('/api/guides/artist/assets').then((x) => { gAssets = x; if (step === 2 && !result) draw(); }).catch(() => {});
+  // «Краткие критерии для авторов» (03.12.2026): шаг 2 — ознакомление с 10 разделами (в аккаунте); засчитано — не сбрасывается
+  let crit = null; api('/api/author/criteria').then((x) => { crit = x; if (step === 2 && !result) draw(); }).catch(() => {});
+  const critDone = () => !!(crit && crit.progress && crit.progress.done);
   const TITLES = [ed ? ed.short.title : tt('Условия использования работы', 'Terms of use of the work'), tt('Руководство для автора', 'Guide for the author'), tt('Загрузите изображение', 'Upload the image'), tt('Отправка', 'Sending')];
   const urls = new Map(); const urlOf = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
   const head = () => `<div class="row between"><a href="${u('/artist')}" class="small">← ${esc(tt('Кабинет', 'Back'))}</a><span class="small muted">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</span></div>${stepsBar(step, 4)}<h1>${esc(TITLES[step - 1])}</h1>`;
@@ -192,24 +197,23 @@ export async function submit(ctx) {
           <a href="${u('/terms')}" target="_blank">${esc(tt('Полные условия', 'Full terms'))}</a> <span class="pill demo">${esc(tt('черновик текста', 'draft text'))}</span></span></label>
         <div><button class="btn yellow" type="button" id="next" ${accepted ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else if (step === 2) {
+      const pr = crit && crit.progress;
       body = `${head()}
-        <section class="card-ui flat stack" aria-labelledby="g-short"><h2 id="g-short" style="margin:0">${esc(tt('Краткое руководство', 'Short guide'))} <span class="small muted">· ${esc(tt('обязательно', 'required'))}</span></h2>
-          <div class="notice demo small">${esc(tt('Временная заглушка: текст краткого руководства подготовит владелец проекта.', 'Temporary placeholder: the project owner will provide the short guide text.'))}</div>
-          <ul style="margin:0;padding-left:1.2em" class="small">
-            <li>${esc(tt('JPEG или PNG, до 60 МБ, до 20 файлов за одну отправку.', 'JPEG or PNG, up to 60 MB, up to 20 files per submission.'))}</li>
-            <li>${esc(tt('Вертикальное изображение, соотношение сторон 7:12.', 'A vertical image with a 7:12 aspect ratio.'))}</li>
-            <li>${esc(tt('Формат печатной карты — 70 × 120 мм.', 'The printed card is 70 × 120 mm.'))}</li></ul>
-          <p class="small muted" style="margin:0">${esc(tt('Имя автора под картами берётся из профиля. Его можно изменить там.', 'The author name under the cards comes from your profile. You can change it there.'))}</p>
-          ${inviteHtml()}<label class="check"><input type="checkbox" id="gok" ${guideOk ? 'checked' : ''}> <span>${esc(tt('Я ознакомился(ась) с кратким руководством', 'I have read the short guide'))}</span></label></section>
-        <section class="card-ui flat stack" aria-labelledby="g-full"><h2 id="g-full" style="margin:0">${esc(tt('Полное руководство', 'Full guide'))}</h2>
-          ${gAssets && gAssets.pdf ? `<p style="margin:0"><a class="btn sm light" href="${u('/guides/artist/guide.pdf')}" target="_blank" rel="noopener">${esc(tt('Открыть полное руководство (PDF)', 'Open the full guide (PDF)'))}</a></p>` : `<p class="small muted" style="margin:0">${esc(tt('Появится здесь, когда владелец проекта его передаст.', 'It will appear here once the project owner provides it.'))}</p>`}</section>
-        <div class="row"><button class="btn light" type="button" id="back">${esc(tt('Назад', 'Back'))}</button><button class="btn yellow" type="button" id="next" ${guideOk ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
+        ${downloadHtml()}
+        ${!crit ? `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`
+          : pr && pr.done && !pr.allRead ? `<div class="notice green small">${esc(tt('Вы уже подавали работы — ознакомление засчитано. Краткие критерии можно перечитать в любой момент.', 'You have submitted works before — this step is counted. You can reread the short criteria any time.'))} <a href="${u('/artist/criteria')}" target="_blank" rel="noopener">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>`
+          : `<p class="small" style="margin:0">${esc(tt('Перед первой подачей прочитайте все разделы кратких критериев. Отметки сохраняются в аккаунте — при следующих подачах этот шаг уже будет пройден.', 'Before your first submission, read all sections of the short criteria. Marks are saved in your account — next time this step is already done.'))}</p>
+            <div id="crit" class="stack" style="gap:10px"></div>`}
+        ${inviteHtml()}
+        <p class="small muted" style="margin:0">${esc(tt('Имя автора под картами берётся из профиля. Его можно изменить там.', 'The author name under the cards comes from your profile. You can change it there.'))}</p>
+        <div class="row"><button class="btn light" type="button" id="back">${esc(tt('Назад', 'Back'))}</button><button class="btn yellow" type="button" id="next" ${critDone() ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else if (step === 3) {
       body = `${head()}
+        <p class="small muted" style="margin:0">${esc(UPLOAD_HINT())}</p>
         <p>${esc(tt('Можно добавить одно или несколько изображений (JPEG или PNG). Каждая работа получит свой статус и решение; код карты присваивается автоматически при публикации.', 'Add one or more images (JPEG or PNG). Each work gets its own status and decision; the card code is assigned automatically on publication.'))}</p>
         <label class="btn light" style="justify-self:start">${ic.plus || ''} ${esc(files.length ? tt('Добавить ещё', 'Add more') : tt('Выбрать изображения', 'Choose images'))}<input type="file" id="files" accept="image/jpeg,image/png" multiple class="sr-only"></label>
         ${thumbs(true)}
-        <p class="form-error" id="err" role="alert"></p>
+        <div class="form-error" id="err" role="alert">${fileErrs.length ? `<ul class="up-errs">${fileErrs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
         <div class="row"><button class="btn light" type="button" id="back">${esc(tt('Назад', 'Back'))}</button><button class="btn yellow" type="button" id="next" ${files.length ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else {
       const busy = send.state === 'uploading' || send.state === 'processing';
@@ -244,17 +248,25 @@ export async function submit(ctx) {
     }
     const t = $('#terms');
     if (t) t.onchange = () => { accepted = t.checked; try { if (accepted) localStorage.setItem(TERMS_KEY, session.config.termsVersion); else localStorage.removeItem(TERMS_KEY); } catch { /* */ } $('#next').disabled = !accepted; };
-    const g = $('#gok'); if (g) g.onchange = () => { guideOk = g.checked; $('#next').disabled = !guideOk; };
+    const cb = $('#crit'); if (cb && crit) mountSections(cb, crit, { compact: true, onChange: (p) => { crit.progress = p; const n = $('#next'); if (n) n.disabled = !p.done; } });
     const nx = $('#next'); if (nx) nx.onclick = () => { step++; draw(); window.scrollTo(0, 0); };
     const bk = $('#back'); if (bk) bk.onclick = () => { step--; draw(); };
     const fi = $('#files');
-    if (fi) fi.onchange = () => {
-      const add = [...fi.files].filter((f) => /^image\/(jpeg|png)$/.test(f.type));
-      const skipped = fi.files.length - add.length;
-      files = files.concat(add).slice(0, 20); send.key = null; draw();
-      if (skipped) $('#err').textContent = tt('Часть файлов пропущена: подходят только JPEG и PNG.', 'Some files were skipped: only JPEG and PNG are accepted.');
+    if (fi) fi.onchange = async () => {
+      // проверка до отправки: тип по содержимому, вес, размер, пропорции (те же правила проверяет сервер)
+      const picked = [...fi.files]; fi.value = '';
+      const checks = await Promise.all(picked.map((f) => checkImageFile(f)));
+      fileErrs = checks.filter((c) => c.error).map((c) => c.message);
+      const ok = picked.filter((_, k) => !checks[k].error);
+      let total = files.reduce((n, f) => n + f.size, 0); const added = [];
+      for (const f of ok) {
+        if (files.length + added.length >= 20) { fileErrs.push(tt('За одну отправку — не больше 20 файлов.', 'Up to 20 files per submission.')); break; }
+        if (total + f.size > MAX_BATCH_BYTES) { fileErrs.push(tt(`«${f.name}» не поместится в эту отправку: за раз — до 50 МБ. Отправьте её следующей подачей.`, `“${f.name}” does not fit in this submission: up to 50 MB at a time. Send it in the next submission.`)); continue; }
+        total += f.size; added.push(f);
+      }
+      files = files.concat(added); send.key = null; draw();
     };
-    const pv = $('#prev'); if (pv) pv.onclick = (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(Number(r.dataset.rm), 1); send.key = null; draw(); } };
+    const pv = $('#prev'); if (pv) pv.onclick = (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(Number(r.dataset.rm), 1); fileErrs = []; send.key = null; draw(); } };
     const sd = $('#send');
     if (sd) sd.onclick = async () => {
       if (!send.key) send.key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
@@ -411,7 +423,9 @@ export function about(ctx) {
       <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
       <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
     </ol>
-    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a></div>
+    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
+      <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии для авторов', 'Short criteria for authors'))}</a></div>
+    <p class="small" style="margin:0"><a href="${u('/artist/guide')}">${esc(tt('Полный гайд для авторов', 'The full guide for authors'))}</a></p>
     ${inviteHtml()}
   </div>`;
 }

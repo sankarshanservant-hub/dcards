@@ -137,9 +137,10 @@ const upload = multer({
   fileFilter: (req, file, cb) => cb(null, /^image\/(jpeg|png|webp|tiff)$/.test(file.mimetype)),
 });
 // Работы авторов: только JPEG или PNG (условие проекта); неподходящий файл — понятная ошибка, а не молчаливый пропуск.
+// До 10 МиБ на файл (требования для авторов, 03.12.2026); подробная проверка содержимого — server/author-image.js.
 const artistUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 60 * 1024 * 1024, files: 20 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 20 },
   fileFilter: (req, file, cb) => (/^image\/(jpeg|png)$/.test(file.mimetype) ? cb(null, true) : cb(Object.assign(new Error('bad_image_type'), { code: 'bad_image_type' }))),
 });
 
@@ -521,6 +522,23 @@ const roomGuard = (req, res, next) => {
   if (!community.canRoom(room, req.has)) return bad(res, 'forbidden', 403);
   next();
 };
+// Краткие критерии и полный гайд для авторов (03.12.2026): тексты открыты всем; отметки прочтения — в аккаунте.
+const authorGuide = require('./author-guide');
+r.get('/api/author/criteria', (req, res) => res.json({ intro: authorGuide.INTRO[req.get('x-dc-lang') === 'en' ? 'en' : 'ru'], sections: authorGuide.sections(req.get('x-dc-lang') === 'en' ? 'en' : 'ru'),
+  progress: req.user ? authorGuide.progress(req.user.id) : null }));
+r.put('/api/author/criteria/:key', auth.requireUser, (req, res) => {
+  const key = String(req.params.key); if (!/^[a-z]{2,20}$/.test(key)) return bad(res, 'not_found', 404);
+  out(res, authorGuide.mark(req.user.id, key, (req.body || {}).read !== false));
+});
+r.get('/api/author/guide', (req, res) => { res.set('Cache-Control', 'no-cache'); res.json(authorGuide.fullGuide()); });
+r.get('/guide/authors.docx', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  // имя: латиницей для старых программ и по-русски (filename*) для браузеров
+  res.set('Content-Disposition', `attachment; filename="Dialogue_Cards_Guide_Authors.docx"; filename*=UTF-8''${encodeURIComponent('Карты Диалога — гайд для авторов.docx')}`);
+  res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  res.sendFile(authorGuide.DOCX);
+});
+r.get('/guide/authors/ship.jpg', (req, res) => { res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(authorGuide.SHIP); });
 // Руководство фасилитатора — открытое: скачать может любой.
 r.get('/guide/dialogue-flow-guide.docx', (req, res) => {
   const f = guide.docxPath(); if (!f) return bad(res, 'not_found', 404);

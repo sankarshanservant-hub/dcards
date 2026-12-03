@@ -15,7 +15,15 @@ const db = require('../server/db');
 const config = require('../server/config');
 
 let server; let base;
+// Перед первой подачей автор отмечает все разделы «Кратких критериев» (03.12.2026) — тесты делают это сами.
+const criteriaRead = new Set();
+async function readCriteria(cookie) {
+  if (criteriaRead.has(cookie)) return; criteriaRead.add(cookie);
+  const { sections } = await (await fetch(base + '/api/author/criteria')).json();
+  for (const s of sections) await fetch(base + '/api/author/criteria/' + s.key, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: base }, body: JSON.stringify({ read: true }) });
+}
 async function call(method, url, body, { cookie, form } = {}) {
+  if (method === 'POST' && url === '/api/artist/works' && cookie) await readCriteria(cookie);
   const headers = {};
   if (method !== 'GET') headers.Origin = base; // как браузер: изменяющий запрос — со своего сайта (проверка Origin)
   if (body) headers['Content-Type'] = 'application/json';
@@ -29,7 +37,7 @@ async function emailLogin(email, name) {
   const r2 = await call('POST', '/api/auth/verify', { email, code: r1.json.demoCode, name });
   return { cookie: r2.cookie, user: r2.json.user };
 }
-const png = (color = '#88aacc') => sharp({ create: { width: 700, height: 1200, channels: 3, background: color } }).png().toBuffer();
+const png = (color = '#88aacc') => sharp({ create: { width: 1050, height: 1800, channels: 3, background: color } }).png().toBuffer();
 async function form(fields, files = []) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.append(k, v);
