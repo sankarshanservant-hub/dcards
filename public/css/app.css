@@ -1894,3 +1894,26 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 .g-turn { margin: 4px 0 0; font-size: 1.05rem; }
 .on-declined { margin: 4px 0 0; }
 .on-declined .link-btn { font-weight: 600; }
+/* 03.12 причины и пересмотр */
+.rs-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.rs-list li { display: grid; grid-template-columns: 2.2em minmax(0, 1fr); gap: 8px; align-items: start; }
+.rs-n { display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em; border-radius: 8px; background: var(--surface-3); font-weight: 700; font-size: .9rem; }
+.rs-b { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rs-guide { font-size: .85rem; color: var(--text-2); }
+.rs-guide a { color: var(--accent-text); }
+.rs-pick { display: grid; gap: 4px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; padding: 2px; border: 1px solid var(--border); border-radius: 12px; }
+.rs-opt { display: grid; grid-template-columns: auto 2.2em minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px; border-radius: 10px; cursor: pointer; }
+.rs-opt:hover { background: var(--surface-3); }
+.rs-opt input { margin-top: 5px; }
+.rs-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.rs-files img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; display: block; }
+.rs-src a { overflow-wrap: anywhere; }
+.rv-box { border-color: var(--accent); }
+.rv-ver img { width: 120px; border-radius: 10px; cursor: zoom-in; display: block; }
+.rv-ver { margin: 0; }
+.rv-votes { margin: 0; padding-left: 1.2em; display: grid; gap: 2px; }
+.rv-thumb { width: 72px; border-radius: 8px; flex: none; }
+.au-more > summary { list-style: none; display: inline-flex; cursor: pointer; }
+.au-more > summary::-webkit-details-marker { display: none; }
+.au-more[open] > summary { margin-bottom: 8px; }
+.au-form textarea, .rv-fin textarea { font-size: 16px; }

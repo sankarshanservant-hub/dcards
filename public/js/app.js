@@ -23,6 +23,7 @@ import * as pc from './views/postcard.js';
 import * as solo from './views/solo.js';
 import * as msgs from './views/messages.js';
 import * as ws from './views/workshops.js';
+import * as rsn from './reasons-ui.js';
 
 const main = document.getElementById('app');
 let renderToken = 0;
@@ -64,6 +65,7 @@ const routes = [
   [/^\/me\/?$/, acc.profile],
   [/^\/artist\/?$/, artist.cabinet],
   [/^\/artist\/about\/?$/, artist.about],
+  [/^\/artist\/reasons\/?$/, rsn.page],
   [/^\/artist\/submit\/?$/, artist.submit],
   [/^\/artist\/works\/(\d+)\/?$/, artist.work],
   [/^\/curator\/?$/, cur.queue],
@@ -96,7 +98,7 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings)\/?$/, adm.section],
+  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
