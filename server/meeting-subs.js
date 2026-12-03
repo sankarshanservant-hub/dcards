@@ -2,6 +2,7 @@
 // Подписчик — аккаунт или гость (этот браузер). Новая опубликованная встреча — одна запись в колокольчике на подписчика
 // (dedupe по встрече); для аккаунта — ещё push, если он включён. Человек видит параметры, меняет их или отключает подписку.
 const db = require('./db');
+const places = require('./places');
 const bell = require('./bell');
 const { LANGS } = require('./meetings');
 
@@ -70,7 +71,7 @@ function notifyNew(meetingId) {
   if (!d) return 0;
   const online = m.mode === 'online';
   const subs = db.prepare('SELECT * FROM meeting_subs WHERE mode = ? AND is_demo = ?').all(online ? 'online' : 'live', m.is_demo ? 1 : 0)
-    .filter((s) => (online ? s.language === m.language : cityKey(s.city) === cityKey(m.city) && (!s.country || cityKey(s.country) === cityKey(m.country)) && (!s.language || s.language === m.language)));
+    .filter((s) => (online ? s.language === m.language : places.sameCity(s.city, m.city) && (!s.language || s.language === m.language)));
   let n = 0; const seen = new Set();
   for (const s of subs) {
     const key = s.user_id ? 'u' + s.user_id : 'v' + s.visitor_id; if (seen.has(key)) continue; seen.add(key);

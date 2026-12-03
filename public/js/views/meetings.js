@@ -50,15 +50,6 @@ export function eventRow(d) {
   </a>`;
 }
 
-/** Пустой результат: приглашение провести встречу. Фасилитатору — сразу форма (с городом), остальным — путь «Провести встречу». */
-function hostInvite(country, city) {
-  const fac = session.user && session.user.roles.some((r) => r === 'facilitator' || r === 'admin');
-  const href = fac ? `/facilitator/m/new${city ? `?city=${encodeURIComponent(city)}&country=${encodeURIComponent(country || '')}` : ''}` : '/facilitator/about';
-  // на телефоне — перенос ровно между фразами: «Проведите встречу / в своём городе»
-  const [a, b] = city ? [tt('Проведите встречу', 'Host a meeting'), tt('в этом городе', 'in this city')] : [tt('Проведите встречу', 'Host a meeting'), tt('в своём городе', 'in your city')];
-  return `<a class="btn yellow host-invite" href="${u(href)}"><span>${esc(a)}</span> <span>${esc(b)}</span></a>`;
-}
-
 // Поиск (22.11.2026): «Все / Живые встречи / Онлайн». Живые — страна, город (адреса /meetings/Страна/Город сохранены) и язык;
 // онлайн — язык и дата, без города. Время онлайн-встречи — в поясе участника.
 // Ничего не нашлось — «Сообщить, когда появится встреча» (подписка с текущими фильтрами) и «Попробовать игру с другом».
@@ -69,58 +60,82 @@ const subText = (x) => (x.mode === 'online'
   ? tt(`Онлайн-встречи · ${langName(x.language)}`, `Online meetings · ${langName(x.language)}`)
   : tt(`Живые встречи · ${[x.city, x.country].filter(Boolean).join(', ')}${x.language ? ' · ' + langName(x.language) : ''}`, `Live meetings · ${[x.city, x.country].filter(Boolean).join(', ')}${x.language ? ' · ' + langName(x.language) : ''}`));
 
+// Поиск (03.12.2026): вкладки «Все / Живые встречи / Онлайн» — прежние. Под ними:
+//  • живые и «Все» — один блок города: выбранный город (сменить — ссылкой), поле с подсказками из общего справочника
+//    (подсказки — под полем, ничего их не перекрывает), язык; подписка на город — только после выбора города;
+//  • онлайн — без города: предстоящие встречи от ближайшей, прошедшие скрыты; пусто — «Пока нет предстоящих онлайн-встреч»;
+//  • одно действие организатора в шапке: «Создать встречу» (живые и «Все») или «Создать онлайн-встречу» (онлайн).
+// Жёлтая заливка — только у главного действия текущего состояния. Адреса /meetings/Страна/Город сохранены.
 export async function search(ctx, country, city) {
   loading(ctx.main);
   const q = ctx.query;
   const mode = q.get('mode') === 'online' ? 'online' : q.get('mode') === 'live' ? 'live' : '';
   const language = q.get('lang') && LANG_NAMES[q.get('lang')] ? q.get('lang') : '';
-  const fromDay = /^\d{4}-\d{2}-\d{2}$/.test(q.get('from') || '') ? q.get('from') : '';
   const geo = mode !== 'online';
-  const params = new URLSearchParams();
-  if (geo && country) { params.set('country', country); if (city) params.set('city', city); }
-  if (mode) params.set('mode', mode);
-  if (language) params.set('language', language);
-  if (mode === 'online' && fromDay) params.set('from', new Date(fromDay + 'T00:00').toISOString());
-  let places; let dates = []; let subs = [];
+  if (!geo) { country = ''; city = ''; } // город из соседней вкладки на онлайн-список не влияет
+  const params = (m, withPlace) => { const p = new URLSearchParams(); if (withPlace && country) { p.set('country', country); if (city) p.set('city', city); } if (m) p.set('mode', m); if (language) p.set('language', language); const t = p.toString(); return t ? '?' + t : ''; };
+  // «Все» с выбранным городом: очные встречи в городе и все онлайн-встречи — двумя списками
+  const split = !mode && !!city;
+  let dates = []; let online = []; let subs = [];
   try {
-    [{ places }, { dates }, subs] = await retryOnce(() => Promise.all([api('/api/meetings/places'), api('/api/meetings' + (params.toString() ? '?' + params : '')),
-      api('/api/meeting-subs').then((r) => r.subs).catch(() => [])]));
+    const reqs = () => Promise.all([api('/api/meetings' + params(split ? 'live' : mode, geo)), split ? api('/api/meetings' + params('online', false)) : Promise.resolve({ dates: [] }),
+      api('/api/meeting-subs').then((r) => r.subs).catch(() => [])]);
+    [{ dates }, { dates: online }, subs] = await retryOnce(reqs);
   } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
-  const cur = places.find((p) => p.country === country);
   const now = new Date().toISOString();
-  dates = dates.filter((d) => d.startsAt >= now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  const filtered = !!(country && geo) || !!language || !!(mode === 'online' && fromDay);
-  const qs = (patch) => { const p = new URLSearchParams(); const v = { mode, lang: language, from: fromDay, ...patch }; for (const k of ['mode', 'lang', 'from']) if (v[k]) p.set(k, v[k]); const t = p.toString(); return t ? '?' + t : ''; };
-  const base = (c = country, ci = city) => (c ? `/meetings/${encodeURIComponent(c)}${ci ? '/' + encodeURIComponent(ci) : ''}` : '/meetings');
-  const tab = (k, ru, en) => `<a role="radio" aria-checked="${mode === k}" class="${mode === k ? 'on' : ''}" href="${u((k === 'online' ? '/meetings' : base()) + qs({ mode: k, from: k === 'online' ? fromDay : '' }))}">${esc(tt(ru, en))}</a>`;
-  // подписка, которую можно предложить с текущими фильтрами
-  const subOffer = mode === 'online' ? (language ? { mode: 'online', language } : null) : city ? { mode: 'live', country, city, language } : null;
-  const hasSame = subOffer && subs.some((x) => x.mode === subOffer.mode && (x.mode === 'online' ? x.language === subOffer.language : x.city === subOffer.city && (x.language || '') === (subOffer.language || '')));
+  const upcomingOnly = (list) => list.filter((d) => d.startsAt >= now).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  dates = upcomingOnly(dates); online = upcomingOnly(online);
+  const qs = (patch) => { const p = new URLSearchParams(); const v = { mode, lang: language, ...patch }; for (const k of ['mode', 'lang']) if (v[k]) p.set(k, v[k]); const t = p.toString(); return t ? '?' + t : ''; };
+  const base = (c = country, ci = city) => (c || ci ? `/meetings/${encodeURIComponent(c || '-')}${ci ? '/' + encodeURIComponent(ci) : ''}` : '/meetings');
+  const tab = (k, ru, en) => `<a role="radio" aria-checked="${mode === k}" class="${mode === k ? 'on' : ''}" href="${u((k === 'online' ? '/meetings' : base()) + qs({ mode: k }))}">${esc(tt(ru, en))}</a>`;
+  const fac = session.user && session.user.roles.some((r) => r === 'facilitator' || r === 'admin');
+  const subOffer = geo && city ? { mode: 'live', country: country === '-' ? '' : country, city, language } : null;
+  const hasSame = subOffer && subs.some((x) => x.mode === 'live' && x.city === subOffer.city && (x.language || '') === (subOffer.language || ''));
   const langOpts = (sel) => `<option value="">${esc(tt('Любой язык', 'Any language'))}</option>${Object.keys(LANG_NAMES).map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(langName(k))}</option>`).join('')}`;
-  // Кнопка подписки на выбранный фильтром город (или язык онлайн-встреч).
-  const subBtn = () => (subOffer ? (hasSame ? `<span class="pill mint">${esc(tt('Вы подписаны — сообщим о новой встрече', 'Subscribed — we will let you know'))}</span>`
-    : `<button class="btn yellow" type="button" data-sub-add>${ic.bell || ''}<span>${esc(tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`) : '');
-  const emptyActions = () => `<div class="row wrap" style="justify-content:center">${subBtn()}</div>`;
-  // «Сообщить о встрече в моём городе» (26.11.2026): любой город из справочника, а не только те, где уже были встречи.
-  const cityAlert = (asEmpty) => `<section class="card-ui flat city-alert stack" id="calert">
-      ${asEmpty ? '' : `<h2 class="h3" style="margin:0">${esc(tt('Сообщить о встрече в моём городе', 'Tell me about a meeting in my city'))}</h2>`}
-      <div class="row wrap" id="cpick-open"><button class="btn ${asEmpty ? 'yellow' : 'light'}" type="button" data-cpick>${esc(tt('Выбрать город', 'Choose a city'))}</button></div>
-      <form class="stack" id="cpick" hidden style="gap:8px" novalidate>
-        <label class="field" for="cp-city">${esc(tt('Город', 'City'))}</label>
-        <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="cp-city" type="text" maxlength="80" autocomplete="address-level2" placeholder="${esc(tt('Например, Казань', 'For example, Lisbon'))}" style="flex:1;min-width:0"><button class="btn light" type="submit">${esc(tt('Найти', 'Find'))}</button></div>
-        <div id="cp-res" class="stack" style="gap:6px"></div>
-      </form></section>`;
   const subsBlock = () => (subs.length ? `<details class="card-ui flat msubs" ${sessionStorage.getItem(SUB_KEY) ? 'open' : ''}><summary><b>${esc(tt('Мои подписки на встречи', 'My meeting alerts'))}</b> · ${subs.length}</summary>
       <ul class="msubs-list">${subs.map((x) => `<li data-sub="${x.id}"><span class="grow">${esc(subText(x))}</span>
         ${`<label class="sr-only" for="sl-${x.id}">${esc(tt('Язык', 'Language'))}</label><select id="sl-${x.id}" data-sub-lang="${x.id}">${x.mode === 'online' ? Object.keys(LANG_NAMES).map((k) => `<option value="${k}" ${k === x.language ? 'selected' : ''}>${esc(langName(k))}</option>`).join('') : langOpts(x.language)}</select>`}
         <button class="linkbtn danger" type="button" data-sub-off="${x.id}">${esc(tt('Отключить', 'Turn off'))}</button></li>`).join('')}</ul>
       <p class="small muted" style="margin:0">${esc(session.user ? tt('Сообщим в колокольчике и push-уведомлением, если оно включено.', 'We will notify you in the bell and by push, if enabled.') : tt('Сообщим в колокольчике в этом браузере. Войдите, чтобы получать и на других устройствах.', 'We will notify you in the bell in this browser. Sign in to get alerts on other devices too.'))}</p></details>` : '');
-  const none = !dates.length && !filtered && !mode && !places.length;
-  const liveSubs = subs.filter((x) => x.mode === 'live');
-  ctx.main.innerHTML = `<div class="wrap page stack">
-    <div class="page-head"><p class="eyebrow" style="margin:0">Dialogue Flow</p><h1>${esc(tt('Найти встречу', 'Find a meeting'))}</h1>
-      ${none ? '' : `<p class="sub">${esc(mode === 'online' ? tt('Ближайшие встречи — сверху. Время — по вашему часовому поясу.', 'Nearest meetings first. Times are in your time zone.') : tt('Ближайшие встречи — сверху. Время живых встреч — по месту проведения.', 'Nearest meetings first. Live meeting times are local to the venue.'))}</p>`}</div>
+  // ---------- блок города (живые и «Все») ----------
+  const place = [city, country === '-' ? '' : country].filter(Boolean).join(', ');
+  const emptyNoCity = geo && !place && !dates.length && !language; // встреч нет, город не выбран
+  const emptyCity = geo && !!city && !dates.length;                // в выбранном городе очных встреч нет
+  const showLang = !!language || dates.length > 0 || online.length > 0;
+  const cityBox = () => `<section class="card-ui flat city-box" id="cbox" aria-label="${esc(tt('Город', 'City'))}">
+      ${place ? `<div class="cb-cur"><span class="muted">${esc(tt('Город:', 'City:'))}</span> <b>${esc(place)}</b>
+          <button class="linkbtn" type="button" data-cchange>${esc(tt('Сменить город', 'Change city'))}</button></div>` : ''}
+      ${emptyNoCity ? `<div class="cb-empty"><b>${esc(tt('Пока нет предстоящих встреч', 'There are no upcoming meetings yet'))}</b>
+          <div id="cpick-open"><button class="btn yellow" type="button" data-cpick>${esc(tt('Выбрать город', 'Choose a city'))}</button></div></div>` : ''}
+      ${emptyCity ? `<div class="cb-empty"><b>${esc(tt('В этом городе пока нет предстоящих встреч', 'There are no upcoming meetings in this city yet'))}</b>
+          <div>${hasSame ? `<span class="pill mint">${esc(tt('Вы подписаны — сообщим о новой встрече', 'Subscribed — we will let you know'))}</span>`
+            : `<button class="btn yellow" type="button" data-sub-add>${ic.bell || ''}<span>${esc(tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`}</div></div>` : ''}
+      <div class="cb-pick" id="cpick" ${place || emptyNoCity ? 'hidden' : ''}>
+        <label class="field" for="cp-city">${esc(place ? tt('Другой город', 'Another city') : tt('Город', 'City'))}</label>
+        <input id="cp-city" type="text" maxlength="80" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="csugg" aria-autocomplete="list" placeholder="${esc(tt('Начните вводить, например, Казань', 'Start typing, e.g. Lisbon'))}">
+        <ul class="city-sugg" id="csugg" role="listbox" hidden></ul>
+      </div>
+      ${showLang ? `<label class="field cb-lang">${esc(tt('Язык', 'Language'))}<select id="flang">${langOpts(language)}</select></label>` : ''}
+    </section>`;
+  // онлайн-вкладка: только язык (когда есть что фильтровать), без города и даты
+  const onlineFilters = () => (showLang ? `<div class="card-ui flat city-box"><label class="field cb-lang">${esc(tt('Язык', 'Language'))}<select id="flang">${langOpts(language)}</select></label></div>` : '');
+  const list = (arr) => `<div class="list">${arr.map(eventRow).join('')}</div>`;
+  let body;
+  if (!geo) {
+    body = `${onlineFilters()}${dates.length ? list(dates) : `<p class="empty">${esc(language ? tt('Подходящих онлайн-встреч пока нет', 'No matching online meetings yet') : tt('Пока нет предстоящих онлайн-встреч', 'There are no upcoming online meetings yet'))}</p>`}`;
+  } else {
+    body = `${cityBox()}
+      ${dates.length ? `${split ? `<h2 class="h3 mt-list">${esc(tt('Живые встречи', 'Live meetings'))}</h2>` : ''}${list(dates)}
+        ${subOffer && !hasSame ? `<button class="linkbtn" type="button" data-sub-add style="justify-self:start">${esc(tt('Сообщать о новых встречах в этом городе', 'Notify me about new meetings in this city'))}</button>` : ''}` : ''}
+      ${!dates.length && !emptyNoCity && !emptyCity ? `<p class="empty">${esc(tt('Подходящих встреч пока нет', 'No matching meetings yet'))}</p>` : ''}
+      ${split && online.length ? `<h2 class="h3 mt-list">${esc(tt('Онлайн-встречи', 'Online meetings'))}</h2>${list(online)}` : ''}`;
+  }
+  const createBtn = fac ? `<a class="btn light sm create-meet" href="${u('/facilitator/m/new' + (mode === 'online' ? '?mode=online' : city ? `?city=${encodeURIComponent(city)}&country=${encodeURIComponent(subOffer ? subOffer.country : '')}` : ''))}">${ic.plus || ''} ${esc(mode === 'online' ? tt('Создать онлайн-встречу', 'Create an online meeting') : tt('Создать встречу', 'Create a meeting'))}</a>` : '';
+  const anyList = dates.length || online.length;
+  ctx.main.innerHTML = `<div class="wrap page stack meet-search">
+    <div class="page-head meet-head"><div><p class="eyebrow" style="margin:0">Dialogue Flow</p><h1>${esc(tt('Найти встречу', 'Find a meeting'))}</h1></div>${createBtn}</div>
+    ${anyList ? `<p class="sub" style="margin:0">${esc(mode === 'online' ? tt('Ближайшие встречи — сверху. Время — по вашему часовому поясу.', 'Nearest meetings first. Times are in your time zone.') : tt('Ближайшие встречи — сверху. Время живых встреч — по месту проведения.', 'Nearest meetings first. Live meeting times are local to the venue.'))}</p>` : ''}
     <details class="about-df card-ui flat accent-line"><summary><span class="grow">${esc(tt('Что такое Dialogue Flow?', 'What is Dialogue Flow?'))}</span><span class="chev" aria-hidden="true">▾</span></summary>
       <div class="about-body">
         ${(lang === 'en' ? ABOUT_FLOW.en : ABOUT_FLOW.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('')}
@@ -131,58 +146,49 @@ export async function search(ctx, country, city) {
           <li>${esc(tt('В конце участники по желанию делятся впечатлениями.', 'At the end, participants share their impressions if they wish.'))}</li>
         </ol></div></details>
     <nav class="seg mode-seg" role="radiogroup" aria-label="${esc(tt('Формат встреч', 'Meeting format'))}">${tab('', 'Все', 'All')}${tab('live', 'Живые встречи', 'Live')}${tab('online', 'Онлайн', 'Online')}</nav>
-    ${none ? '' : `<form class="filters card-ui flat" id="flt" style="padding:14px">
-      ${geo ? `<label class="field">${esc(tt('Страна', 'Country'))}<select name="country"><option value="">${esc(tt('Все страны', 'All countries'))}</option>${places.map((p) => `<option ${p.country === country ? 'selected' : ''} value="${esc(p.country)}">${esc(p.country)} (${p.count})</option>`).join('')}</select></label>
-      <label class="field">${esc(tt('Город', 'City'))}<select name="city" ${cur ? '' : 'disabled'}><option value="">${esc(cur ? tt('Все города', 'All cities') : tt('Сначала выберите страну', 'Choose a country first'))}</option>${cur ? cur.cities.map((c) => `<option ${c.city === city ? 'selected' : ''} value="${esc(c.city)}">${esc(c.city)} (${c.count})</option>`).join('') : ''}</select></label>` : ''}
-      <label class="field">${esc(tt('Язык', 'Language'))}<select name="lang">${langOpts(language)}</select></label>
-      ${mode === 'online' ? `<label class="field">${esc(tt('С даты', 'From'))}<input type="date" name="from" value="${esc(fromDay)}" min="${new Date().toISOString().slice(0, 10)}"></label>` : ''}
-      ${filtered ? `<a class="btn sm light" href="${u('/meetings' + (mode ? '?mode=' + mode : ''))}">${esc(tt('Сбросить фильтр', 'Clear filter'))}</a>` : ''}
-    </form>`}
-    ${filtered && geo && country ? `<p class="small muted" style="margin:0">${esc(tt('Показаны встречи:', 'Showing meetings in:'))} <b>${esc([city, country].filter(Boolean).join(', '))}</b></p>` : ''}
-    ${dates.length ? `<div class="list">${dates.map(eventRow).join('')}</div>`
-      : none ? `<div class="empty stack" style="justify-items:center"><b>${esc(tt('Пока здесь нет предстоящих встреч', 'There are no upcoming meetings here yet'))}</b>
-          ${liveSubs.length ? `<span class="small" role="status">${esc(tt(`Сообщим, когда появится встреча: ${liveSubs.map((x) => x.city).join(', ')}.`, `We will let you know when a meeting appears in: ${liveSubs.map((x) => x.city).join(', ')}.`))}</span>`
-            : `<span class="small">${esc(tt('Выберите город, чтобы узнать о новых встречах.', 'Choose a city to hear about new meetings.'))}</span>`}
-          ${cityAlert(true)}${hostInvite('', '')}</div>`
-      : `<div class="empty stack" style="justify-items:center"><span>${esc(none ? tt('Пока нет запланированных встреч', 'No meetings planned yet') : mode === 'online' ? tt('Подходящих онлайн-встреч пока нет', 'No matching online meetings yet') : city ? tt('В этом городе пока нет предстоящих встреч', 'No upcoming meetings in this city yet') : country ? tt('В этой стране пока нет встреч', 'No meetings in this country yet') : tt('Подходящих встреч пока нет', 'No matching meetings yet'))}</span>
-          ${emptyActions()}
-          ${filtered && geo && country ? `<a class="btn light" href="${u('/meetings' + qs({}))}">${esc(tt('Посмотреть встречи в других городах', 'See meetings in other cities'))}</a>` : ''}
-          ${hostInvite(geo ? country : '', geo ? city : '')}</div>`}
-    ${none || mode === 'online' ? '' : cityAlert(false)}
+    ${body}
     ${subsBlock()}
-    ${dates.length && subOffer && !hasSame ? `<button class="linkbtn" type="button" data-sub-add style="justify-self:start">${esc(tt('Сообщать о новых встречах с этими фильтрами', 'Notify me about new meetings with these filters'))}</button>` : ''}
-    ${session.user && session.user.roles.some((r) => r === 'facilitator' || r === 'admin') ? `<a class="btn" href="${u('/facilitator/m/new' + (mode === 'online' ? '?mode=online' : ''))}" style="justify-self:start">${esc(tt('Создать свою встречу', 'Create your meeting'))}</a>` : ''}
   </div>`;
-  const f = ctx.main.querySelector('#flt');
-  if (f) f.addEventListener('change', (e) => {
-    const c = f.country ? f.country.value : ''; const ci = !f.city || e.target.name === 'country' ? '' : f.city.value;
-    const next = { lang: f.lang.value, from: f.from ? f.from.value : '' };
-    ctx.navigate((geo ? base(c, ci) : '/meetings') + qs(next));
-  });
+  // ---------- действия ----------
+  const fl = ctx.main.querySelector('#flang');
+  if (fl) fl.addEventListener('change', () => ctx.navigate((geo ? base() : '/meetings') + qs({ lang: fl.value })));
   ctx.main.querySelectorAll('[data-sub-add]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
-    try { await api('/api/meeting-subs', { method: 'POST', body: subOffer }); try { sessionStorage.setItem(SUB_KEY, '1'); } catch { /* */ } toast(tt('Сообщим, когда появится встреча', 'We will let you know when a meeting appears')); ctx.rerender(); }
+    try { await api('/api/meeting-subs', { method: 'POST', body: subOffer }); try { sessionStorage.setItem(SUB_KEY, '1'); } catch { /* */ }
+      toast(tt(`Сообщим, когда появится встреча: ${city}`, `We will let you know when a meeting appears: ${city}`)); ctx.rerender(); }
     catch (x) { b.disabled = false; toast(errorText(x)); }
   }));
-  const ca = ctx.main.querySelector('#calert');
-  if (ca) {
-    const form = ca.querySelector('#cpick'); const res = ca.querySelector('#cp-res'); const inp = ca.querySelector('#cp-city');
-    ca.querySelector('[data-cpick]').addEventListener('click', () => { ca.querySelector('#cpick-open').hidden = true; form.hidden = false; inp.focus(); });
-    const subscribe = async (place, btn) => {
-      btn.disabled = true;
-      try { await api('/api/meeting-subs', { method: 'POST', body: { mode: 'live', country: place.country || '', city: place.city } }); try { sessionStorage.setItem(SUB_KEY, '1'); } catch { /* */ }
-        toast(tt(`Сообщим о новых встречах: ${place.city}`, `We will let you know about new meetings: ${place.city}`)); ctx.rerender(); }
-      catch (x) { btn.disabled = false; toast(errorText(x)); }
+  const pick = ctx.main.querySelector('#cpick');
+  if (pick) {
+    const inp = pick.querySelector('#cp-city'); const ul = pick.querySelector('#csugg');
+    const open = (btn) => { pick.hidden = false; if (btn && btn.hasAttribute('data-cpick')) btn.closest('#cpick-open').hidden = true; inp.focus(); };
+    ctx.main.querySelectorAll('[data-cpick], [data-cchange]').forEach((b) => b.addEventListener('click', () => open(b)));
+    let items = []; let active = -1; let timer = 0; let seq = 0;
+    const close = () => { ul.hidden = true; ul.innerHTML = ''; inp.setAttribute('aria-expanded', 'false'); inp.removeAttribute('aria-activedescendant'); active = -1; };
+    const choose = (p) => { if (!p) return; close(); ctx.navigate(base(p.country || '-', p.city) + qs({})); };
+    const draw = () => {
+      ul.innerHTML = items.length ? items.map((p, i) => `<li role="option" id="cs-${i}" aria-selected="${i === active}" class="${i === active ? 'on' : ''}" data-i="${i}"><b>${esc(p.city)}</b>${p.country ? `<span class="muted">, ${esc(p.country)}</span>` : ''}</li>`).join('')
+        : `<li class="cs-none small muted" role="option" aria-disabled="true">${esc(tt('Такого города нет в справочнике. Проверьте написание.', 'No such city in the directory. Check the spelling.'))}</li>`;
+      ul.hidden = false; inp.setAttribute('aria-expanded', 'true');
+      if (active >= 0) inp.setAttribute('aria-activedescendant', 'cs-' + active); else inp.removeAttribute('aria-activedescendant');
     };
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault(); const q = inp.value.trim(); if (!q) { inp.focus(); return; }
-      res.innerHTML = `<p class="small muted" style="margin:0">${esc(tt('Ищем…', 'Searching…'))}</p>`;
-      let list = []; try { list = (await api('/api/places/search?q=' + encodeURIComponent(q))).places; } catch { /* предложим как введено */ }
-      if (!list.length) list = [{ city: q.charAt(0).toUpperCase() + q.slice(1), country: '' }];
-      res.innerHTML = `${list.length > 1 ? `<p class="small muted" style="margin:0">${esc(tt('Выберите свой город:', 'Choose your city:'))}</p>` : ''}${list.map((p, i) => `<div class="row city-hit"><span class="grow"><b>${esc(p.city)}</b>${p.country ? `<span class="small muted">, ${esc(p.country)}</span>` : ''}</span>
-        <button class="btn yellow sm" type="button" data-csub="${i}">${esc(tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</button></div>`).join('')}`;
-      res.querySelectorAll('[data-csub]').forEach((b) => b.addEventListener('click', () => subscribe(list[Number(b.dataset.csub)], b)));
+    inp.addEventListener('input', () => {
+      clearTimeout(timer); const v = inp.value.trim(); if (v.length < 2) { close(); return; }
+      timer = setTimeout(async () => {
+        const my = ++seq; let r = [];
+        try { r = (await api('/api/places/search?suggest=1&q=' + encodeURIComponent(v))).places; } catch { r = []; }
+        if (my !== seq || !ctx.alive()) return; items = r; active = -1; draw();
+      }, 220);
     });
+    inp.addEventListener('keydown', (e) => {
+      if (ul.hidden || !items.length) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % items.length; draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + items.length) % items.length; draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(items[active >= 0 ? active : 0]); }
+      else if (e.key === 'Escape') close();
+    });
+    // выбор нажатием: pointerdown — чтобы поле не потеряло фокус раньше выбора
+    ul.addEventListener('pointerdown', (e) => { const li = e.target.closest('[data-i]'); if (!li) return; e.preventDefault(); choose(items[Number(li.dataset.i)]); });
   }
   ctx.main.querySelectorAll('[data-sub-off]').forEach((b) => b.addEventListener('click', async () => {
     try { await api(`/api/meeting-subs/${b.dataset.subOff}`, { method: 'DELETE' }); toast(tt('Подписка отключена', 'Alert turned off')); ctx.rerender(); } catch (x) { toast(errorText(x)); }

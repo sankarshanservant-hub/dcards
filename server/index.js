@@ -99,6 +99,7 @@ const Q = {
   // новый счёт, поэтому ещё и по адресу (с запасом для встречи, где все в одной сети)
   wsIpH: limits.win(HOUR, 20), wsIpD: limits.win(DAY, 60),
   subIpH: limits.win(HOUR, 40), subIpD: limits.win(DAY, 150),
+  placeIpM: limits.win(MIN, 60), placeIpH: limits.win(HOUR, 600), // подсказки городов при вводе (запрос на каждую букву)
 };
 const exchangeQuota = limits.guard((req) => [[Q.exIpH, req.ip], [Q.exIpD, req.ip], [Q.exWhoH, who(req)], [Q.exWhoD, who(req)]]);
 const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip]]);
@@ -107,6 +108,7 @@ const eagleQuota = limits.guard((req) => [[Q.eaIpH, req.ip], [Q.eaIpD, req.ip], 
 const eagleAnswerQuota = limits.guard((req) => [[Q.eaAnsIpH, req.ip], [Q.eaAnsIpD, req.ip]]);
 const postcardQuota = limits.guard((req) => [[Q.pcIpH, req.ip], [Q.pcIpD, req.ip], [Q.pcWhoH, who(req)], [Q.pcWhoD, who(req)]]);
 const workshopQuota = limits.guard((req) => (req.user ? [] : [[Q.wsIpH, req.ip], [Q.wsIpD, req.ip]]));
+const placeQuota = limits.guard((req) => [[Q.placeIpM, req.ip], [Q.placeIpH, req.ip]]);
 const subQuota = limits.guard((req) => (req.user ? [] : [[Q.subIpH, req.ip], [Q.subIpD, req.ip]]));
 const chooseQuota = limits.guard((req) => [[Q.chooseIp, req.ip], [Q.chooseWho, who(req)]]);
 const CODE_RE = /^DC-\d{4,6}$/;
@@ -346,7 +348,7 @@ r.get('/api/c/:slug/qr.:fmt(svg|png)', wrap(async (req, res) => {
 
 // ---------- встречи (публично) ----------
 // Справочник городов для подписки на новые встречи — открытый, только названия (без пояса и координат).
-r.get('/api/places/search', (req, res) => res.json({ places: places.search(String(req.query.q || '').slice(0, 80), String(req.query.country || '').slice(0, 80)) }));
+r.get('/api/places/search', placeQuota, (req, res) => res.json({ places: req.query.suggest ? places.suggest(String(req.query.q || '').slice(0, 80)) : places.search(String(req.query.q || '').slice(0, 80), String(req.query.country || '').slice(0, 80)) }));
 r.get('/api/meetings/places', (req, res) => res.json({ places: meetings.places(req.showDemo) }));
 r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ country: req.query.country, city: req.query.city, mode: req.query.mode, language: req.query.language, from: req.query.from }, req.showDemo) }));
 // Подписки на новые встречи (22.11.2026): аккаунт или гость (этот браузер)

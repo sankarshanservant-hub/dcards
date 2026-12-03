@@ -16,6 +16,9 @@ const ALIASES = [
   { key: 'питер', ru: 'Санкт-Петербург', cc: 'RU', tz: 'Europe/Moscow' },
   { key: 'спб', ru: 'Санкт-Петербург', cc: 'RU', tz: 'Europe/Moscow' },
   { key: 'мск', ru: 'Москва', cc: 'RU', tz: 'Europe/Moscow' },
+  // частое русское написание Чиангмая (03.12.2026: «Чангмай» не находился)
+  { key: 'чангмай', ru: 'Чиангмай', cc: 'TH', tz: 'Asia/Bangkok' },
+  { key: 'чиангмай', ru: 'Чиангмай', cc: 'TH', tz: 'Asia/Bangkok' },
 ];
 const COUNTRY_ALIASES = { сша: 'US', usa: 'US', us: 'US', америка: 'US', англия: 'GB', uk: 'GB', британия: 'GB', оаэ: 'AE', uae: 'AE', корея: 'KR', южнаякорея: 'KR', тайланд: 'TH', киргизия: 'KG', молдавия: 'MD', белоруссия: 'BY', чехия: 'CZ' };
 
@@ -60,7 +63,7 @@ function countryCode(country) {
 const option = (e, typed) => {
   const d = load();
   const sameKey = typed && e.keys.includes(cityKey(typed));
-  return { placeId: e.id, city: sameKey ? tidy(typed) : (e.ru || e.en), country: d.ruName(e.cc), cc: e.cc, timezone: e.tz, population: e.pop, lat: e.lat ?? null, lng: e.lng ?? null };
+  return { placeId: e.id, city: sameKey ? tidy(typed) : shown(e), country: d.ruName(e.cc), cc: e.cc, timezone: e.tz, population: e.pop, lat: e.lat ?? null, lng: e.lng ?? null };
 };
 const tidy = (s) => { const t = String(s).trim().replace(/\s+/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
@@ -112,6 +115,30 @@ function suggest(k, cc) {
   return out;
 }
 
+// Русские названия, которые в справочнике записаны устаревшими или разговорными (по id GeoNames).
+const NAME_FIX = { 524901: 'Москва', 520555: 'Нижний Новгород', 551487: 'Казань' };
+const shown = (e) => NAME_FIX[e.id] || e.ru || e.en;
+/**
+ * Подсказки при вводе города (03.12.2026): по началу названия во всём справочнике, крупные города первыми.
+ * Название — то, что совпало с вводом (русское или английское); иначе — русское из справочника.
+ * → [{ city, country }] без повторов, не больше limit.
+ */
+function suggest(q, limit = 6) {
+  const k = cityKey(q); if (!k || k.length < 2) return [];
+  const d = load(); const hits = []; const seen = new Set();
+  const extra = [...d.byId.values()].filter((e) => e.alias);
+  for (const e of [...extra, ...d.entries]) { if (seen.has(e.id) || !e.keys.some((x) => x.startsWith(k))) continue; seen.add(e.id); hits.push(e); }
+  hits.sort((a, b) => (Number(!!b.alias) - Number(!!a.alias)) || (b.keys.includes(k) - a.keys.includes(k)) || (b.pop - a.pop));
+  const out = []; const names = new Set();
+  for (const e of hits) {
+    const fixed = NAME_FIX[e.id];
+    const city = fixed && cityKey(fixed).startsWith(k) ? fixed : cityKey(e.ru || '').startsWith(k) ? e.ru : cityKey(e.en || '').startsWith(k) ? e.en : shown(e);
+    const item = { city, country: d.ruName(e.cc) }; const key = cityKey(item.city) + '|' + item.country;
+    if (names.has(key)) continue; names.add(key); out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
 /**
  * Город для подписки «сообщить о встрече в моём городе» — во всём справочнике, а не только среди городов со встречами.
  * Название — как ввёл человек (справочник местами хранит устаревшие русские имена); страна — из справочника.
@@ -124,4 +151,17 @@ function search(city, country = '') {
   return list.map((p) => ({ city: p.city, country: p.country })).filter((p) => { const k = p.city + '|' + p.country; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-module.exports = { resolve, countryCode, load, search };
+/**
+ * Один ли это город (03.12.2026): «Чиангмай», «Чианг-Май» и «Chiang Mai» — один город. Сначала сравнение написаний,
+ * затем — по записи справочника (тот же id GeoNames). Нужен фильтру встреч и подпискам на город.
+ */
+const placeIdOf = (city) => { const r = resolve({ city }); return r.status === 'ok' && r.place.placeId ? r.place.placeId : null; };
+function sameCity(a, b) {
+  const ka = cityKey(a); const kb = cityKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ia = placeIdOf(a); const ib = placeIdOf(b);
+  return !!ia && ia === ib;
+}
+
+module.exports = { resolve, countryCode, load, search, suggest, sameCity };
