@@ -16,7 +16,15 @@ const db = require('../server/db');
 const config = require('../server/config');
 
 let server; let base; let origin;
+// Перед первой подачей автор отмечает все разделы «Кратких критериев» (03.12.2026).
+const criteriaRead = new Set();
+async function readCriteria(cookie) {
+  if (criteriaRead.has(cookie)) return; criteriaRead.add(cookie);
+  const { sections } = await (await fetch(base + '/api/author/criteria')).json();
+  for (const s of sections) await fetch(base + '/api/author/criteria/' + s.key, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: origin }, body: JSON.stringify({ read: true }) });
+}
 async function call(method, url, body, { cookie, form } = {}) {
+  if (method === 'POST' && url === '/api/artist/works' && cookie) await readCriteria(cookie);
   const headers = { Origin: origin };
   if (body) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
@@ -29,7 +37,7 @@ async function login(email, name) {
   const r2 = await call('POST', '/api/auth/verify', { email, code: r1.json.demoCode, name });
   return { cookie: r2.cookie, user: r2.json.user };
 }
-const png = (c) => sharp({ create: { width: 700, height: 1200, channels: 3, background: c } }).png().toBuffer();
+const png = (c) => sharp({ create: { width: 1050, height: 1800, channels: 3, background: c } }).png().toBuffer();
 async function form(fields, files = []) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.append(k, v);
