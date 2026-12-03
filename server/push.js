@@ -50,7 +50,8 @@ const KIND_CAT = { exchange_round: 'exchanges', exchange_answered: 'exchanges', 
   registration: 'meetings', registrations: 'meetings', meeting_new: 'meetings', application: 'applications',
   work_published: 'works', work_returned: 'works', work_rejected: 'works', collection_removed: 'collection', collection_updated: 'collection',
   curator_queue: 'curation', curator_discuss: 'curation', curator_outcome: 'curation', admin_application: 'admin', admin_recommendation: 'admin', meeting_admin: 'admin',
-  direct: 'direct', direct_admin: 'direct' };
+  direct: 'direct', direct_admin: 'direct',
+  review_request: 'curation', review_result: 'works', appeal_result: 'works', review_admin: 'admin', appeal_new: 'admin' };
 const prefsOf = (userId) => {
   const p = db.prepare('SELECT * FROM notify_prefs WHERE user_id = ?').get(userId);
   const out = { enabled: p ? !!p.enabled : true };
