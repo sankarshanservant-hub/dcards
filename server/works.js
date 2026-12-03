@@ -10,6 +10,8 @@ const db = require('./db');
 const terms = require('./terms');
 const config = require('./config');
 const cards = require('./cards');
+const authorImage = require('./author-image');
+const authorGuide = require('./author-guide');
 const mediaUrl = (kind, file) => `${require('./site').base()}/media/works/${kind}/${file}`;
 
 const PLACEHOLDER_CRITERIA = 5;
@@ -110,6 +112,11 @@ async function submit(artist, files, { termsAccepted, termsVersion, notes = [], 
   }
   if (terms.active() && !consent) return { error: 'terms_required' };
   if (!files.length) return { error: 'no_images' };
+  // первая подача — после прочтения всех разделов «Кратких критериев»; дальше ознакомление не сбрасывается
+  if (!authorGuide.canSubmit(artist.id)) return { error: 'criteria_required', progress: authorGuide.progress(artist.id) };
+  // требования к файлу (JPEG/PNG, до 10 МБ, от 1050 × 1800, 7 : 12) — до обработки: неподходящая работа не сохраняется
+  const bad = await authorImage.checkAll(files);
+  if (bad.length) return { error: bad[0].error, file: bad[0].name, width: bad[0].width, height: bad[0].height, bad };
   const processed = [];
   const failed = [];
   // по два файла одновременно: быстрее, чем по одному, и без лишней нагрузки на сервер
@@ -144,6 +151,7 @@ async function proposeReplacement(artist, cardCode, file, { termsAccepted, terms
   let consent = null;
   if (terms.active()) { const c = terms.check(artist, consentId, 'replacement'); if (c.error) return c; consent = c.consent; }
   else if (!termsAccepted || termsVersion !== config.termsVersion) return { error: 'terms_required' };
+  const chk = await authorImage.check(file.buffer); if (chk.error) return { error: chk.error, file: String(file.originalname || '').slice(0, 120), width: chk.width, height: chk.height };
   const img = await cards.processImage(file.buffer, file.originalname, 'works');
   const id = db.transaction(() => {
     const ed = consent ? terms.byId(consent.edition_id) : null;
@@ -167,6 +175,7 @@ async function addVersion(artist, workId, file, note = '', consentId = null) {
   if (!['needs_changes', 'submitted'].includes(w.status)) return { error: 'not_editable', status: w.status };
   let consent = null;
   if (terms.active()) { const c = terms.check(artist, consentId, 'resubmit'); if (c.error) return c; consent = c.consent; }
+  const chk = await authorImage.check(file.buffer); if (chk.error) return { error: chk.error, file: String(file.originalname || '').slice(0, 120), width: chk.width, height: chk.height };
   const img = await cards.processImage(file.buffer, file.originalname, 'works');
   db.transaction(() => {
     const n = q.lastVersion.get(workId).n + 1;

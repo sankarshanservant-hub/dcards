@@ -5,7 +5,10 @@ const sharp = require('sharp');
 const db = require('./db');
 const config = require('./config');
 
-const FULL_HEIGHT = 1600;
+// экранная версия (03.12.2026): до 2400 по высоте — рекомендуемый 1400 × 2400 виден при увеличении без растяжения;
+// уже опубликованные карты не пересчитываются (их full остаётся прежним)
+const FULL_HEIGHT = 2400;
+const FULL_QUALITY = 87;
 const THUMB_WIDTH = 360;
 const site = require('./site');
 
@@ -57,7 +60,7 @@ function mediaInfo(file) {
 }
 
 /**
- * Готовит экранные версии изображения: full (по высоте 1600) и thumb (по ширине 360), исходник хранится отдельно.
+ * Готовит экранные версии изображения: full (по высоте до 2400) и thumb (по ширине 360), исходник хранится отдельно.
  * dir — подпапка в media ('' для карт, 'works' для работ на рассмотрении).
  */
 async function processImage(buffer, originalName = '', dir = '') {
@@ -73,7 +76,7 @@ async function processImage(buffer, originalName = '', dir = '') {
   const src = sharp(buffer).rotate().toColorspace('srgb');
   const [, full] = await Promise.all([
     fs.promises.writeFile(path.join(base, 'originals', original), buffer),
-    src.clone().resize({ height: FULL_HEIGHT, withoutEnlargement: true }).webp({ quality: 84 }).toFile(path.join(base, 'full', name)),
+    src.clone().resize({ height: FULL_HEIGHT, withoutEnlargement: true }).webp({ quality: FULL_QUALITY }).toFile(path.join(base, 'full', name)),
     src.clone().resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(base, 'thumb', name)),
   ]);
   return { full: name, thumb: name, original, width: full.width, height: full.height };

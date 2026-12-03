@@ -11,7 +11,8 @@ const collections = require('./collections');
 function placeholder(i, label = 'ДЕМО') {
   const hues = [[30, 64, 175], [180, 83, 9], [21, 128, 61], [147, 51, 234], [190, 18, 60], [8, 145, 178]];
   const [r, g, b] = hues[i % hues.length];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="700" height="1200">
+  // 1050 × 1800 — минимум требований к работе (7 : 12), рисунок задан в координатах 700 × 1200
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="1800" viewBox="0 0 700 1200">
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="rgb(${r},${g},${b})"/><stop offset="1" stop-color="#0f1430"/></linearGradient></defs>
     <rect width="700" height="1200" fill="url(#g)"/>
     <circle cx="350" cy="520" r="${150 + (i % 3) * 40}" fill="rgba(255,255,255,0.12)"/>
@@ -29,6 +30,9 @@ async function seed() {
   auth.demoUser('admin');
   if (db.prepare('SELECT COUNT(*) AS n FROM works WHERE is_demo = 1').get().n) return { already: true };
 
+  // демо-автор прочитал «Краткие критерии» (условие первой подачи)
+  const authorGuide = require('./author-guide');
+  for (const k of authorGuide.KEYS) authorGuide.mark(artist.id, k, true);
   // Отправка из пяти работ: три одобрены, две возвращены на доработку (пример из задания).
   const files = [];
   for (let i = 0; i < 5; i++) files.push({ buffer: await placeholder(i), originalname: `demo-${i + 1}.png` });

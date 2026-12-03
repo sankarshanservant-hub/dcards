@@ -1894,3 +1894,23 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 .g-turn { margin: 4px 0 0; font-size: 1.05rem; }
 .on-declined { margin: 4px 0 0; }
 .on-declined .link-btn { font-weight: 600; }
+/* 03.12 авторы: критерии и гайд */
+.ag-dl { display: grid; gap: 8px; justify-items: start; }
+.ag-prog { align-items: center; gap: 8px; }
+.ag-page .chapter .ch-body p { line-height: 1.55; }
+.ag-page .chapter .ch-body ul { margin: 8px 0 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.ag-doc { display: grid; gap: 10px; line-height: 1.6; overflow-wrap: anywhere; }
+.ag-doc p { margin: 0; }
+.ag-doc .ag-title { margin: 0 0 4px; }
+.ag-doc h2.ag-part { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--border); }
+.ag-doc h3 { margin: 16px 0 0; font-size: 1.15rem; }
+.ag-doc h4 { margin: 12px 0 0; font-size: 1.02rem; }
+.ag-doc h5 { margin: 8px 0 0; font-size: 1rem; font-weight: 700; }
+.ag-doc [id] { scroll-margin-top: 84px; }
+.ag-doc [id]:focus { outline: none; }
+.ag-list { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+.ag-fig { margin: 4px 0; }
+.ag-fig img { display: block; width: min(100%, 360px); height: auto; border-radius: 14px; }
+.ag-toc ol { margin: 6px 0 0; padding-left: 1.2em; }
+.ag-cta { display: grid; gap: 6px; justify-items: start; margin: 4px 0; }
+.up-errs { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
