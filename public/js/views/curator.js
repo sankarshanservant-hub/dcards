@@ -26,7 +26,8 @@ export async function queue(ctx) {
   const DEC = { withdrawn: tt('Снята автором с рассмотрения', 'Withdrawn by the author'), recommended: tt('Рекомендована к публикации', 'Recommended for publication'), published: tt('Опубликована', 'Published'), approved: tt('Опубликована', 'Published'), needs_changes: tt('Возвращена на доработку', 'Returned for changes'), rejected: tt('Отклонена', 'Declined') };
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Кабинет куратора', 'Curator space'))}</h1></div>
-    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/curators')}">${ic.chat}<span>${esc(tt('Чат кураторов', 'Curators’ chat'))}</span></a></div>
+    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/curators')}">${ic.chat}<span>${esc(tt('Чат кураторов', 'Curators’ chat'))}</span></a>
+      <a class="btn light sm" href="${u('/curator/stories')}"><span>${esc(tt('Истории', 'Stories'))}</span><span class="room-badge" data-st-count hidden></span></a></div>
     <nav class="cur-tabs" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}"><span>${esc(tt(ru, en))}</span><b class="n">${n}</b></a>`).join('')}</nav>
     <div><h2 style="margin:0">${esc(head[0])}</h2><p style="margin:4px 0 0;font-weight:600">${esc(head[1])}</p><p class="small muted" style="margin:2px 0 0">${esc(head[2])}</p></div>
     ${placeholders ? `<div class="notice demo small">${esc(tt('Формулировки критериев ещё не утверждены — их вносит администрация в разделе «Критерии».', 'The criteria wording has not been approved yet — the administration adds it under “Criteria”.'))}</div>` : ''}
@@ -40,6 +41,8 @@ export async function queue(ctx) {
           <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? tt('решение', 'decided') : tt('обновлено', 'updated'))} ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
       : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
   </div>`;
+  // «Истории»: новых на проверку + историй с жалобами (общий серверный счёт)
+  api('/api/curation/stories/counts').then((c) => { const b = ctx.main.querySelector('[data-st-count]'); const n = (c.new || 0) + (c.complaints || 0); if (b && n) { b.hidden = false; b.textContent = String(n); } }).catch(() => {});
 }
 
 export async function review(ctx, id) {

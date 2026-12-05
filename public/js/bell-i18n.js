@@ -8,6 +8,11 @@ const NAME = (n) => ({ 'Друг': 'Your friend', 'Собеседник': 'Your 
 const DEFAULT_Q = { 'что ты здесь видишь?': 'what do you see here?', 'что тебе откликается в этой карте?': 'what resonates with you in this card?' };
 
 const TITLES = [
+  [/^Новые истории ждут проверки$/, () => 'New stories are waiting for review'],
+  [/^Новые истории проверены$/, () => 'New stories have been reviewed'],
+  [/^Жалобы на истории$/, () => 'Complaints about stories'],
+  [/^Жалобы на истории рассмотрены$/, () => 'Complaints about stories have been reviewed'],
+  [/^Предупреждение по вашей истории к карте №(\d+)$/, (m) => `A moderator's note on your story for card No. ${m[1]}`],
   [/^Друг ответил на карту$/, () => 'Your friend answered the card'],
   [/^Друг ответил в «Глаз-алмазе»$/, () => 'Your friend answered in Eagle Eye'],
   [/^Друг ответил$/, () => 'Your friend answered'],
