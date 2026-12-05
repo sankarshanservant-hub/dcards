@@ -23,6 +23,8 @@ import * as pc from './views/postcard.js';
 import * as solo from './views/solo.js';
 import * as msgs from './views/messages.js';
 import * as ws from './views/workshops.js';
+import * as stv from './views/stories.js';
+import * as cst from './views/curator-stories.js';
 import * as rsn from './reasons-ui.js';
 import * as ag from './views/author-guide.js';
 
@@ -105,6 +107,9 @@ const routes = [
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
+  [/^\/stories\/?$/, stv.page],
+  [/^\/stories\/(DC-\d{4,6})\/?$/, stv.card],
+  [/^\/curator\/stories\/?$/, cst.page],
 ];
 
 const appPath = () => location.pathname.slice(BASE.length) || '/';
@@ -133,6 +138,8 @@ const PARENTS = [
   [/^\/admin\/./, '/admin', 'Кабинет администратора', 'Admin space'],
   [/^\/me\/messages/, '/me', 'Профиль', 'Profile'],
   [/^\/workshops/, '/artist/about', 'Для авторов', 'For authors'],
+  [/^\/stories\/DC-/, '/stories', 'Карты с историями', 'Cards with stories'],
+  [/^\/curator\/stories/, '/curator', 'Кабинет куратора', 'Curator space'],
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
@@ -376,8 +383,9 @@ function openMenu() {
     ${mi('/library', ic.cards, 'Галерея карт', 'Card gallery')}
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
+    ${mi('/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
     ${mi('/about', ic.book || ic.cards, 'О проекте', 'About the project')}
-    ${mi('/start#join', ic.people, 'Участвовать в проекте', 'Take part in the project')}
+    ${mi('/stories', ic.chats, 'Карты с историями', 'Cards with stories')}
     ${s ? `<div class="sec">${esc(tt('Моё', 'Mine'))}</div>
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
       ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}

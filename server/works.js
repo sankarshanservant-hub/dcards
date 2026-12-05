@@ -366,11 +366,13 @@ function adminDecide(admin, workId, { action, criteria = [], reasons: reasonNums
         .run(v.image_full, v.image_thumb, v.image_original, v.width, v.height, card.id);
       db.prepare('UPDATE works SET card_id = ? WHERE id = ?').run(card.id, w.id);
       cardCode = card.code; after.push(() => require('./collection').updated(q.card.get(card.id), w.id));
+      after.push(() => require('./stories').publishFromWork(w.id, card.id));
     } else {
       const card = cards.insertCard({ author: authorName, image_full: v.image_full, image_thumb: v.image_thumb, image_original: v.image_original,
         width: v.width, height: v.height, artist_id: w.artist_id, is_demo: w.is_demo, source: 'work' });
       db.prepare('UPDATE works SET card_id = ? WHERE id = ?').run(card.id, w.id);
       cardCode = card.code; after.push(() => require('./collection').added(q.card.get(card.id)));
+      after.push(() => require('./stories').publishFromWork(w.id, card.id)); // история создания из подачи — один раз, при публикации
     }
     q.setStatus.run('published', w.id);
     const info = q.log.run(w.id, v.n, admin.id, 'approve', '[]', String(comment).slice(0, 2000), type, null);

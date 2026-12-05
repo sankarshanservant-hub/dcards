@@ -9,6 +9,7 @@ import { inviteHtml } from './workshops.js';
 import * as rui from '../reasons-ui.js';
 import { mountSections, downloadHtml } from './author-guide.js';
 import { checkImageFile, UPLOAD_HINT, MAX_BATCH_BYTES } from '../author-image.js';
+import { mountCreation } from './stories.js';
 
 // Причины решения — из единого справочника (03.12.2026): номер, название, пояснение, «Подробнее в гайде».
 const reasonsHtml = (d) => (d ? rui.reasonsHtml(d.criteria) + rui.detailsHtml(d.details) : '')
@@ -55,6 +56,7 @@ export async function cabinet(ctx) {
     <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
       <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a>
       <span class="small muted" style="max-width:34em">${esc(tt('При возврате на доработку вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</span></div>
+    ${inviteHtml()}
     <span id="works"></span>
     ${!data.works.length && !data.cards.length ? `<p class="empty">${esc(tt('Вы ещё не предлагали иллюстраций.', 'You have not suggested any illustrations yet.'))}</p>` : ''}
     ${group(tt('Нужно доработать', 'Needs changes'), need)}
@@ -148,6 +150,7 @@ const TERMS_KEY = 'dc_terms_ok';
 export async function submit(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Чтобы подать работы, войдите по email: имя и email, без пароля.', 'To submit works, sign in with email: name and email, no password.'));
   let step = 1; let files = []; let result = null; let fileErrs = [];
+  let storyTexts = []; // необязательная история создания к каждому файлу (по порядку) — публикуется вместе с картой
   let accepted = false; try { accepted = localStorage.getItem(TERMS_KEY) === session.config.termsVersion; } catch { /* */ }
   // Новая редакция соглашения (25.11.2026): включается только после публикации администрацией. Администрация видит
   // предпросмотр по ?terms=preview — согласие в предпросмотре не записывается.
@@ -222,6 +225,10 @@ export async function submit(ctx) {
         <p style="margin:0">${esc(tt('Отправьте работу и дождитесь решения.', 'Send your work and wait for the decision.'))}</p>
         ${thumbs(false)}
         <p class="small muted" style="margin:0">${esc(tt('Автор в карточке:', 'Author name on cards:'))} <b>${esc(session.user.publicName)}</b></p>
+        <details class="st-sub" ${storyTexts.some((x) => x && x.trim()) ? 'open' : ''}><summary>${esc(tt('Добавить историю к карте', 'Add a story to the card'))} <span class="small muted">· ${esc(tt('по желанию', 'optional'))}</span></summary>
+          <p class="small muted" style="margin:6px 0">${esc(tt('Расскажите, что вдохновило вас на эту карту или как она появилась.', 'Tell what inspired you to make this card or how it came about.'))} ${esc(tt('Её увидят в «Картах с историями» только после публикации карты.', 'It will appear in “Cards with stories” only after the card is published.'))}</p>
+          ${files.map((f, i) => `<label class="field small" for="sst-${i}">${files.length > 1 ? esc(f.name) : esc(tt('История создания', 'How it was made'))}</label><textarea id="sst-${i}" data-sst="${i}" rows="4" maxlength="6000" ${busy ? 'disabled' : ''}>${esc(storyTexts[i] || '')}</textarea>`).join('')}
+        </details>
         ${busy ? `<div class="upl" role="status" aria-live="polite"><div class="upl-bar"><i style="width:${send.state === 'processing' ? 100 : pct}%"></i></div>
           <span class="small">${esc(send.state === 'uploading' ? tt(`Загрузка файлов: ${pct}%`, `Uploading files: ${pct}%`) : tt('Файлы получены, сервер готовит изображения…', 'Files received, the server is preparing the images…'))}</span></div>` : ''}
         ${send.state === 'error' ? `<div class="notice small" role="alert"><b>${esc(tt('Не отправлено.', 'Not sent.'))}</b> ${esc(send.error)} ${esc(tt('Файлы на месте — можно повторить: вторая подача не создастся.', 'Your files are still here — you can retry: no duplicate submission will be created.'))}</div>` : ''}
@@ -266,12 +273,14 @@ export async function submit(ctx) {
       }
       files = files.concat(added); send.key = null; draw();
     };
-    const pv = $('#prev'); if (pv) pv.onclick = (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(Number(r.dataset.rm), 1); fileErrs = []; send.key = null; draw(); } };
+    const pv = $('#prev'); if (pv) pv.onclick = (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(Number(r.dataset.rm), 1); storyTexts.splice(Number(r.dataset.rm), 1); fileErrs = []; send.key = null; draw(); } };
+    ctx.main.querySelectorAll('[data-sst]').forEach((t) => t.addEventListener('input', () => { storyTexts[Number(t.dataset.sst)] = t.value; }));
     const sd = $('#send');
     if (sd) sd.onclick = async () => {
       if (!send.key) send.key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
       const fd = new FormData();
       for (const f of files) fd.append('images', f);
+      if (storyTexts.some((x) => x && x.trim())) files.forEach((_, i) => fd.append('stories', storyTexts[i] || ''));
       fd.append('termsAccepted', String(accepted)); fd.append('termsVersion', session.config.termsVersion); fd.append('clientKey', send.key);
       if (consentId) fd.append('consentId', String(consentId));
       Object.assign(send, { state: 'uploading', progress: 0, error: '' }); draw();
@@ -281,7 +290,7 @@ export async function submit(ctx) {
           send.progress = p; if (p >= 1 && send.state === 'uploading') { send.state = 'processing'; draw(); }
           else if (p - last > 0.04) { last = p; draw(); }
         });
-        files = []; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear(); draw(); window.scrollTo(0, 0);
+        files = []; storyTexts = []; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear(); draw(); window.scrollTo(0, 0);
       } catch (x) {
         // редакция изменилась или согласие не принято — вернуть к условиям: прежнее согласие к новой редакции не привязывается
         if (ed && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
@@ -326,9 +335,12 @@ export async function work(ctx, id) {
       </div>
       <div class="stack"><h3>${esc(tt('Версии', 'Versions'))}</h3><div class="compare">${w.versions.slice().reverse().map((v) => `<figure><img src="${esc(v.thumb)}" data-full="${esc(v.full)}" data-w="${v.width}" data-h="${v.height}" alt=""><figcaption>${esc(tt('Версия', 'Version'))} ${v.n}${v.note ? ' · ' + esc(v.note) : ''}</figcaption></figure>`).join('')}</div></div>
     </div>
+    <div id="st-creation"></div>
     <h3>${esc(tt('История', 'History'))}</h3>
     <div class="list">${w.history.map((h) => historyRow(h)).join('')}</div>
   </div>`;
+  // история создания (необязательно): до публикации карты — у работы, после — в «Картах с историями»
+  if (w.artistId === session.user.id && !['rejected', 'withdrawn'].includes(w.status)) { const h = ctx.main.querySelector('#st-creation'); if (h) mountCreation(h, id); }
   ctx.main.querySelectorAll('.compare img').forEach((img) => img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' })));
   wireAuthor(ctx, id);
   const vf = ctx.main.querySelector('#vf');
