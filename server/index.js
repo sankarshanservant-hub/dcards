@@ -102,6 +102,9 @@ const Q = {
   placeIpM: limits.win(MIN, 60), placeIpH: limits.win(HOUR, 600), // подсказки городов при вводе (запрос на каждую букву)
   // изображения к работе (исходники автора, источник сходства) — по человеку
   wfWhoH: limits.win(HOUR, 30), wfWhoD: limits.win(DAY, 120),
+  // истории к картам: публикации и правки — по человеку и адресу; жалобы — по человеку/браузеру и адресу
+  stWhoH: limits.win(HOUR, 30), stWhoD: limits.win(DAY, 100), stIpH: limits.win(HOUR, 120),
+  scWhoH: limits.win(HOUR, 20), scIpH: limits.win(HOUR, 60),
 };
 const exchangeQuota = limits.guard((req) => [[Q.exIpH, req.ip], [Q.exIpD, req.ip], [Q.exWhoH, who(req)], [Q.exWhoD, who(req)]]);
 const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip]]);
@@ -406,9 +409,43 @@ r.post('/api/artist/works', auth.requireUser, artistUpload.array('images', 20), 
   const notes = [].concat(req.body.notes || []);
   const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, consentId: req.body.consentId });
   if (!result.error) auth.grant(req.user.id, 'artist');
+  // необязательная история создания к каждой карте (по порядку файлов) — хранится у работы, публична только после публикации карты
+  if (!result.error && !result.repeated && !(result.failed && result.failed.length)) { const st = [].concat(req.body.stories || []); if (st.some((x) => String(x || '').trim())) safe(() => stories.attachToWorks(req.user, result.ids, st)); }
   if (!result.error && !result.repeated) safe(() => events.worksQueued(!!req.user.is_demo, req.user.id));
   out(res, result, 201);
 }));
+// ---------- «Карты с историями» (05.12.2026): публичное чтение, публикация вошедшим, общая проверка кураторами ----------
+const stories = require('./stories');
+const ID_RE = /^\d{1,12}$/;
+const storyQuota = limits.guard((req) => [[Q.stWhoH, who(req)], [Q.stWhoD, who(req)], [Q.stIpH, req.ip]]);
+const complaintQuota = limits.guard((req) => [[Q.scWhoH, who(req)], [Q.scIpH, req.ip]]);
+r.get('/api/stories', (req, res) => res.json({ cards: stories.listCards(req.showDemo) }));
+r.get('/api/stories/mine', auth.requireUser, (req, res) => res.json({ stories: stories.mine(req.user) }));
+r.get('/api/stories/:code', (req, res) => { if (!CODE_RE.test(req.params.code)) return bad(res, 'not_found', 404); out(res, stories.cardStories(req.params.code, req.showDemo, req.user)); });
+r.post('/api/stories', auth.requireUser, storyQuota, (req, res) => { const b = req.body || {}; if (!CODE_RE.test(String(b.code || ''))) return bad(res, 'not_found', 404); out(res, stories.create(req.user, { code: b.code, text: b.text, clientId: b.clientId, creation: b.creation === true }), 201); });
+r.patch('/api/stories/:id', auth.requireUser, storyQuota, (req, res) => { if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404); out(res, stories.edit(req.user, req.params.id, (req.body || {}).text)); });
+r.delete('/api/stories/:id', auth.requireUser, (req, res) => { if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404); out(res, stories.remove(req.user, req.params.id)); });
+r.post('/api/stories/:id/complaints', complaintQuota, (req, res) => {
+  if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404);
+  const reporter = req.user ? 'u' + req.user.id : req.visitor ? 'v' + req.visitor : null;
+  if (!reporter) return bad(res, 'bad_visitor');
+  out(res, stories.complain(reporter, req.params.id, (req.body || {}).reason, req.showDemo), 201);
+});
+r.get('/api/artist/works/:id/story', auth.requireUser, (req, res) => { if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404); out(res, stories.workStory(req.user, req.params.id)); });
+r.put('/api/artist/works/:id/story', auth.requireUser, storyQuota, (req, res) => { if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404); out(res, stories.saveWorkStory(req.user, req.params.id, (req.body || {}).text)); });
+// кураторы (и администрация): общая очередь, жалобы, архив; действия — независимые, результат общий
+const storyStaff = auth.requireRole('curator');
+const staffDemo = (req) => req.showDemo || !!req.user.is_demo;
+r.get('/api/curation/stories', storyStaff, (req, res) => res.json(stories.staffList(['new', 'complaints', 'checked'].includes(req.query.tab) ? req.query.tab : 'new', staffDemo(req), req.query.filter === 'hidden' ? 'hidden' : '')));
+r.get('/api/curation/stories/counts', storyStaff, (req, res) => res.json(stories.counts(staffDemo(req))));
+r.get('/api/curation/stories/:id/log', storyStaff, (req, res) => { if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404); res.json({ log: stories.logOf(req.params.id) }); });
+r.post('/api/curation/stories/:id/:action(check|hide|restore|warn|close_complaints)', storyStaff, (req, res) => {
+  if (!ID_RE.test(req.params.id)) return bad(res, 'not_found', 404);
+  const b = req.body || {};
+  const r0 = stories.moderate(req.user, req.params.id, req.params.action, { reason: b.reason, key: b.key, rev: b.rev == null ? null : Number(b.rev) });
+  if (r0.error === 'stale') return res.status(409).json(r0);
+  out(res, r0);
+});
 r.post('/api/artist/works/:id/versions', auth.requireUser, artistUpload.single('image'), wrap(async (req, res) => {
   if (!req.file) return bad(res, 'no_image');
   const r0 = await works.addVersion(req.user, Number(req.params.id), req.file, req.body.note, req.body.consentId);

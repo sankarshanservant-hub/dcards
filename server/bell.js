@@ -30,12 +30,14 @@ function onPush(fn) { pushHook = fn; }
 const PUSH_TITLE = { exchange_answered: ['Друг ответил', 'Your friend answered'], eagle_answered: ['Друг ответил', 'Your friend answered'] };
 /** Нейтральные тексты для экрана блокировки — без имён, ответов и причин. */
 const PUSH_TEXT = {
+  curator_stories: 'Новые истории ждут проверки', curator_story_complaints: 'Жалобы на истории', story_warning: 'Сообщение модератора о вашей истории',
   exchange_answered: 'Открой, чтобы сравнить ваши ответы', eagle_answered: 'Открой, чтобы сравнить ваши ответы', story_proposed: 'Вам предложили поделиться ответами в сторис', story_agreed: 'Друг согласился поделиться в сторис',
   work_published: 'Решение по вашей работе', work_returned: 'Решение по вашей работе', work_rejected: 'Решение по вашей работе',
   review_result: 'Решение по вашей работе', appeal_result: 'Решение по вашей работе', review_request: 'Работа на повторной проверке', review_admin: 'Задача администратора', appeal_new: 'Задача администратора',
   application: 'Новости по вашей заявке', registration: 'Новости по вашей записи на встречу', meeting_new: 'Новая встреча Dialogue Flow', collection_removed: 'Карта удалена из коллекции — проверьте свои материалы',
 };
 const PUSH_TEXT_EN = {
+  curator_stories: 'New stories are waiting for review', curator_story_complaints: 'Complaints about stories', story_warning: 'A moderator message about your story',
   exchange_answered: 'Open to compare your answers', eagle_answered: 'Open to compare your answers', story_proposed: 'You were invited to share your answers in Instagram Stories', story_agreed: 'Your friend agreed to share in Instagram Stories',
   work_published: 'A decision on your work', work_returned: 'A decision on your work', work_rejected: 'A decision on your work',
   review_result: 'A decision on your work', appeal_result: 'A decision on your work', review_request: 'A work is being re-reviewed', review_admin: 'An administrator task', appeal_new: 'An administrator task',

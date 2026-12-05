@@ -1954,3 +1954,37 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 .ag-toc ol { margin: 6px 0 0; padding-left: 1.2em; }
 .ag-cta { display: grid; gap: 6px; justify-items: start; margin: 4px 0; }
 .up-errs { margin: 0; padding-left: 1.2em; display: grid; gap: 4px; }
+/* 05.12 карты с историями */
+.st-page { gap: 14px; }
+.st-list .st-tile { text-decoration: none; color: inherit; }
+.st-count { position: absolute; left: 6px; bottom: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(8, 12, 28, .78); color: #fff; font-size: .78rem; font-weight: 600; }
+.st-card { margin: 0; display: grid; gap: 6px; justify-items: center; }
+.st-card img { width: auto; max-width: 100%; max-height: min(78vh, 720px); height: auto; object-fit: contain; border-radius: 14px; }
+.st-items { display: grid; gap: 12px; }
+.st-item { padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); scroll-margin-top: 90px; }
+.st-item.creation { border-color: var(--accent); }
+.st-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: baseline; font-size: .9rem; }
+.st-head time { color: var(--text-2); }
+.st-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.st-acts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.st-acts .muted { color: var(--text-2); }
+.st-creation { border-color: var(--accent); color: var(--accent-text); }
+.st-rule { margin: 0; color: var(--text-2); }
+.st-pop { position: fixed; inset: 0; z-index: 210; background: rgba(4, 8, 20, .7); display: grid; place-items: center; padding: 12px; }
+.st-pop-in { width: min(760px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); color: var(--text); border-radius: 16px; padding: 0 16px 16px; display: grid; gap: 10px; }
+.st-bar { position: sticky; top: 0; z-index: 1; background: var(--surface); display: flex; justify-content: space-between; align-items: center; padding: 12px 0 6px; }
+.st-pop-in input[type=search], .st-pop-in textarea { width: 100%; font-size: 16px; }
+.st-grid { max-height: none; }
+.st-chosen { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.st-chosen img { width: 72px; height: auto; border-radius: 8px; }
+.st-sub summary { cursor: pointer; font-weight: 600; }
+.st-sub textarea { width: 100%; }
+.st-work textarea { width: 100%; }
+.st-mods { display: grid; gap: 12px; }
+.st-mod { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.st-mod.hidden { opacity: .85; border-style: dashed; }
+.st-mod-thumb img { width: 64px; height: auto; border-radius: 8px; display: block; }
+.st-mod-body { min-width: 0; display: grid; gap: 6px; }
+.st-mod-acts { gap: 8px; flex-wrap: wrap; }
+.st-compl ul, .st-log ul { margin: 4px 0 0; padding-left: 1.2em; }
+.st-reason textarea { width: 100%; }
