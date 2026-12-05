@@ -201,12 +201,14 @@ export async function cardPage(ctx, code) {
 
 // ---------- «Знакомство с Dialogue Cards» (21.11.2026): единая страница о проекте ----------
 // Раскрывающиеся «Что такое Dialogue Cards?» и «Что такое Dialogue Flow?», завершающая подпись и блоки участия.
-// Входы: /start — с начала, /start#join — сразу у «Хотите присоединиться…», /start#flow — открыт блок о Dialogue Flow.
+// Входы: /start — с начала, /start#join — сразу у «Как принять участие», /start#flow — открыт блок о Dialogue Flow.
 // Прежние адреса /about и /about/flow ведут сюда же.
 export async function start(ctx) {
+  // «Как принять участие» (05.12.2026): подача иллюстрации, фасилитация и онлайн-занятия обязательны; кураторство сохранено.
   const more = [
-    ['/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
-    ['/facilitator/about', ic.people, 'Провести встречу', 'Host a meeting', 'Узнайте, как проводить встречи Dialogue Flow', 'Find out how to host Dialogue Flow meetings'],
+    ['/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
+    ['/facilitator/about', ic.people, 'Стать фасилитатором', 'Become a facilitator', 'Узнайте, как проводить встречи Dialogue Flow', 'Find out how to host Dialogue Flow meetings'],
+    ['/workshops', ic.book || ic.cards, 'Онлайн-занятия', 'Online workshops', 'Метафорическое мышление и создание карт', 'Metaphorical thinking and card making'],
     ['/curator/apply', ic.picCheck, 'Стать куратором', 'Become a curator', 'Подайте заявку, чтобы помогать отбирать работы для галереи', 'Apply to help choose works for the gallery'],
   ];
   const hash = location.hash.slice(1);
@@ -230,7 +232,7 @@ export async function start(ctx) {
     <p class="about-closing">${esc(tt(ABOUT_CLOSING.ru, ABOUT_CLOSING.en))}</p>
     ${assets.pdf ? `<a class="small" href="${u('/guides/project/guide.pdf')}" download>${esc(tt('Полный документ о проекте (PDF)', 'The full project document (PDF)'))}</a>` : ''}
     <section class="join-block" id="join">
-      <h2>${esc(tt('Хотите присоединиться к проекту?', 'Would you like to join the project?'))}</h2>
+      <h2>${esc(tt('Как принять участие', 'How to take part'))}</h2>
       <div class="list">${more.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></span><span>→</span></a>`).join('')}</div>
     </section>
   </div>`;

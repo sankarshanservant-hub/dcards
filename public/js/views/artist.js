@@ -55,6 +55,7 @@ export async function cabinet(ctx) {
     <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
       <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a>
       <span class="small muted" style="max-width:34em">${esc(tt('При возврате на доработку вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</span></div>
+    ${inviteHtml()}
     <span id="works"></span>
     ${!data.works.length && !data.cards.length ? `<p class="empty">${esc(tt('Вы ещё не предлагали иллюстраций.', 'You have not suggested any illustrations yet.'))}</p>` : ''}
     ${group(tt('Нужно доработать', 'Needs changes'), need)}

@@ -376,8 +376,9 @@ function openMenu() {
     ${mi('/library', ic.cards, 'Галерея карт', 'Card gallery')}
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
+    ${mi('/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
     ${mi('/about', ic.book || ic.cards, 'О проекте', 'About the project')}
-    ${mi('/start#join', ic.people, 'Участвовать в проекте', 'Take part in the project')}
+    ${mi('/stories', ic.chats, 'Карты с историями', 'Cards with stories')}
     ${s ? `<div class="sec">${esc(tt('Моё', 'Mine'))}</div>
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
       ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
