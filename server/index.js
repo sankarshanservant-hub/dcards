@@ -950,6 +950,8 @@ r.get('/api/fac/application', auth.requireUser, (req, res) => {
     questions: community.QUESTIONS.map(({ id, text, options }) => ({ id, text, options })), questionsPlaceholder: false,
   });
 });
+// Этап пути фасилитатора — коротко, для приглашения на странице встреч (без текста руководства).
+r.get('/api/fac/application/status', auth.requireUser, (req, res) => { const a = community.application(req.user.id); res.json({ status: a ? a.status : null, isFacilitator: req.has('facilitator') }); });
 r.post('/api/fac/application', auth.requireUser, (req, res) => res.json({ application: community.startApplication(req.user) }));
 r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community.saveApplication(req.user, req.body || {})));
 // Заявка на роль куратора (вошедший пользователь); решение — администратор.

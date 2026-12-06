@@ -1783,7 +1783,9 @@ test('22.11: живые и онлайн-встречи — обязательн�
   assert.equal((await call('POST', '/api/fac/meetings', { mode: 'online', title: 'Онлайн', platform: 'Zoom', language: 'de', timezone: 'Mars/Base', capacity: 5, firstDate: `${day}T19:00` }, { cookie: facil.cookie })).json.error, 'bad_timezone');
   // подписки до публикации: гость — онлайн по языку; гость 2 — онлайн другого языка; аккаунт — живые в Казани
   const G1 = 'g'.repeat(32); const G2 = 'h'.repeat(32);
-  assert.equal((await call('POST', '/api/meeting-subs', { mode: 'online' }, { visitor: G1 })).json.error, 'sub_language_required');
+  // 05.12.2026: интерес к онлайн-встречам — без города и по желанию без языка («любой язык»)
+  const anyLang = (await call('POST', '/api/meeting-subs', { mode: 'online' }, { visitor: 'k'.repeat(32) })).json.sub;
+  assert.equal(anyLang.language, ''); assert.equal(anyLang.city, '');
   assert.equal((await call('POST', '/api/meeting-subs', { mode: 'live' }, { visitor: G1 })).json.error, 'sub_city_required');
   const s1 = (await call('POST', '/api/meeting-subs', { mode: 'online', language: 'de', city: 'игнор' }, { visitor: G1 })).json.sub;
   assert.equal(s1.city, '', 'у онлайн-подписки нет города');
