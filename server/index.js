@@ -419,7 +419,12 @@ const stories = require('./stories');
 const ID_RE = /^\d{1,12}$/;
 const storyQuota = limits.guard((req) => [[Q.stWhoH, who(req)], [Q.stWhoD, who(req)], [Q.stIpH, req.ip]]);
 const complaintQuota = limits.guard((req) => [[Q.scWhoH, who(req)], [Q.scIpH, req.ip]]);
-r.get('/api/stories', (req, res) => res.json({ cards: stories.listCards(req.showDemo) }));
+r.get('/api/stories', (req, res) => {
+  const kind = ['author', 'participants'].includes(req.query.kind) ? req.query.kind : '';
+  const all = stories.listCards(req.showDemo);
+  res.json({ cards: kind ? all.filter((c) => (kind === 'author' ? c.authorCount : c.participantCount)) : all, items: kind ? stories.feed(req.showDemo, kind) : undefined,
+    totals: { author: all.reduce((n, c) => n + c.authorCount, 0), participants: all.reduce((n, c) => n + c.participantCount, 0), cards: all.length } });
+});
 r.get('/api/stories/mine', auth.requireUser, (req, res) => res.json({ stories: stories.mine(req.user) }));
 r.get('/api/stories/:code', (req, res) => { if (!CODE_RE.test(req.params.code)) return bad(res, 'not_found', 404); out(res, stories.cardStories(req.params.code, req.showDemo, req.user)); });
 r.post('/api/stories', auth.requireUser, storyQuota, (req, res) => { const b = req.body || {}; if (!CODE_RE.test(String(b.code || ''))) return bad(res, 'not_found', 404); out(res, stories.create(req.user, { code: b.code, text: b.text, clientId: b.clientId, creation: b.creation === true }), 201); });
