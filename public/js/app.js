@@ -316,8 +316,10 @@ function renderChrome() {
   // гость, впервые пришедший по ссылке в обмен: «Мои обмены» и «О проекте» — внизу самой страницы обмена (26.11.2026),
   // в подвале их не повторяем, а «Найти встречу» в окнах обмена не показываем
   const guestX = !session.user && /^\/x\//.test(p) && storage.get('dc_via_invite') === '1';
+  // на главной и в галерее (в том числе /library?card=…, ?play=…) приглашение участвовать уже есть на самой странице (05.12.2026)
+  const noJoin = p === '/' || /^\/library\/?$/.test(p);
   document.getElementById('foot').innerHTML = `<span>© Dialogue Cards · Dialogue Flow</span>
-    ${guestX ? '' : `<a href="${u('/start')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>`}
+    ${guestX || noJoin ? '' : `<a href="${u('/start')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>`}
     ${session.config.demoMode ? `<span>${esc(tt('Прототип в демо-режиме', 'Prototype in demo mode'))}</span>` : ''}`;
   const pill = document.getElementById('demo-pill');
   const demoOn = session.config.demoMode && (session.showDemo || (session.user && session.user.isDemo));

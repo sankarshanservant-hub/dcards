@@ -2022,3 +2022,23 @@ a.signin-btn { display: inline-flex; align-items: center; justify-content: cente
 .minvite-fac { margin: 0; }
 .fac-about .faq summary { cursor: pointer; }
 .mode-seg a:focus-visible { outline: 3px solid var(--focus, var(--accent)); outline-offset: 2px; }
+/* 05.12 галерея и контент */
+/* галерея: «Количество карт: N» и подсказка — двумя строками */
+.gal-hint { white-space: pre-line; }
+/* краткие критерии: страница не прилипает к шапке; абзацы и списки с ровным шагом */
+.ag-page { padding-top: clamp(18px, 3vh, 28px); }
+#backbar:not(:empty) + main > .ag-page:first-child { padding-top: 14px; }
+.ag-page .page-head h1 { margin: 2px 0 6px; }
+.ag-page .chapter .ch-body { display: grid; gap: 10px; }
+.ag-page .chapter .ch-body > p, .ag-page .chapter .ch-body > ul { margin: 0; }
+.ag-page .chapter summary { padding-block: 12px; }
+.ag-dl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+/* просмотр карты: крестик на одной высоте в обычном и увеличенном виде (тот же размер, по центру той же полосы) */
+.viewer-top .vt-start .icon-btn.plain, .viewer.is-full .icon-btn.plain { width: 44px; height: 44px; }
+.viewer.is-full .vt-start { height: calc(58px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); top: 0; display: flex; align-items: center; box-sizing: border-box; }
+/* онлайн-занятия: статус набора сразу под заголовком */
+.ws-status { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; }
+/* «Один телефон на всех?» — сразу под вводным текстом */
+.one-phone { margin: 8px 0 0; }
+/* окно выбора карты: заготовка сетки той же высоты, пока список карт не пришёл */
+.st-skel .st-ph { display: block; aspect-ratio: 7 / 12; border-radius: 10px; background: var(--surface-3); opacity: .6; }
