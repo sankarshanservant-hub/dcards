@@ -177,11 +177,12 @@ r.get('/api/config', (req, res) => res.json({
 }));
 r.get('/api/me', (req, res) => res.json({ user: auth.publicUser(req.user), demoMode: config.demoMode, showDemo: !!req.showDemo, sessions: req.user ? auth.sessionCount(req.user.id) : 0 }));
 r.patch('/api/me', auth.requireUser, (req, res) => {
-  const name = String(req.body.name || '').trim().slice(0, 100);
-  const publicName = String(req.body.publicName ?? '').trim().slice(0, 100);
+  // Имя и публичное имя меняются только переданными значениями: пустое имя не затирает сохранённое (05.12.2026).
+  const name = String(req.body.name ?? '').trim().slice(0, 100);
   if (!name) return bad(res, 'name_required');
-  db.prepare('UPDATE users SET name = ?, public_name = ? WHERE id = ?').run(name, publicName, req.user.id);
-  res.json({ ok: true });
+  if (req.body.publicName === undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+  else db.prepare('UPDATE users SET name = ?, public_name = ? WHERE id = ?').run(name, String(req.body.publicName ?? '').trim().slice(0, 100), req.user.id);
+  res.json({ ok: true, user: auth.publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id)) });
 });
 
 // ---------- вход ----------
@@ -198,13 +199,12 @@ r.post('/api/auth/verify', (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const v = auth.checkCode(email, req.body.code);
   if (v.error) return bad(res, v.error, 401);
-  // новый человек без имени — просим имя, код остаётся действительным; имя известного аккаунта не меняется
-  const exists = !!db.prepare('SELECT 1 FROM users WHERE email = ?').get(email);
-  if (!exists && !String(req.body.name || '').trim()) return bad(res, 'name_required');
+  // Вход: email → код. Имя не просим на этом шаге (05.12.2026): новый аккаунт создаётся с пустым именем, и браузер один раз
+  // спрашивает «Имя» (needName). Имя известного аккаунта при входе не меняется. Прежние клиенты, приславшие имя, — как раньше.
   if (!auth.consumeCode(v.id)) return bad(res, 'no_code', 401);
-  const u = auth.findOrCreateUser(email, req.body.name, req.body.publicName);
+  const u = auth.findOrCreateUser(email, req.body.name, req.body.publicName, { allowEmptyName: true });
   auth.issue(res, req, u.id, 'email');
-  res.json({ user: auth.publicUser(u) });
+  res.json({ user: auth.publicUser(u), needName: !String(u.name || '').trim() });
 });
 // Вход общим аккаунтом сайта: браузер передаёт сессию сайта, сервер проверяет её у сайта.
 r.post('/api/auth/site', wrap(async (req, res) => {
@@ -419,7 +419,12 @@ const stories = require('./stories');
 const ID_RE = /^\d{1,12}$/;
 const storyQuota = limits.guard((req) => [[Q.stWhoH, who(req)], [Q.stWhoD, who(req)], [Q.stIpH, req.ip]]);
 const complaintQuota = limits.guard((req) => [[Q.scWhoH, who(req)], [Q.scIpH, req.ip]]);
-r.get('/api/stories', (req, res) => res.json({ cards: stories.listCards(req.showDemo) }));
+r.get('/api/stories', (req, res) => {
+  const kind = ['author', 'participants'].includes(req.query.kind) ? req.query.kind : '';
+  const all = stories.listCards(req.showDemo);
+  res.json({ cards: kind ? all.filter((c) => (kind === 'author' ? c.authorCount : c.participantCount)) : all, items: kind ? stories.feed(req.showDemo, kind) : undefined,
+    totals: { author: all.reduce((n, c) => n + c.authorCount, 0), participants: all.reduce((n, c) => n + c.participantCount, 0), cards: all.length } });
+});
 r.get('/api/stories/mine', auth.requireUser, (req, res) => res.json({ stories: stories.mine(req.user) }));
 r.get('/api/stories/:code', (req, res) => { if (!CODE_RE.test(req.params.code)) return bad(res, 'not_found', 404); out(res, stories.cardStories(req.params.code, req.showDemo, req.user)); });
 r.post('/api/stories', auth.requireUser, storyQuota, (req, res) => { const b = req.body || {}; if (!CODE_RE.test(String(b.code || ''))) return bad(res, 'not_found', 404); out(res, stories.create(req.user, { code: b.code, text: b.text, clientId: b.clientId, creation: b.creation === true }), 201); });
@@ -950,6 +955,8 @@ r.get('/api/fac/application', auth.requireUser, (req, res) => {
     questions: community.QUESTIONS.map(({ id, text, options }) => ({ id, text, options })), questionsPlaceholder: false,
   });
 });
+// Этап пути фасилитатора — коротко, для приглашения на странице встреч (без текста руководства).
+r.get('/api/fac/application/status', auth.requireUser, (req, res) => { const a = community.application(req.user.id); res.json({ status: a ? a.status : null, isFacilitator: req.has('facilitator') }); });
 r.post('/api/fac/application', auth.requireUser, (req, res) => res.json({ application: community.startApplication(req.user) }));
 r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community.saveApplication(req.user, req.body || {})));
 // Заявка на роль куратора (вошедший пользователь); решение — администратор.

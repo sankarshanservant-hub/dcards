@@ -148,9 +148,13 @@ export async function cabinet(ctx) {
 // и повтор не создаёт вторую подачу.
 const TERMS_KEY = 'dc_terms_ok';
 export async function submit(ctx) {
-  if (!session.user) return needLogin(ctx.main, tt('Чтобы подать работы, войдите по email: имя и email, без пароля.', 'To submit works, sign in with email: name and email, no password.'));
+  if (!session.user) { // гостю — вход с возвратом в подачу и ссылка на требования (05.12.2026)
+    needLogin(ctx.main, tt('Чтобы подать работу, войдите по email — без пароля.', 'To submit a work, sign in with email — no password.'));
+    const box = ctx.main.querySelector('.card-ui'); if (box) box.insertAdjacentHTML('beforeend', `<p class="small" style="margin:0"><a href="${u('/artist/criteria')}">${esc(tt('Посмотреть требования к работе', 'See the requirements for a work'))}</a></p>`);
+    return;
+  }
   let step = 1; let files = []; let result = null; let fileErrs = [];
-  let storyTexts = []; // необязательная история создания к каждому файлу (по порядку) — публикуется вместе с картой
+  let storyTexts = []; // необязательный рассказ «От автора» к каждому файлу (по порядку) — публикуется вместе с картой
   let accepted = false; try { accepted = localStorage.getItem(TERMS_KEY) === session.config.termsVersion; } catch { /* */ }
   // Новая редакция соглашения (25.11.2026): включается только после публикации администрацией. Администрация видит
   // предпросмотр по ?terms=preview — согласие в предпросмотре не записывается.
@@ -225,9 +229,9 @@ export async function submit(ctx) {
         <p style="margin:0">${esc(tt('Отправьте работу и дождитесь решения.', 'Send your work and wait for the decision.'))}</p>
         ${thumbs(false)}
         <p class="small muted" style="margin:0">${esc(tt('Автор в карточке:', 'Author name on cards:'))} <b>${esc(session.user.publicName)}</b></p>
-        <details class="st-sub" ${storyTexts.some((x) => x && x.trim()) ? 'open' : ''}><summary>${esc(tt('Добавить историю к карте', 'Add a story to the card'))} <span class="small muted">· ${esc(tt('по желанию', 'optional'))}</span></summary>
-          <p class="small muted" style="margin:6px 0">${esc(tt('Расскажите, что вдохновило вас на эту карту или как она появилась.', 'Tell what inspired you to make this card or how it came about.'))} ${esc(tt('Её увидят в «Картах с историями» только после публикации карты.', 'It will appear in “Cards with stories” only after the card is published.'))}</p>
-          ${files.map((f, i) => `<label class="field small" for="sst-${i}">${files.length > 1 ? esc(f.name) : esc(tt('История создания', 'How it was made'))}</label><textarea id="sst-${i}" data-sst="${i}" rows="4" maxlength="6000" ${busy ? 'disabled' : ''}>${esc(storyTexts[i] || '')}</textarea>`).join('')}
+        <details class="st-sub" ${storyTexts.some((x) => x && x.trim()) ? 'open' : ''}><summary>${esc(tt('Рассказ «От автора»', 'A text “From the author”'))} <span class="small muted">· ${esc(tt('по желанию', 'optional'))}</span></summary>
+          <p class="small muted" style="margin:6px 0">${esc(tt('Чем вам хочется поделиться об этой карте? Это может быть ваше вдохновение, личная история, размышление или рассказ о том, как появился образ.', 'What would you like to share about this card? It can be your inspiration, a personal story, a reflection or how the image came about.'))} ${esc(tt('Это необязательно и не влияет на решение кураторов. Рассказ можно добавить и позже — у работы в кабинете автора. Читатели увидят его в «Картах с историями» только после публикации карты.', 'This is optional and does not affect the curators’ decision. You can also add it later — at the work in your author space. Readers will see it in “Cards with stories” only after the card is published.'))}</p>
+          ${files.map((f, i) => `<label class="field small" for="sst-${i}">${files.length > 1 ? esc(f.name) : esc(tt('От автора', 'From the author'))}</label><textarea id="sst-${i}" data-sst="${i}" rows="4" maxlength="6000" ${busy ? 'disabled' : ''}>${esc(storyTexts[i] || '')}</textarea>`).join('')}
         </details>
         ${busy ? `<div class="upl" role="status" aria-live="polite"><div class="upl-bar"><i style="width:${send.state === 'processing' ? 100 : pct}%"></i></div>
           <span class="small">${esc(send.state === 'uploading' ? tt(`Загрузка файлов: ${pct}%`, `Uploading files: ${pct}%`) : tt('Файлы получены, сервер готовит изображения…', 'Files received, the server is preparing the images…'))}</span></div>` : ''}
@@ -339,7 +343,7 @@ export async function work(ctx, id) {
     <h3>${esc(tt('История', 'History'))}</h3>
     <div class="list">${w.history.map((h) => historyRow(h)).join('')}</div>
   </div>`;
-  // история создания (необязательно): до публикации карты — у работы, после — в «Картах с историями»
+  // рассказ «От автора» (необязательно): до публикации карты — у работы, после — во вкладке «От автора» у карты
   if (w.artistId === session.user.id && !['rejected', 'withdrawn'].includes(w.status)) { const h = ctx.main.querySelector('#st-creation'); if (h) mountCreation(h, id); }
   ctx.main.querySelectorAll('.compare img').forEach((img) => img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' })));
   wireAuthor(ctx, id);
@@ -435,7 +439,7 @@ export function about(ctx) {
       <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
       <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
     </ol>
-    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
+    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
       <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии для авторов', 'Short criteria for authors'))}</a></div>
     <p class="small" style="margin:0"><a href="${u('/artist/guide')}">${esc(tt('Полный гайд для авторов', 'The full guide for authors'))}</a></p>
     ${inviteHtml()}

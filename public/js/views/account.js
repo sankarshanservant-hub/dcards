@@ -18,16 +18,19 @@ export function demoRoles(ctx) {
   }));
 }
 
+/** Только свой путь внутри приложения: «/…», не «//…», не «/\…», не сам вход. */
+export const safeNext = (n) => (typeof n === 'string' && /^\/(?![\/\\])/.test(n) && !/^\/login(?:[/?#]|$)/.test(n) && !/[\u0000-\u001f]/.test(n) ? n : '');
 // После входа экран входа заменяется в истории исходным действием (аудит 28.11, п. 13): «Назад» не возвращает к форме кода.
 const goAfterLogin = (ctx) => {
   const next = ctx.query.get('next');
-  ctx.navigate(next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : (window.dcHomeFor ? window.dcHomeFor() : '/start'), { replace: true });
+  // Без исходного действия — на главную (05.12.2026): страница знакомства открывается из навигации, не после входа.
+  ctx.navigate(safeNext(next) || '/', { replace: true });
 };
 
 export function login(ctx) {
   // Уже вошли (кнопка «Назад», повторное открытие адреса входа) — сразу к исходному действию, без формы кода.
-  if (session.user) { goAfterLogin(ctx); return; }
-  let step = 1; let email = ''; let info = null;
+  if (session.user && !session.user.needName) { goAfterLogin(ctx); return; }
+  let step = session.user ? 3 : 1; let email = ''; let info = null; // вошли, но имени ещё нет — сразу шаг «Имя»
   const siteOn = !!session.config.siteLogin;
   // Вход общим аккаунтом сайта: если человек войдёт в другой вкладке, эта страница подхватит вход сама.
   const onStorage = async (e) => {
@@ -47,6 +50,7 @@ export function login(ctx) {
       <p class="form-error" id="serr" role="alert"></p></div>`;
   };
   const draw = () => {
+    if (step === 3) return drawName();
     const codeLogin = session.config.emailLogin !== false;
     ctx.main.innerHTML = `<div class="wrap page narrow stack">${step === 1 ? `<h1>${esc(tt('Вход в Dialogue Cards', 'Sign in to Dialogue Cards'))}</h1>` : ''}
       ${step === 1 ? siteBlock() : ''}
@@ -63,8 +67,6 @@ export function login(ctx) {
           ${info && info.failed ? `<div class="notice red">${esc(tt('Письмо не удалось отправить. Попробуйте позже.', 'The email could not be sent. Try again later.'))}</div>` : ''}
           <form class="form" id="f2">
             <label class="field">${esc(tt('Код из письма', 'Code from the email'))}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
-            <label class="field">${esc(tt('Имя', 'Name'))} <span class="hint">${esc(tt('нужно, если вы здесь впервые; у существующего аккаунта имя не меняется', 'needed if you are new here; an existing account keeps its name'))}</span><input type="text" name="name" maxlength="100" autocomplete="name"></label>
-            <label class="field">${esc(tt('Публичное имя или псевдоним', 'Public name or pen name'))} <span class="hint">${esc(tt('по желанию, для нового аккаунта: так вас увидят в обсуждениях и под картами', 'optional, for a new account: shown in discussions and under cards'))}</span><input type="text" name="publicName" maxlength="100"></label>
             <p class="form-error" id="err" role="alert"></p>
             <button class="btn yellow wide" type="submit">${esc(tt('Войти', 'Sign in'))}</button>
             <button class="linkbtn" type="button" id="back" style="color:var(--on-navy)">${esc(tt('Другой email', 'Another email'))}</button></form>`}
@@ -96,9 +98,12 @@ export function login(ctx) {
       f2.addEventListener('submit', async (e) => {
         e.preventDefault();
         try {
-          await api('/api/auth/verify', { method: 'POST', body: { email, code: f2.code.value, name: f2.name ? f2.name.value : '', publicName: f2.publicName ? f2.publicName.value : '' } });
-          await refreshSession(); toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx);
-        } catch (x) { err(errorText(x)); if (x.code === 'name_required') f2.name.focus(); }
+          const r = await api('/api/auth/verify', { method: 'POST', body: { email, code: f2.code.value } });
+          await refreshSession();
+          // имени в профиле нет (новый аккаунт или прежний без имени) — один раз спросим; иначе сразу к исходному действию
+          if (r.needName) { step = 3; draw(); return; }
+          toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx);
+        } catch (x) { err(errorText(x)); }
       });
       ctx.main.querySelector('#back').addEventListener('click', () => { step = 1; draw(); });
     }
@@ -111,6 +116,23 @@ export function login(ctx) {
       b.disabled = true; b.classList.add('busy');
       try { await api('/api/demo/login', { method: 'POST', body: { as: b.dataset.demo } }); await refreshSession(); goAfterLogin(ctx); } catch (x) { toast(errorText(x)); b.disabled = false; b.classList.remove('busy'); }
     }));
+  };
+  // Шаг «Имя»: только если в профиле имени нет. Сохраняется в аккаунт (видно на других устройствах); изменить — в профиле.
+  const drawName = () => {
+    ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="card-ui navy stack">
+      <h1 style="color:var(--on-navy)">${esc(tt('Как вас зовут?', 'What is your name?'))}</h1>
+      <p class="muted">${esc(tt('Имя увидят другие участники. Изменить его можно в профиле.', 'Other people will see this name. You can change it in your profile.'))}</p>
+      <form class="form" id="f3"><label class="field">${esc(tt('Имя', 'Name'))}<input type="text" name="name" required maxlength="100" autocomplete="name"></label>
+        <p class="form-error" id="err" role="alert"></p>
+        <button class="btn yellow wide" type="submit">${esc(tt('Продолжить', 'Continue'))}</button></form></div></div>`;
+    const f3 = ctx.main.querySelector('#f3'); f3.name.focus();
+    f3.addEventListener('submit', async (e) => {
+      e.preventDefault(); const name = f3.name.value.trim(); const er = ctx.main.querySelector('#err');
+      if (!name) { er.textContent = tt('Напишите имя.', 'Please enter a name.'); f3.name.focus(); return; }
+      const b = f3.querySelector('button'); b.disabled = true;
+      try { await api('/api/me', { method: 'PATCH', body: { name } }); await refreshSession(); toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
+      catch (x) { b.disabled = false; er.textContent = `${errorText(x)} ${tt('Попробуйте ещё раз.', 'Please try again.')}`; }
+    });
   };
   draw();
 }

@@ -76,8 +76,16 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
       } catch (x) { sending = false; draw(); host.querySelector('#dmerr').textContent = `${errorText(x)} ${tt('Сообщение не отправлено — попробуйте ещё раз.', 'The message was not sent — please try again.')}`; }
     });
   };
+  // Поле для сообщения видно сразу, ещё до ответа сервера (05.12.2026); если история не загрузилась — сообщение и «Повторить»,
+  // поле при этом остаётся.
   const start = async () => {
-    await refresh(true);
+    draw();
+    try { await refresh(true); } catch (x) {
+      if (!ctx.alive()) return;
+      const l = host.querySelector('.dm-list');
+      if (l) { l.innerHTML = `<p class="form-error" style="margin:0">${esc(errorText(x))}</p><button class="btn light sm" type="button" id="dmretry">${esc(tt('Повторить', 'Retry'))}</button>`;
+        l.querySelector('#dmretry').addEventListener('click', () => start()); }
+    }
     const t = setInterval(() => { if (!ctx.alive()) return clearInterval(t); if (!sending && document.visibilityState === 'visible') refresh().catch(() => {}); }, 15000);
   };
   return { start };
@@ -99,7 +107,9 @@ export async function mine(ctx) {
   try { await load(); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   ctx.main.innerHTML = `<div class="wrap page narrow stack dm-page"><div class="page-head"><h1>${esc(tt('Написать администрации', 'Contact the administration'))}</h1>
-    <p class="sub">${esc(tt('Сообщите об ошибке, задайте вопрос, предложите улучшение или просто поблагодарите. Ответ придёт сюда.', 'Report a problem, ask a question, suggest an improvement or just say thank you. The reply will come here.'))}</p></div><div id="dm"></div></div>`;
+    <p class="sub">${esc(tt('Сообщите об ошибке, задайте вопрос, предложите улучшение или просто поблагодарите. Ответ придёт сюда.', 'Report a problem, ask a question, suggest an improvement or just say thank you. The reply will come here.'))}</p>
+    <div><button class="btn yellow" type="button" id="dmwrite">${esc(tt('Написать сообщение', 'Write a message'))}</button></div></div><div id="dm"></div></div>`;
+  ctx.main.querySelector('#dmwrite').addEventListener('click', () => { const t = ctx.main.querySelector('#dmtext'); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.focus({ preventScroll: true }); } });
   thread(ctx, ctx.main.querySelector('#dm'), { room, load, adminView: false,
     empty: tt('Переписка пока пуста. Переписку видите только вы и администрация проекта.', 'No messages yet. Only you and the project administration can see this conversation.') }).start();
 }

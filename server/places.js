@@ -132,7 +132,11 @@ function suggest(q, limit = 6) {
   const out = []; const names = new Set();
   for (const e of hits) {
     const fixed = NAME_FIX[e.id];
-    const city = fixed && cityKey(fixed).startsWith(k) ? fixed : cityKey(e.ru || '').startsWith(k) ? e.ru : cityKey(e.en || '').startsWith(k) ? e.en : shown(e);
+    // справочник местами хранит устаревшее русское имя («Кастрама»): если совпал другой ключ — показываем его
+    // (полностью введённое название — как ввёл человек; однословное — ключ с заглавной буквы)
+    const hit = e.keys.find((x) => x.startsWith(k));
+    const fromKey = hit === k ? tidy(q) : hit && /^[а-яё]+$/.test(hit) && !/[\s-]/.test(e.en || e.ru || '') ? hit.charAt(0).toUpperCase() + hit.slice(1) : '';
+    const city = fixed && cityKey(fixed).startsWith(k) ? fixed : cityKey(e.ru || '').startsWith(k) ? e.ru : cityKey(e.en || '').startsWith(k) ? e.en : fromKey || shown(e);
     const item = { city, country: d.ruName(e.cc) }; const key = cityKey(item.city) + '|' + item.country;
     if (names.has(key)) continue; names.add(key); out.push(item);
     if (out.length >= limit) break;

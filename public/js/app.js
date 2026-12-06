@@ -302,7 +302,9 @@ function renderChrome() {
   // Одна круглая кнопка открывает полное меню — и с инициалом, и у гостя (там же «Войти»).
   acct.innerHTML = session.user
     ? `<button class="acct" type="button" data-menu aria-label="${esc(tt('Меню: ', 'Menu: ') + session.user.publicName)}" title="${esc(session.user.publicName)}"><span class="ava">${avatar(session.user.publicName)}</span></button>`
-    : `<button class="signin-btn" type="button" data-menu aria-label="${esc(tt('Войти и меню', 'Sign in and menu'))}">${esc(tt('Войти', 'Sign in'))}</button>`;
+    // гость (05.12.2026): «Войти» сразу ведёт к форме email с возвратом сюда; меню — отдельная кнопка
+    : `<a class="signin-btn" href="${u('/login')}" data-signin>${esc(tt('Войти', 'Sign in'))}</a><button class="acct guest" type="button" data-menu aria-label="${esc(tt('Меню', 'Menu'))}" title="${esc(tt('Меню', 'Menu'))}"><span class="ava">${ic.menu}</span></button>`;
+  const si = acct.querySelector('[data-signin]'); if (si) si.href = u(loginHref());
   const bl = document.getElementById('bell');
   bl.setAttribute('aria-label', tt('Уведомления', 'Notifications')); bl.title = tt('Уведомления', 'Notifications');
   bl.classList.toggle('on', p.startsWith('/bell'));
@@ -314,8 +316,10 @@ function renderChrome() {
   // гость, впервые пришедший по ссылке в обмен: «Мои обмены» и «О проекте» — внизу самой страницы обмена (26.11.2026),
   // в подвале их не повторяем, а «Найти встречу» в окнах обмена не показываем
   const guestX = !session.user && /^\/x\//.test(p) && storage.get('dc_via_invite') === '1';
+  // на главной и в галерее (в том числе /library?card=…, ?play=…) приглашение участвовать уже есть на самой странице (05.12.2026)
+  const noJoin = p === '/' || /^\/library\/?$/.test(p);
   document.getElementById('foot').innerHTML = `<span>© Dialogue Cards · Dialogue Flow</span>
-    ${guestX ? '' : `<a href="${u('/start')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>`}
+    ${guestX || noJoin ? '' : `<a href="${u('/start')}">${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>`}
     ${session.config.demoMode ? `<span>${esc(tt('Прототип в демо-режиме', 'Prototype in demo mode'))}</span>` : ''}`;
   const pill = document.getElementById('demo-pill');
   const demoOn = session.config.demoMode && (session.showDemo || (session.user && session.user.isDemo));
@@ -342,7 +346,15 @@ document.getElementById('theme').addEventListener('click', () => {
 });
 document.getElementById('lang').addEventListener('click', () => { setLang(lang === 'ru' ? 'en' : 'ru'); if (isViewerOpen()) closeViewer(); render(); });
 document.getElementById('demo-pill').addEventListener('click', openMenu);
-document.getElementById('acct').addEventListener('click', (e) => { if (e.target.closest('[data-menu]')) openMenu(); });
+document.getElementById('acct').addEventListener('click', (e) => {
+  if (e.target.closest('[data-menu]')) openMenu();
+  const si = e.target.closest('[data-signin]'); if (si) si.href = u(loginHref()); // адрес возврата — на момент нажатия
+});
+/** Вход с возвратом к текущему экрану (без возврата на сам вход и на главную — туда и так ведёт вход без next). */
+function loginHref() {
+  const here = (location.pathname.slice(BASE.length) || '/') + location.search + location.hash;
+  return here === '/' || here.startsWith('/login') ? '/login' : '/login?next=' + encodeURIComponent(here);
+}
 
 function mi(href, icon, ru, en, noteRu = '', noteEn = '', hl = false, badge = '') {
   return `<a class="mi ${hl ? 'hl' : ''}" href="${u(href)}"><span class="ic">${icon}</span><span><b>${esc(tt(ru, en))}</b>${noteRu ? `<small>${esc(tt(noteRu, noteEn))}</small>` : ''}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</a>`;
@@ -382,21 +394,21 @@ function openMenu() {
     </div>
     ${mi('/library', ic.cards, 'Галерея карт', 'Card gallery')}
     ${mi('/games', ic.cube, 'Играть', 'Play')}
+    ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
-    ${mi('/about', ic.book || ic.cards, 'О проекте', 'About the project')}
-    ${mi('/stories', ic.chats, 'Карты с историями', 'Cards with stories')}
-    ${s ? `<div class="sec">${esc(tt('Моё', 'Mine'))}</div>
+    ${mi('/about', ic.people, 'О проекте', 'About the project')}
+    ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
+      ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
       ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
-      ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
       ${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
       <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
       ${mi('/me', ic.user, 'Профиль', 'Profile')}
       ${mi('/me/notifications', ic.bell, 'Уведомления', 'Notifications')}
       ${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration', '', '', false, session.dmUnread ? String(session.dmUnread) : '')}`
-    : `<div class="sec">${esc(tt('Этот браузер', 'This browser'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
-      <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi('/login', ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}
+    : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections', 'в этом браузере', 'in this browser')}
+      <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi(loginHref(), ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>
       <div class="chips">${demoRoles.map(([k, ru, en]) => `<button class="chip" type="button" data-demo="${k}">${esc(tt(ru, en))}</button>`).join('')}</div>
@@ -488,6 +500,7 @@ export function homeFor() {
 window.dcHomeFor = homeFor;
 function loadingMain() { if (!main.innerHTML.trim()) { main.innerHTML = `<div class="wrap page" data-loading><p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p></div>`; main.dataset.loadingSince = String(Date.now()); } }
 window.dcRenderChrome = renderChrome;
+window.dcRerender = () => { renderChrome(); render(); };
 
 // Первый показ (аудит 28.11, п. 12): страница из ссылки не ждёт медленной проверки входа (вход аккаунтом портала,
 // плохая сеть) — через 2,5 с показываем её гостю, а когда сессия придёт и окажется другой, перерисовываем.

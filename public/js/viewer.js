@@ -424,9 +424,9 @@ export function openViewer(opts) {
     }
     return `<div class="friend-form" role="region" aria-label="${esc(tt('Сыграть с другом', 'Play with a friend'))}">
       <label for="vf-${c.code}" class="note-q">${esc(tt('Что тебе откликнулось в этой карте?', 'What speaks to you in this card?'))}</label>
-      <textarea id="vf-${c.code}" data-friend-text rows="3" maxlength="300" placeholder="${esc(tt('Напиши пару слов', 'Write a few words'))}">${esc(text)}</textarea>
+      <textarea id="vf-${c.code}" data-friend-text rows="3" maxlength="300" aria-describedby="vf-h-${c.code}" placeholder="${esc(tt('Напиши пару слов', 'Write a few words'))}">${esc(text)}</textarea>
       ${session.user ? '' : `<label class="field small">${esc(tt('Твоё имя для друга', 'Your name for your friend'))}<input data-friend-name maxlength="40" value="${esc(dr.name || storage.get('dc_live_name') || '')}" autocomplete="given-name"></label>`}
-      <p class="vb-note">${esc(tt('Друг увидит твой ответ, когда напишет свой.', 'Your friend will see your answer once they write theirs.'))} <button class="link-btn" type="button" data-how aria-expanded="${ui.how}">${esc(tt('Как это работает', 'How it works'))}</button></p>
+      <p class="vb-note" id="vf-h-${c.code}">${esc(tt('Напиши свою версию, чтобы отправить карту. Друг увидит её после своего ответа.', 'Write your own answer to send the card. Your friend will see it after giving theirs.'))} <button class="link-btn" type="button" data-how aria-expanded="${ui.how}">${esc(tt('Как это работает', 'How it works'))}</button></p>
       ${ui.how ? `<ol class="vb-note" style="margin:0;padding-left:1.2em"><li>${esc(tt('Ты отправляешь карту и свой ответ — ответ пока скрыт.', 'You send the card and your answer — the answer stays hidden.'))}</li><li>${esc(tt('Друг пишет, что видит он.', 'Your friend writes what they see.'))}</li><li>${esc(tt('Вы оба видите два взгляда на одну карту.', 'You both see two views of one card.'))}</li></ol>` : ''}
       ${ui.sendErr ? `<p class="field-error" role="alert">${esc(ui.sendErr)}</p>` : ''}
       <div class="row"><button class="btn yellow" type="button" data-friend-send ${ui.sending || !String(text).trim() ? 'disabled' : ''}>${esc(ui.sending ? tt('Готовим приглашение…', 'Preparing…') : tt('Отправить другу', 'Send to a friend'))}</button>
@@ -449,7 +449,8 @@ export function openViewer(opts) {
     list: saved.list || 'partner',
     scroll: {},
   };
-  const persistQ = () => { try { sessionStorage.setItem(QKEY, JSON.stringify({ format: qs.format, list: qs.list })); } catch { /* без сохранения */ } };
+  // открыто по ссылке «Один телефон на всех?» — сценарий живёт только в этом просмотре и не меняет выбор в обычной галерее
+  const persistQ = () => { if (opts.transientQ) return; try { sessionStorage.setItem(QKEY, JSON.stringify({ format: qs.format, list: qs.list })); } catch { /* без сохранения */ } };
   const FORMAT_ICON = { self: icons.user, pair: icons.pair, group: icons.group };
   const scrollKey = () => `${qs.format}:${qs.list}`;
   const qBody = () => qpanel && qpanel.querySelector('.qpanel-body');

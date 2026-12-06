@@ -7,14 +7,18 @@ import { loadTerms, fullHtml } from '../author-terms.js';
 import { session, ic, tileHtml, loading, failed, diceButtonHtml, wireDice } from '../ui.js';
 
 const openFromQuery = (cards, openAt) => {
-  const code = new URL(location.href).searchParams.get('card');
+  const sp = new URL(location.href).searchParams;
+  // «Один телефон на всех?» (05.12.2026): /library?q=group — сразу карта с вопросами «Для группы» (без регистрации и комнаты)
+  const qf = ['self', 'pair', 'group'].includes(sp.get('q')) ? sp.get('q') : null;
+  if (qf && !sp.get('card') && cards.length) { openAt(Math.floor(Math.random() * cards.length), qf, true); return; }
+  const code = sp.get('card');
   if (!code) return;
   const i = cards.findIndex((c) => c.code === code);
   // вернулись из игр («Поиграем?») — та же карта и открытые вопросы того же сценария
   let back = null; try { back = JSON.parse(sessionStorage.getItem('dc_q_return') || 'null'); } catch { /* */ }
   const resume = back && back.code === code && Date.now() - back.at < 6 * 3600e3 ? back.format : null;
   if (resume) try { sessionStorage.removeItem('dc_q_return'); } catch { /* */ }
-  if (i >= 0) openAt(i, resume); else history.replaceState({}, '', location.pathname);
+  if (i >= 0) openAt(i, resume || qf, !resume && !!qf); else history.replaceState({}, '', location.pathname);
 };
 
 // ---------- главная (20.11.2026) ----------
@@ -104,8 +108,8 @@ export async function library(ctx) {
     const by = new Map(byDate.map((c) => [c.code, c])); return saved.map((c) => by.get(c));
   };
   cards = order === 'mix' ? mixed() : byDate;
-  const hintText = () => (order === 'mix' ? tt(`${cards.length} карт · вперемешку · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · shuffled · tap a card to see it up close`)
-    : tt(`${cards.length} карт · новые сверху · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · newest first · tap a card to see it up close`));
+  // Подпись галереи (05.12.2026): общее число карт из данных и подсказка; сортировку описывает только переключатель.
+  const hintText = () => `${tt('Количество карт:', 'Number of cards:')} ${cards.length}\n${tt('Нажми на карту, чтобы рассмотреть её', 'Tap a card to see it up close')}`;
   const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const pickHtml = () => !intent ? '' : `<div class="pick-mode" role="region" aria-label="${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}">
       ${intent === 'postcard' ? (ic.mail || ic.cards) : ic.people}<b>${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}</b>
@@ -121,7 +125,7 @@ export async function library(ctx) {
     <div class="gallery-end"><a class="btn yellow big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
       <p class="muted small">${esc(tt('Предложить иллюстрацию, провести встречу, стать куратором', 'Suggest an illustration, host a meeting, become a curator'))}</p></div>
   </div>`;
-  const openAt = (i, startQuestions = null) => openViewer({ cards, index: i, mode: 'library', startQuestions });
+  const openAt = (i, startQuestions = null, transientQ = false) => openViewer({ cards, index: i, mode: 'library', startQuestions, transientQ });
   const pc = ctx.main.querySelector('[data-pick-close]');
   if (pc) pc.addEventListener('click', () => {
     // подсказка исчезает без скачка: если она уже выше экрана, сдвигаем прокрутку на её высоту
@@ -206,7 +210,7 @@ export async function cardPage(ctx, code) {
 export async function start(ctx) {
   // «Как принять участие» (05.12.2026): подача иллюстрации, фасилитация и онлайн-занятия обязательны; кураторство сохранено.
   const more = [
-    ['/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
+    ['/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
     ['/facilitator/about', ic.people, 'Стать фасилитатором', 'Become a facilitator', 'Узнайте, как проводить встречи Dialogue Flow', 'Find out how to host Dialogue Flow meetings'],
     ['/workshops', ic.book || ic.cards, 'Онлайн-занятия', 'Online workshops', 'Метафорическое мышление и создание карт', 'Metaphorical thinking and card making'],
     ['/curator/apply', ic.picCheck, 'Стать куратором', 'Become a curator', 'Подайте заявку, чтобы помогать отбирать работы для галереи', 'Apply to help choose works for the gallery'],
@@ -245,7 +249,36 @@ export function about(ctx) { ctx.navigate('/start', { replace: true }); }
 export function aboutFlow(ctx) { ctx.navigate('/start#flow', { replace: true }); }
 
 // ---------- «Провести встречу»: что нужно будущему фасилитатору ----------
-export function facilitatorAbout(ctx) {
+export async function facilitatorAbout(ctx) {
+  // Этап пути (05.12.2026): кнопка ведёт к подготовке, продолжает её или показывает статус заявки; вход — только при начале.
+  let stage = null; let isFac = false;
+  if (session.user) { try { const r = await api('/api/fac/application/status'); stage = r.status; isFac = !!r.isFacilitator; } catch { /* без этапа */ } }
+  if (!ctx.alive()) return;
+  // Пример первой небольшой встречи — по главам 4–6 руководства фасилитатора (кратко, без отдельного гайда).
+  const example = [
+    [tt('Позовите 4–8 знакомых', 'Invite 4–8 people you know'), tt('Для первого раза хватит небольшого круга и спокойного места, где можно сесть парами. Карты можно показать в приложении: заранее соберите подборку в кабинете фасилитатора.', 'A small circle and a quiet place where people can sit in pairs is enough for the first time. You can show the cards in the app: prepare a selection in the facilitator space beforehand.')],
+    [tt('Встретьте людей и коротко начните', 'Welcome people and start briefly'), tt('Не с правил, а с того, ради чего встреча. Например: «Сегодня мы попробуем поговорить немного глубже, чем обычно при первой встрече. Карты здесь не для предсказаний — они просто помогают разговору начаться».', 'Not with rules, but with what the meeting is for. For example: “Today we’ll try to talk a little more deeply than usual on a first meeting. The cards aren’t here to predict anything — they just help a conversation start.”')],
+    [tt('Назовите договорённости', 'Name the agreements'), tt('Участие добровольное, каждый сам решает, чем делиться. Истории остаются между собеседниками. Слушаем, не перебиваем и не даём советов без просьбы.', 'Taking part is voluntary; everyone decides what to share. Stories stay between the people talking. We listen, don’t interrupt and don’t give advice unless asked.')],
+    [tt('Выбор карт и пары', 'Choosing cards and forming pairs'), tt('Половина группы выбирает карты, вторая выбирает из уже выбранных — так складываются пары. При нечётном числе фасилитатор становится участником.', 'Half the group chooses cards, the other half chooses from the cards already chosen — that is how pairs form. With an odd number, the facilitator joins in.')],
+    [tt('Разговор в парах', 'Talking in pairs'), tt('Обычно два раунда примерно по 30 минут с перерывом. Вы не вмешиваетесь без необходимости, но остаётесь рядом.', 'Usually two rounds of about 30 minutes with a break. You don’t step in unless needed, but you stay nearby.')],
+    [tt('Короткий общий круг', 'A short closing circle'), tt('Поблагодарите участников и предложите по желанию сказать пару слов: с каким чувством вы уходите сегодня?', 'Thank everyone and invite those who wish to say a few words: what feeling are you leaving with today?')],
+  ];
+  const faq = [
+    [tt('С чего начать первую встречу?', 'How do I start my first meeting?'), tt('Со знакомых и небольшого круга: так проще почувствовать формат. Пример выше — по шагам; подробно — в главе «Сценарий встречи» руководства.', 'With people you know and a small circle: it makes the format easier to feel. The example above goes step by step; the details are in the “Meeting scenario” chapter of the guide.')],
+    [tt('Что подготовить и что сказать в начале?', 'What should I prepare and say at the start?'), tt('Место, где можно сидеть парами, карты (печатные или в приложении) и короткое вступление о том, ради чего встреча. Готовые формулировки есть в руководстве.', 'A place where people can sit in pairs, the cards (printed or in the app) and a short opening about what the meeting is for. Ready phrasings are in the guide.')],
+    [tt('Что делать, если участники молчат?', 'What if the participants are silent?'), tt('Пауза редко означает проблему: людям нужно время подобрать слова. Не вмешивайтесь только потому, что стало тихо; если помощь действительно нужна, предложите вернуться к вопросам карты.', 'A pause rarely means a problem: people need time to find words. Don’t step in just because it went quiet; if help is really needed, suggest going back to the card’s questions.')],
+    [tt('А если разговор становится слишком личным?', 'What if the conversation gets too personal?'), tt('Участие добровольное: каждый сам решает, насколько глубоко делиться, и может предложить перейти к другой теме. Если кто-то расстроился — спокойно поддержите, принесите воды, не торопите.', 'Taking part is voluntary: everyone decides how deep to go and can suggest moving to another topic. If someone is upset, calmly support them, bring some water, don’t rush them.')],
+    [tt('Куда обратиться с вопросом перед встречей?', 'Where can I ask a question before a meeting?'), tt('Напишите администрации в приложении — ответ придёт туда же.', 'Write to the administration in the app — the reply will come there.')],
+  ];
+  const cta = isFac ? `<a class="btn yellow big" href="${u('/facilitator')}">${esc(tt('Перейти в кабинет фасилитатора', 'Go to the facilitator space'))}</a>`
+    : stage === 'submitted' ? `<div class="stack" style="gap:6px"><span class="pill yellow" style="justify-self:start">${esc(tt('Заявка на рассмотрении', 'Application under review'))}</span><p class="small" style="margin:0">${esc(tt('Администрация рассматривает вашу заявку. После одобрения в меню появится кабинет фасилитатора, а на странице встреч — «Создать встречу».', 'The administration is reviewing your application. Once it is approved, the facilitator space will appear in the menu and “Create a meeting” on the meetings page.'))}</p></div>`
+      : `<a class="btn yellow big" href="${u('/facilitator/apply')}">${esc(stage === 'in_progress' || stage === 'rejected' ? tt('Продолжить подготовку', 'Continue preparing') : tt('Начать подготовку', 'Start preparing'))}</a>`;
+  const extra = `<section class="card-ui flat stack" aria-labelledby="fx"><h2 id="fx" style="margin:0">${esc(tt('Пример первой небольшой встречи', 'An example of a first small meeting'))}</h2>
+      <ol class="path">${example.map(([t1, t2]) => `<li><b>${esc(t1)}</b><span>${esc(t2)}</span></li>`).join('')}</ol>
+      <p class="small muted" style="margin:0">${esc(tt('Это не строгий регламент: детали можно подстроить под место и число людей. Подробно — в руководстве фасилитатора.', 'This is not a strict procedure: details can be adapted to the place and the number of people. More in the facilitator guide.'))}</p></section>
+    <section class="stack" aria-labelledby="fq" style="gap:8px"><h2 id="fq" style="margin:0">${esc(tt('Частые вопросы', 'Common questions'))}</h2>
+      ${faq.map(([qq, a], i) => `<details class="card-ui flat faq"><summary><b>${esc(qq)}</b></summary><p style="margin:8px 0 0">${esc(a)}${i === faq.length - 1 ? ` <a href="${u('/me/messages')}">${esc(tt('Написать администрации', 'Contact the administration'))}</a>` : ''}</p></details>`).join('')}</section>`;
+  const why = `<p class="small" style="margin:0">${esc(tt('Зачем проверка и одобрение. Проверка знаний — несколько вопросов о ситуациях на встрече: она помогает убедиться, что формат понятен, и подсказывает главы, к которым стоит вернуться. Заявку рассматривает администрация проекта; права проводить встречи и создавать подборки появляются только после одобрения — одно прочтение руководства их не даёт.', 'Why the check and approval. The knowledge check is a few questions about situations at a meeting: it helps make sure the format is clear and points to chapters worth rereading. The project administration reviews the application; the right to host meetings and create selections appears only after approval — reading the guide alone does not grant it.'))}</p>`;
   const steps = [
     [tt('Войдите по email', 'Sign in with email'), tt('Простой вход без пароля.', 'A simple sign-in, no password.')],
     [tt('Прочитайте руководство фасилитатора', 'Read the facilitator guide'), tt('Формат встреч, роль фасилитатора и подготовка встречи.', 'The meeting format, the facilitator’s role and preparing a meeting.')],
@@ -257,13 +290,15 @@ export function facilitatorAbout(ctx) {
     <div class="page-head"><h1>${esc(tt('Проводите встречи Dialogue Flow в своём городе', 'Host Dialogue Flow meetings in your city'))}</h1></div>
     <p class="lead" style="margin:0">${esc(tt('Соберите людей для живого диалога. Участники выбирают карты и беседуют в парах. Карты помогают начать разговор, а дальше он развивается свободно.', 'Bring people together for a living dialogue. Participants choose cards and talk in pairs. The cards help start the conversation, and then it develops freely.'))}</p>
     <p class="callout">${esc(tt('Опыт проведения встреч не нужен', 'No experience of hosting meetings is needed'))}</p>
+    ${extra}
     <section class="become card-ui stack" aria-labelledby="bf">
       <h2 id="bf" style="margin:0">${esc(tt('Как стать фасилитатором?', 'How to become a facilitator?'))}</h2>
       <p class="muted" style="margin:0">${esc(tt('Фасилитатор — человек, который проводит встречи и помогает участникам начать диалог.', 'A facilitator is a person who hosts meetings and helps participants start a dialogue.'))}</p>
       <ol class="path">${steps.map(([t1, t2]) => `<li><b>${esc(t1)}</b><span>${esc(t2)}</span></li>`).join('')}</ol>
-      <div><a class="btn yellow big" href="${u('/facilitator/apply')}">${esc(tt('Начать путь фасилитатора', 'Start the facilitator path'))}</a></div>
+      ${why}
+      <div>${cta}</div>
     </section>
-    <p class="already">${esc(tt('Уже фасилитатор?', 'Already a facilitator?'))} <a href="${u('/facilitator')}">${esc(tt('Перейти в кабинет', 'Go to your space'))}</a></p>
+    ${isFac ? '' : `<p class="already">${esc(tt('Уже фасилитатор?', 'Already a facilitator?'))} <a href="${u('/facilitator')}">${esc(tt('Перейти в кабинет', 'Go to your space'))}</a></p>`}
   </div>`;
 }
 

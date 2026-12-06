@@ -9,7 +9,7 @@ import * as rui from '../reasons-ui.js';
 // Разделы кабинета (28.11.2026, согласовано с владельцем): «Требует внимания» — стартовый; затем Карты, Участники, Встречи,
 // Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
 const TABS = [['', 'Требует внимания', 'Needs attention'],
-  ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Критерии', 'Criteria'], ['terms', 'Условия для авторов', 'Author terms'],
+  ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'],
@@ -422,9 +422,19 @@ const SECTIONS = {
         <p class="form-error" id="gerr" role="alert"></p></div>
       <div class="card-ui flat stack" style="margin-top:14px"><h3 style="margin:0">${esc(tt('PDF и аудиозаписи глав', 'PDF and chapter audio'))}</h3>
         <p class="small muted" style="margin:0">${esc(tt('Пока файлов нет, у читателей ничего не показывается. Аудио глав записывает автор и присылает файлы; загрузите их сюда — у главы появится «Прослушать главу».', 'Until files are uploaded nothing is shown to readers. The author records the chapters and sends files; upload them here and the chapter gets “Listen to the chapter”.'))}</p>
-        ${['facilitator', 'artist', 'project'].map((gk) => `<form class="row ga" data-g="${gk}"><b style="min-width:12em">${esc(gk === 'facilitator' ? tt('Руководство фасилитатора', 'Facilitator guide') : gk === 'artist' ? tt('Руководство для автора', 'Guide for authors') : tt('Документ о проекте («Что такое Dialogue Cards?»)', 'Project document (“What are Dialogue Cards?”)'))}</b>
-          <select name="kind" aria-label="${esc(tt('Что загрузить', 'What to upload'))}"><option value="pdf">PDF</option>${Array.from({ length: 12 }, (_, i) => `<option value="audio:${i + 1}">${esc(tt(`Аудио, глава ${i + 1}`, `Audio, chapter ${i + 1}`))}</option>`).join('')}</select>
-          <input type="file" name="file" accept="application/pdf,audio/*" required style="flex:1 1 200px"><button class="btn sm" type="submit">${esc(tt('Загрузить', 'Upload'))}</button></form>`).join('')}
+        ${(() => {
+          // Варианты загрузки — только те, что читатель реально увидит (05.12.2026): у руководства фасилитатора — PDF и аудио
+          // глав вводного курса (по номерам и названиям из загруженного документа), у документа о проекте — PDF.
+          const rows = [
+            ['facilitator', tt('Руководство фасилитатора', 'Facilitator guide'), [['pdf', tt('PDF — кнопка «Скачать руководство» в пути фасилитатора', 'PDF — the “Download the guide” button on the facilitator path')],
+              ...course.map((c, i) => [`audio:${i + 1}`, tt(`Аудио — ${c.title} (плеер в этой главе пути фасилитатора)`, `Audio — ${c.title} (player in this chapter of the facilitator path)`)])]],
+            ['project', tt('Документ о проекте («Что такое Dialogue Cards?»)', 'Project document (“What are Dialogue Cards?”)'), [['pdf', tt('PDF — ссылка на странице «О проекте»', 'PDF — a link on the “About the project” page')]]],
+          ];
+          return rows.map(([gk, name, opts]) => `<form class="row ga" data-g="${gk}"><b style="min-width:12em">${esc(name)}</b>
+          <select name="kind" aria-label="${esc(tt('Что загрузить и где это увидят', 'What to upload and where it is shown'))}">${opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
+          <input type="file" name="file" accept="application/pdf,audio/*" required style="flex:1 1 200px"><button class="btn sm" type="submit">${esc(tt('Загрузить', 'Upload'))}</button></form>`).join('');
+        })()}
+        <p class="small muted" style="margin:0">${esc(tt('Аудио кратких критериев для авторов подключается к каждому разделу отдельно, когда будут записи.', 'Audio for the authors’ short criteria is attached to each section separately once recordings exist.'))}</p>
         <p class="form-error" id="gaerr" role="alert"></p></div>`);
     sec.querySelectorAll('form.ga').forEach((f) => f.addEventListener('submit', async (e) => {
       e.preventDefault(); const [kind, n] = f.kind.value.split(':'); const fd = new FormData(); fd.append('file', f.file.files[0]);

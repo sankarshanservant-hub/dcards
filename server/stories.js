@@ -4,7 +4,9 @@
 //   опубликована/удалена автором (deleted_at), скрыта модератором (hidden), проверена (checked).
 // Скрытая не видна никому, кроме кураторов и администрации, независимо от отметки проверки. Правка содержательного текста
 // (не только пробелы) сбрасывает проверку — история снова в «Новых»; правка скрытой её не открывает.
-// История создания (is_creation) — только от автора карты (cards.artist_id), одна на карту, на странице карты первой.
+// Текст «От автора» (is_creation; до 06.12.2026 — «История создания») — только от автора карты (cards.artist_id), один на
+// карту; показывается во вкладке «От автора» у карты, а не в общей ленте историй участников. Обычные истории автора карты
+// остаются историями участников (отметка «Автор карты») — тип определяется сущностью, а не тем, кто написал.
 // История создания, поданная вместе с работой, хранится у работы (work_stories) и публикуется один раз при публикации карты.
 const db = require('./db');
 const bell = require('./bell');
@@ -69,26 +71,45 @@ function storyOut(s, viewer) {
 }
 
 // ---------- чтение ----------
-/** Карты, у которых есть хотя бы одна публичная история; у каждой — число историй. Карта — ровно один раз. */
-function listCards(showDemo) {
-  return db.prepare(`SELECT c.*, COUNT(s.id) AS n, MAX(s.created_at) AS last
+/** Карты, у которых есть хотя бы одна публичная история; у каждой — число историй по типам. Карта — ровно один раз.
+ *  kind: '' — все, 'author' — только с текстом «От автора», 'participants' — только с историями участников. */
+function listCards(showDemo, kind = '') {
+  const rows = db.prepare(`SELECT c.*, COUNT(s.id) AS n, SUM(s.is_creation) AS na, MAX(s.created_at) AS last
       FROM stories s JOIN cards c ON c.id = s.card_id
       WHERE ${PUBLIC} AND (? = 1 OR (s.is_demo = 0 AND c.is_demo = 0))
       GROUP BY c.id ORDER BY last DESC`).all(showDemo ? 1 : 0)
-    .map((r) => ({ ...pc(r), count: r.n }));
+    .map((r) => ({ ...pc(r), count: r.n, authorCount: r.na || 0, participantCount: r.n - (r.na || 0) }));
+  return kind === 'author' ? rows.filter((r) => r.authorCount) : kind === 'participants' ? rows.filter((r) => r.participantCount) : rows;
 }
-/** Страница карты в разделе: опубликованная карта и её публичные истории (история создания — первой). */
+/** Лента материалов одного типа для фильтра раздела: тип, рассказчик, карта, начало текста. */
+function feed(showDemo, kind) {
+  const rows = db.prepare(`SELECT s.*, c.code AS card_code FROM stories s JOIN cards c ON c.id = s.card_id
+      WHERE ${PUBLIC} AND s.is_creation = ? AND (? = 1 OR (s.is_demo = 0 AND c.is_demo = 0))
+      ORDER BY s.created_at DESC, s.id DESC LIMIT 200`).all(kind === 'author' ? 1 : 0, showDemo ? 1 : 0);
+  return rows.map((s) => {
+    const card = db.prepare('SELECT * FROM cards WHERE id = ?').get(s.card_id);
+    const t = String(s.text).replace(/\s+/g, ' ').trim();
+    return { id: s.id, code: s.card_code, thumb: pc(card).thumb, author: userName(s.user_id), createdAt: s.created_at,
+      creation: !!s.is_creation, byCardAuthor: !!s.by_card_author, excerpt: t.length > 220 ? t.slice(0, 219) + '…' : t };
+  });
+}
+/** Страница карты: истории участников (общая лента) и отдельно текст «От автора» (не теряется среди новых историй). */
 function cardStories(code, showDemo, viewer) {
   const c = cardBy(code);
   if (!c || !demoOk(c, showDemo)) return { error: 'not_found' };
   const rows = db.prepare(`SELECT s.* FROM stories s JOIN cards c ON c.id = s.card_id WHERE s.card_id = ? AND ${PUBLIC} AND (? = 1 OR s.is_demo = 0)
-      ORDER BY s.is_creation DESC, s.created_at ASC, s.id ASC`).all(c.id, showDemo ? 1 : 0);
+      ORDER BY s.created_at ASC, s.id ASC`).all(c.id, showDemo ? 1 : 0);
   // свои скрытые — автору видны с пометкой (он понимает, что их скрыли); посторонним — нет
   const ownHidden = viewer ? db.prepare(`SELECT * FROM stories WHERE card_id = ? AND user_id = ? AND hidden = 1 AND deleted_at IS NULL ORDER BY id`).all(c.id, viewer.id) : [];
   const isCardAuthor = !!viewer && c.artist_id === viewer.id;
+  const authorRow = rows.find((s) => s.is_creation);
+  const authorHidden = ownHidden.find((s) => s.is_creation);
   return { card: { ...pc(c), author: c.author },
-    stories: rows.map((s) => storyOut(s, viewer)),
-    ownHidden: ownHidden.map((s) => ({ ...storyOut(s, viewer), hidden: true })),
+    stories: rows.filter((s) => !s.is_creation).map((s) => storyOut(s, viewer)),
+    authorStory: authorRow ? storyOut(authorRow, viewer) : null,
+    ownHidden: ownHidden.filter((s) => !s.is_creation).map((s) => ({ ...storyOut(s, viewer), hidden: true })),
+    authorHidden: authorHidden ? { ...storyOut(authorHidden, viewer), hidden: true } : null,
+    isCardAuthor,
     canCreation: isCardAuthor && !db.prepare('SELECT 1 FROM stories WHERE card_id = ? AND is_creation = 1 AND deleted_at IS NULL').get(c.id) };
 }
 
@@ -208,7 +229,8 @@ function saveWorkStory(user, workId, text) {
 /** Публикация карты по работе: сохранённая история создания становится публичной ровно один раз. */
 function publishFromWork(workId, cardId) {
   const p = db.prepare('SELECT * FROM work_stories WHERE work_id = ?').get(workId);
-  if (!p || p.story_id) return null;
+  if (!p) { offerAuthorText(workId, cardId); return null; }
+  if (p.story_id) return null;
   const w = db.prepare('SELECT * FROM works WHERE id = ?').get(workId);
   const c = db.prepare("SELECT * FROM cards WHERE id = ? AND status = 'published'").get(cardId);
   if (!w || !c || c.artist_id !== w.artist_id) return null;
@@ -221,6 +243,19 @@ function publishFromWork(workId, cardId) {
     db.prepare('UPDATE work_stories SET story_id = ? WHERE work_id = ?').run(id, w.id);
     return id;
   })() && (notifyQueue('new', !!w.is_demo), true);
+}
+/**
+ * Карта принята, а текста «От автора» нет — одно ненавязчивое предложение автору в колокольчике (без push и email).
+ * Повторная публикация той же карты (новая версия) не повторяет его: dedupe по карте.
+ */
+function offerAuthorText(workId, cardId) {
+  const w = db.prepare('SELECT * FROM works WHERE id = ?').get(workId);
+  const c = db.prepare("SELECT * FROM cards WHERE id = ? AND status = 'published'").get(cardId);
+  if (!w || !c || c.artist_id !== w.artist_id) return;
+  if (db.prepare('SELECT 1 FROM stories WHERE card_id = ? AND is_creation = 1 AND deleted_at IS NULL').get(c.id)) return;
+  bell.add({ userId: w.artist_id }, { kind: 'author_text_offer', title: `Поделитесь рассказом о карте №${String(c.code).replace(/^DC-0*/, '')}`,
+    body: 'Чем вам хочется поделиться об этой карте? Это может быть вдохновение, личная история, размышление или рассказ о том, как появился образ.',
+    url: `/artist/works/${w.id}`, dedupe: `author-offer:${c.id}`, isDemo: !!w.is_demo, push: false });
 }
 /** Истории создания из подачи: по индексу файла (только непустые, у своей работы). */
 function attachToWorks(user, ids, texts) {
@@ -321,5 +356,5 @@ function moderate(staff, id, action, { reason = '', key = '', rev = null } = {})
 }
 const counts = (showDemo) => ({ new: newCount(showDemo), complaints: complaintCount(showDemo) });
 
-module.exports = { listCards, cardStories, create, edit, remove, mine, workStory, saveWorkStory, publishFromWork, attachToWorks,
+module.exports = { feed, offerAuthorText, listCards, cardStories, create, edit, remove, mine, workStory, saveWorkStory, publishFromWork, attachToWorks,
   complain, staffList, moderate, logOf, counts, settleQueues, clean, norm };

@@ -13,9 +13,13 @@ const bodyHtml = (ps) => { let h = ''; let list = []; const flush = () => { if (
   for (const p of ps) { if (p.startsWith('• ')) list.push(para(p)); else { flush(); h += para(p); } } flush(); return h; };
 
 /** Верх раздела: жёлтая «Скачать полный гайд» и пояснение, ссылка на гайд на сайте. */
-export const downloadHtml = () => `<div class="ag-dl"><a class="btn yellow" href="${u(DOCX_URL)}" download="Карты Диалога — гайд для авторов.docx">${esc(tt('Скачать полный гайд', 'Download the full guide'))}</a>
+// Скачивается DOCX (документ Word) — так и подписываем (05.12.2026).
+const dlButton = () => `<a class="btn yellow" href="${u(DOCX_URL)}" download="Карты Диалога — гайд для авторов.docx">${esc(tt('Скачать полный гайд (DOCX)', 'Download the full guide (DOCX)'))}</a>`;
+export const downloadHtml = () => `<div class="ag-dl">${dlButton()}
   <p class="small" style="margin:0">${esc(tt('Рекомендуем прочитать полный гайд — в нём есть объяснения и примеры', 'We recommend reading the full guide — it has explanations and examples'))}${lang === 'en' ? ' <span class="muted">(in Russian)</span>' : ''}.
   <a href="${u('/artist/guide')}">${esc(tt('Открыть полный гайд на сайте', 'Open the full guide on the site'))}</a></p></div>`;
+/** В самом полном гайде — только скачивание и переход к кратким критериям, без приглашения прочитать полный гайд. */
+const guideTopHtml = () => `<div class="ag-dl">${dlButton()}<a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>`;
 
 /**
  * Разделы с отметками в контейнере el. d — ответ /api/author/criteria. onChange(progress) — после сохранения отметки.
@@ -103,7 +107,7 @@ export async function guide(ctx) {
   }
   flush();
   ctx.main.innerHTML = `<div class="wrap page narrow stack ag-page ag-guide">
-    ${downloadHtml().replace(`<a href="${u('/artist/guide')}">${esc(tt('Открыть полный гайд на сайте', 'Open the full guide on the site'))}</a>`, `<a href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a>`)}
+    ${guideTopHtml()}
     ${lang === 'en' ? `<p class="notice small">${esc('The full guide is available in Russian.')}</p>` : ''}
     <article class="ag-doc">${html}</article></div>`;
   // переход по якорю (в том числе из причины решения куратора): после отрисовки, с учётом закреплённой шапки

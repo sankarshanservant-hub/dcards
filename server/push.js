@@ -49,7 +49,7 @@ function categoriesFor(roles = []) {
 const KIND_CAT = { exchange_round: 'exchanges', exchange_answered: 'exchanges', eagle_answered: 'exchanges', story_proposed: 'exchanges', story_agreed: 'exchanges', group: 'exchanges',
   registration: 'meetings', registrations: 'meetings', meeting_new: 'meetings', application: 'applications',
   work_published: 'works', work_returned: 'works', work_rejected: 'works', collection_removed: 'collection', collection_updated: 'collection',
-  curator_queue: 'curation', curator_stories: 'curation', curator_story_complaints: 'curation', story_warning: 'direct', curator_discuss: 'curation', curator_outcome: 'curation', admin_application: 'admin', admin_recommendation: 'admin', meeting_admin: 'admin',
+  curator_queue: 'curation', curator_stories: 'curation', curator_story_complaints: 'curation', author_text_offer: 'works', story_warning: 'direct', curator_discuss: 'curation', curator_outcome: 'curation', admin_application: 'admin', admin_recommendation: 'admin', meeting_admin: 'admin',
   direct: 'direct', direct_admin: 'direct',
   review_request: 'curation', review_result: 'works', appeal_result: 'works', review_admin: 'admin', appeal_new: 'admin' };
 const prefsOf = (userId) => {
