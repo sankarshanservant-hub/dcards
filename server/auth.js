@@ -92,7 +92,7 @@ const userById = (id) => stmt.user.get(id);
 function rolesOf(userId) { return stmt.roles.all(userId).map((r) => r.role); }
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, name: u.name, publicName: u.public_name || u.name, email: u.email, isDemo: !!u.is_demo, roles: rolesOf(u.id),
+  return { id: u.id, name: u.name, publicName: u.public_name || u.name, needName: !String(u.name || '').trim(), email: u.email, isDemo: !!u.is_demo, roles: rolesOf(u.id),
     isOwner: u.demo_key === 'owner', siteLinked: !!u.site_uid };
 }
 const displayName = (u) => (u ? (u.public_name || u.name) : '');
@@ -230,10 +230,11 @@ function verifyCode(email, code) {
   return consumeCode(v.id) ? { ok: true } : { error: 'no_code' };
 }
 
-function findOrCreateUser(email, name, publicName) {
+function findOrCreateUser(email, name, publicName, { allowEmptyName = false } = {}) {
   let u = stmt.byEmail.get(email);
   if (!u) {
-    const info = stmt.insertUser.run(email, String(name || '').trim().slice(0, 100) || email.split('@')[0], String(publicName || '').trim().slice(0, 100), 0, null);
+    const nm = String(name || '').trim().slice(0, 100);
+    const info = stmt.insertUser.run(email, nm || (allowEmptyName ? '' : email.split('@')[0]), String(publicName || '').trim().slice(0, 100), 0, null);
     u = stmt.user.get(info.lastInsertRowid);
   }
   return u;

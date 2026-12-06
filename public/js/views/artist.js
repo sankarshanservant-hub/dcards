@@ -148,7 +148,11 @@ export async function cabinet(ctx) {
 // и повтор не создаёт вторую подачу.
 const TERMS_KEY = 'dc_terms_ok';
 export async function submit(ctx) {
-  if (!session.user) return needLogin(ctx.main, tt('Чтобы подать работы, войдите по email: имя и email, без пароля.', 'To submit works, sign in with email: name and email, no password.'));
+  if (!session.user) { // гостю — вход с возвратом в подачу и ссылка на требования (05.12.2026)
+    needLogin(ctx.main, tt('Чтобы подать работу, войдите по email — без пароля.', 'To submit a work, sign in with email — no password.'));
+    const box = ctx.main.querySelector('.card-ui'); if (box) box.insertAdjacentHTML('beforeend', `<p class="small" style="margin:0"><a href="${u('/artist/criteria')}">${esc(tt('Посмотреть требования к работе', 'See the requirements for a work'))}</a></p>`);
+    return;
+  }
   let step = 1; let files = []; let result = null; let fileErrs = [];
   let storyTexts = []; // необязательная история создания к каждому файлу (по порядку) — публикуется вместе с картой
   let accepted = false; try { accepted = localStorage.getItem(TERMS_KEY) === session.config.termsVersion; } catch { /* */ }
@@ -435,7 +439,7 @@ export function about(ctx) {
       <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
       <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
     </ol>
-    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
+    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
       <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии для авторов', 'Short criteria for authors'))}</a></div>
     <p class="small" style="margin:0"><a href="${u('/artist/guide')}">${esc(tt('Полный гайд для авторов', 'The full guide for authors'))}</a></p>
     ${inviteHtml()}

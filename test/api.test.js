@@ -114,12 +114,20 @@ test('03: вход по коду не раскрывает, есть ли акк
   const w1 = await call('POST', '/api/auth/verify', { email: 'artist@example.org', code: wrong(known.json.demoCode) });
   const w2 = await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: wrong(fresh.json.demoCode) });
   assert.equal(w1.status, 401); assert.equal(w2.status, 401); assert.equal(w1.json.error, w2.json.error);
-  // верный код нового адреса без имени — просьба указать имя, код при этом не расходуется
+  // верный код нового адреса без имени (05.12.2026): вход проходит, имя спрашивается отдельным шагом (needName)
   const n1 = await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: fresh.json.demoCode });
-  assert.equal(n1.json.error, 'name_required');
-  const n2 = await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: fresh.json.demoCode, name: 'Новый' });
-  assert.equal(n2.status, 200); assert.equal(n2.json.user.name, 'Новый');
-  assert.equal((await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: fresh.json.demoCode, name: 'Новый' })).status, 401, 'код одноразовый');
+  assert.equal(n1.status, 200); assert.equal(n1.json.needName, true); assert.equal(n1.json.user.name, '');
+  assert.equal((await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: fresh.json.demoCode })).status, 401, 'код одноразовый');
+  // пустое имя не сохраняется; имя пишется в профиль, публичное имя не затирается, если его не передали
+  assert.equal((await call('PATCH', '/api/me', { name: '  ' }, { cookie: n1.cookie })).json.error, 'name_required');
+  const nm = await call('PATCH', '/api/me', { name: 'Новый' }, { cookie: n1.cookie });
+  assert.equal(nm.json.user.name, 'Новый'); assert.equal(nm.json.user.needName, false);
+  await call('PATCH', '/api/me', { name: 'Новый', publicName: 'Псевдоним' }, { cookie: n1.cookie });
+  assert.equal((await call('PATCH', '/api/me', { name: 'Новый' }, { cookie: n1.cookie })).json.user.publicName, 'Псевдоним');
+  // повторный вход: имя уже есть — не спрашиваем
+  const again = await call('POST', '/api/auth/request', { email: 'brand-new@example.org' });
+  const n2 = await call('POST', '/api/auth/verify', { email: 'brand-new@example.org', code: again.json.demoCode });
+  assert.equal(n2.json.needName, false); assert.equal(n2.json.user.name, 'Новый');
   // известный аккаунт: имя не обязательно, присланное имя не меняет прежнее
   const k = await call('POST', '/api/auth/verify', { email: 'artist@example.org', code: known.json.demoCode, name: 'Чужое имя' });
   assert.equal(k.status, 200); assert.equal(k.json.user.name, 'Художник Тест');

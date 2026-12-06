@@ -87,6 +87,14 @@ export function tileHtml(c, i, { extraClass = '', badge = '', label = '' } = {})
 
 export function loading(main) { main.innerHTML = `<div class="wrap page" data-loading><p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p></div>`; main.dataset.loadingSince = String(Date.now()); }
 export function needLogin(main, why) {
+  // Проверка входа не удалась (сеть) — сначала повтор, а не «вы не вошли» (05.12.2026)
+  if (session.loadFailed) {
+    main.innerHTML = `<div class="wrap page narrow"><div class="card-ui stack"><h2>${esc(tt('Не удалось проверить вход', 'Could not check your sign-in'))}</h2>
+      <p class="muted">${esc(tt('Похоже, пропала связь. Попробуйте ещё раз.', 'The connection seems to be lost. Please try again.'))}</p>
+      <div class="row"><button class="btn yellow" type="button" data-relogin>${esc(tt('Повторить', 'Retry'))}</button></div></div></div>`;
+    main.querySelector('[data-relogin]').addEventListener('click', async () => { await refreshSession(); if (window.dcRerender) window.dcRerender(); else location.reload(); });
+    return;
+  }
   main.innerHTML = `<div class="wrap page narrow"><div class="card-ui stack">
     <h2>${esc(tt('Нужно войти', 'Please sign in'))}</h2><p class="muted">${esc(why || '')}</p>
     <div class="row"><a class="btn dark" href="${u('/login?next=' + encodeURIComponent((location.pathname.slice((u('') || '').length) || '/') + location.search))}">${esc(tt('Войти по email', 'Sign in with email'))}</a></div>
@@ -148,7 +156,8 @@ export async function refreshSession() {
       const again = await api('/api/me');
       session.user = again.user; session.showDemo = again.showDemo;
     }
-  } catch { /* сайт работает и без этого */ }
+    session.loadFailed = false;
+  } catch { session.loadFailed = true; /* сайт работает и без этого; экраны «нужно войти» предложат повторить */ }
   const after = session.user ? session.user.id : null;
   // вход или выход в этой вкладке — app.js переносит данные гостя или очищает личное (personal.js)
   if (before !== after && session.loaded) window.dispatchEvent(new CustomEvent('dc-auth', { detail: { before, after } }));

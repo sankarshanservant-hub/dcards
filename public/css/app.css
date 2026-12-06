@@ -1988,3 +1988,8 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 .st-mod-acts { gap: 8px; flex-wrap: wrap; }
 .st-compl ul, .st-log ul { margin: 4px 0 0; padding-left: 1.2em; }
 .st-reason textarea { width: 100%; }
+/* 05.12 вход и меню: у гостя «Войти» сразу ведёт к форме email, меню — отдельной кнопкой */
+#acct { display: inline-flex; align-items: center; gap: 6px; }
+a.signin-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; }
+.acct.guest .ava svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+@media (max-width: 360px) { a.signin-btn { padding: 0 9px; font-size: .8rem; } #acct { gap: 4px; } }
