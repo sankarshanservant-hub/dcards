@@ -1,4 +1,4 @@
-// Подписки на новые встречи (22.11.2026): живые — по городу (и, по желанию, языку), онлайн — по языку.
+// Подписки на новые встречи (22.11.2026): живые — по городу (и, по желанию, языку), онлайн — по языку или на любой язык.
 // Подписчик — аккаунт или гость (этот браузер). Новая опубликованная встреча — одна запись в колокольчике на подписчика
 // (dedupe по встрече); для аккаунта — ещё push, если он включён. Человек видит параметры, меняет их или отключает подписку.
 const db = require('./db');
@@ -25,7 +25,7 @@ function parse(b) {
   const country = mode === 'live' ? line(b.country, 80) : '';
   const city = mode === 'live' ? line(b.city, 80) : '';
   if (mode === 'live' && !city) return { error: 'sub_city_required' };
-  if (mode === 'online' && !language) return { error: 'sub_language_required' };
+  // онлайн-интерес — без города; язык по желанию («любой язык» — пустая строка), 05.12.2026
   return { s: { mode, country, city, language } };
 }
 function list(user, visitor) {
@@ -71,7 +71,7 @@ function notifyNew(meetingId) {
   if (!d) return 0;
   const online = m.mode === 'online';
   const subs = db.prepare('SELECT * FROM meeting_subs WHERE mode = ? AND is_demo = ?').all(online ? 'online' : 'live', m.is_demo ? 1 : 0)
-    .filter((s) => (online ? s.language === m.language : places.sameCity(s.city, m.city) && (!s.language || s.language === m.language)));
+    .filter((s) => (online ? !s.language || s.language === m.language : places.sameCity(s.city, m.city) && (!s.language || s.language === m.language)));
   let n = 0; const seen = new Set();
   for (const s of subs) {
     const key = s.user_id ? 'u' + s.user_id : 'v' + s.visitor_id; if (seen.has(key)) continue; seen.add(key);
