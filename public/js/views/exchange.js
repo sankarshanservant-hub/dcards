@@ -1,6 +1,6 @@
 // Обмен с другом (/x/<ссылка>), колокольчик (/bell), «Мои обмены», «Мои подборки» (18.11.2026).
 import { lang } from '../i18n.js';
-import { esc, tt, u, shareLink, api, errorText, toast, storage, fmtDate, cityCase } from '../util.js';
+import { esc, tt, u, shareLink, api, errorText, toast, storage, fmtDate, cityCase, ruPlural } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { SLOGAN, sendButton, sendInvite, copyInvite, saveImage, sendStoryAsk } from '../share.js';
@@ -365,7 +365,8 @@ export async function playPage(ctx, code) {
         <textarea id="pq" class="ask-q autogrow" maxlength="200" rows="1">${esc(dr.q != null ? dr.q : defaultQ())}</textarea>
         <label class="field" for="pt">${esc(tt('Твой ответ', 'Your answer'))}</label>
         <textarea id="pt" class="autogrow" maxlength="300" rows="1" placeholder="${esc(tt('Напиши пару слов', 'Write a few words'))}" aria-describedby="pt-h">${esc(dr.text || '')}</textarea>
-        <p class="vb-note x-note" id="pt-h">${esc(multi ? tt('Каждый увидит твой ответ, когда напишет свой', 'Everyone will see your answer once they write theirs') : tt('Друг увидит твой ответ, когда напишет свой', 'Your friend will see your answer once they write theirs'))}</p>
+        <p class="vb-note x-note" id="pt-h">${esc(multi ? tt('Напиши свою версию, чтобы отправить карту. Её увидит каждый, кто ответит по этой ссылке, — после своего ответа', 'Write your own answer to send the card. Everyone who answers via this link will see it after giving their own')
+          : tt('Напиши свою версию, чтобы отправить карту. Друг увидит её после своего ответа', 'Write your own answer to send the card. Your friend will see it after giving theirs'))}</p>
         ${session.user || reply ? '' : `<label class="field small">${esc(tt('Твоё имя для друга', 'Your name for your friend'))}<input id="pn" maxlength="40" value="${esc(storage.get('dc_live_name') || '')}" autocomplete="given-name"></label>`}
         ${ui.err ? `<p class="field-error" role="alert">${esc(ui.err)}</p>` : ''}
         ${ui.cancelled && dr.tok ? `<p class="vb-note x-cancelled" role="status">${esc(tt('Отправка отменена. Текст и ссылка сохранены — можно отправить ещё раз или скопировать ссылку.', 'Sending was cancelled. Your text and link are kept — send again or copy the link.'))} <button class="link-btn" type="button" data-copy-link>${esc(tt('Скопировать приглашение', 'Copy the invitation'))}</button></p>` : ''}
@@ -473,7 +474,7 @@ export async function myCollections(ctx) {
     const cur = open && s.collections.find((c) => String(c.id) === open);
     const fav = s.collections.find((c) => c.favorites); const rest = s.collections.filter((c) => !c.favorites);
     const colItem = (c) => (c ? `<a class="item" href="${u('/me/collections?c=' + encodeURIComponent(c.id))}"><span class="mini-strip">${c.codes.slice(0, 4).map((k) => by.get(k)).filter(Boolean).map((k) => `<img src="${esc(k.thumb)}" alt="">`).join('') || `<span class="muted small">—</span>`}</span>
-        <span class="body"><b>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)}</b><span class="small">${c.codes.length} ${esc(tt('карт', 'cards'))}</span></span><span aria-hidden="true">→</span></a>` : '');
+        <span class="body"><b>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)}</b><span class="small">${esc(tt(`${c.codes.length} ${ruPlural(c.codes.length, 'карта', 'карты', 'карт')}`, `${c.codes.length} ${c.codes.length === 1 ? 'card' : 'cards'}`))}</span></span><span aria-hidden="true">→</span></a>` : '');
     if (cur) {
       const list = cur.codes.map((k) => by.get(k)).filter(Boolean);
       ctx.main.innerHTML = `<div class="wrap page stack"><a class="small" href="${u('/me/collections')}">← ${esc(tt('Мои подборки', 'My collections'))}</a>
@@ -494,6 +495,8 @@ export async function myCollections(ctx) {
       <form class="row" id="nc"><label class="sr-only" for="nct">${esc(tt('Название новой подборки', 'New collection name'))}</label><input id="nct" maxlength="80" placeholder="${esc(tt('Новая подборка…', 'New collection…'))}" style="flex:1;min-width:0"><button class="btn sm" type="submit">${esc(tt('Создать', 'Create'))}</button></form>
       <div class="list folders">${colItem(fav)}${folder('/me/postcards', ic.mail || ic.cards, tt('Мои открытки', 'My postcards'), (s.postcards || []).length)}${folder('/me/images', ic.picPlus || ic.cards, tt('Мои образы', 'My images'), (s.images || []).length)}</div>
       ${rest.length ? `<h2 class="small muted" style="margin:6px 0 0">${esc(tt('Мои подборки карт', 'My card collections'))}</h2><div class="list">${rest.map(colItem).join('')}</div>` : ''}
+      <p class="small muted" style="margin:4px 0 0">${esc(tt('Здесь — личное: избранное, открытки, образы и свои подборки. Подборки с QR-кодом для участников встреч — в кабинете фасилитатора, «Подборки для встреч».', 'This is your personal space: favourites, postcards, images and your own collections. Selections with a QR code for meeting participants are in the facilitator space, “Selections for meetings”.'))}
+        ${session && session.user && (session.user.roles || []).some((r) => r === 'facilitator' || r === 'admin') ? ` <a href="${u('/facilitator/collections')}">${esc(tt('Подборки для встреч', 'Selections for meetings'))}</a>` : ''}</p>
     </div>`;
     ctx.main.querySelector('#nc').onsubmit = async (e) => { e.preventDefault(); const t0 = ctx.main.querySelector('#nct').value; if (!t0.trim()) return; await personal.createCollection(t0); draw(); };
   };

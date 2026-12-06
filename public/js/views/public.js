@@ -7,14 +7,18 @@ import { loadTerms, fullHtml } from '../author-terms.js';
 import { session, ic, tileHtml, loading, failed, diceButtonHtml, wireDice } from '../ui.js';
 
 const openFromQuery = (cards, openAt) => {
-  const code = new URL(location.href).searchParams.get('card');
+  const sp = new URL(location.href).searchParams;
+  // «Один телефон на всех?» (05.12.2026): /library?q=group — сразу карта с вопросами «Для группы» (без регистрации и комнаты)
+  const qf = ['self', 'pair', 'group'].includes(sp.get('q')) ? sp.get('q') : null;
+  if (qf && !sp.get('card') && cards.length) { openAt(Math.floor(Math.random() * cards.length), qf, true); return; }
+  const code = sp.get('card');
   if (!code) return;
   const i = cards.findIndex((c) => c.code === code);
   // вернулись из игр («Поиграем?») — та же карта и открытые вопросы того же сценария
   let back = null; try { back = JSON.parse(sessionStorage.getItem('dc_q_return') || 'null'); } catch { /* */ }
   const resume = back && back.code === code && Date.now() - back.at < 6 * 3600e3 ? back.format : null;
   if (resume) try { sessionStorage.removeItem('dc_q_return'); } catch { /* */ }
-  if (i >= 0) openAt(i, resume); else history.replaceState({}, '', location.pathname);
+  if (i >= 0) openAt(i, resume || qf, !resume && !!qf); else history.replaceState({}, '', location.pathname);
 };
 
 // ---------- главная (20.11.2026) ----------
@@ -104,8 +108,8 @@ export async function library(ctx) {
     const by = new Map(byDate.map((c) => [c.code, c])); return saved.map((c) => by.get(c));
   };
   cards = order === 'mix' ? mixed() : byDate;
-  const hintText = () => (order === 'mix' ? tt(`${cards.length} карт · вперемешку · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · shuffled · tap a card to see it up close`)
-    : tt(`${cards.length} карт · новые сверху · нажми на карту, чтобы рассмотреть её`, `${cards.length} cards · newest first · tap a card to see it up close`));
+  // Подпись галереи (05.12.2026): общее число карт из данных и подсказка; сортировку описывает только переключатель.
+  const hintText = () => `${tt('Количество карт:', 'Number of cards:')} ${cards.length}\n${tt('Нажми на карту, чтобы рассмотреть её', 'Tap a card to see it up close')}`;
   const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const pickHtml = () => !intent ? '' : `<div class="pick-mode" role="region" aria-label="${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}">
       ${intent === 'postcard' ? (ic.mail || ic.cards) : ic.people}<b>${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}</b>
@@ -121,7 +125,7 @@ export async function library(ctx) {
     <div class="gallery-end"><a class="btn yellow big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
       <p class="muted small">${esc(tt('Предложить иллюстрацию, провести встречу, стать куратором', 'Suggest an illustration, host a meeting, become a curator'))}</p></div>
   </div>`;
-  const openAt = (i, startQuestions = null) => openViewer({ cards, index: i, mode: 'library', startQuestions });
+  const openAt = (i, startQuestions = null, transientQ = false) => openViewer({ cards, index: i, mode: 'library', startQuestions, transientQ });
   const pc = ctx.main.querySelector('[data-pick-close]');
   if (pc) pc.addEventListener('click', () => {
     // подсказка исчезает без скачка: если она уже выше экрана, сдвигаем прокрутку на её высоту

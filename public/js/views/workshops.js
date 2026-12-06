@@ -20,7 +20,8 @@ const RU = {
   p3: 'Придумывать образы и удивляться тому, что из этого получается, — само по себе удовольствие. А открытия, которые хочется сохранить, могут стать вашими картами. Со временем из них складывается свой архив историй и воспоминаний. И вот что удивительно: вы сохранили в карте что-то важное для себя, а кто-то другой увидел в ней что-то своё. Так с одного образа может начаться разговор по душам.',
   p4: 'Мы уверены, что такой опыт нужен каждому. На своей жизни мы убедились, сколько радости приносит этот поиск и как удивительно работают образы в разговоре. Нам хочется поделиться этим с вами.',
   p5: 'Сейчас мы собираем желающих. Когда наберётся группа, объявим даты и время.',
-  cta: 'Хочу на онлайн занятия', ctaNote: 'Оставьте предварительную заявку. Мы сообщим вам, когда появятся даты и подробности.',
+  cta: 'Оставить предварительную заявку', ctaNote: 'Мы сообщим по оставленному контакту, когда появятся даты и подробности.',
+  status: 'Сейчас собираем группу. Дату и время объявим, когда она наберётся.',
   name: 'Имя', contact: 'Email или Telegram', contactHint: 'Используем этот контакт, чтобы сообщить о занятиях.', interest: 'Что вам интересно в этих занятиях?', optional: 'необязательно',
   send: 'Отправить заявку', sending: 'Отправляем…', thanks: 'Спасибо! Ваша заявка принята. Мы сообщим вам, когда появятся даты и подробности занятий.', already: 'Заявка отправлена', later: 'Мы сообщим вам, когда появятся даты и подробности занятий.',
   errName: 'Укажите имя.', errContact: 'Укажите email или ник в Telegram (например, @name).', errRetry: 'Заявка не отправлена. Проверьте соединение и попробуйте ещё раз — заполненное сохранено.',
@@ -42,7 +43,8 @@ const EN = {
   p3: 'Coming up with images and being surprised by what comes of it is a joy in itself. And the discoveries you want to keep can become your cards. Over time they grow into your own archive of stories and memories. And here is the amazing thing: you kept something important to you in a card, and someone else saw something of their own in it. That is how a heart-to-heart conversation can begin with a single image.',
   p4: 'We are sure everyone needs this experience. In our own lives we have seen how much joy this search brings and how wonderfully images work in conversation. We want to share it with you.',
   p5: 'We are now gathering those who are interested. Once there is a group, we will announce dates and times.',
-  cta: 'I want to join the online workshops', ctaNote: 'Leave a preliminary request. We will let you know when dates and details are available.',
+  cta: 'Leave a preliminary request', ctaNote: 'We will let you know via the contact you leave when dates and details are available.',
+  status: 'We are gathering a group now. We will announce the date and time once it is full.',
   name: 'Name', contact: 'Email or Telegram', contactHint: 'We will use this contact to tell you about the workshops.', interest: 'What interests you about these workshops?', optional: 'optional',
   send: 'Send request', sending: 'Sending…', thanks: 'Thank you! Your request has been received. We will let you know when dates and details of the workshops are available.', already: 'Request sent', later: 'We will let you know when dates and details of the workshops are available.',
   errName: 'Please enter your name.', errContact: 'Please enter an email or a Telegram username (for example, @name).', errRetry: 'The request was not sent. Check your connection and try again — what you entered is kept.',
@@ -67,12 +69,17 @@ export async function page(ctx) {
   };
   ctx.main.innerHTML = `<article class="wrap page narrow stack ws-page">
     <header class="page-head"><p class="eyebrow">${esc(t.kicker)}</p><h1>${esc(t.title)}</h1></header>
+    <div class="ws-status card-ui flat" role="status"><p style="margin:0"><b>${esc(t.status)}</b></p>
+      ${done ? `<a class="btn light sm" href="#wsbox">${esc(t.already)}</a>` : `<button class="btn yellow sm" type="button" id="wstop">${esc(t.cta)}</button>`}</div>
     <p class="lead">${esc(t.lead)}</p><p>${esc(t.p1)}</p>
     <h2>${esc(t.why)}</h2><ul class="ws-list">${t.list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-    <p>${esc(t.p2)}</p><p>${esc(t.p3)}</p><p>${esc(t.p4)}</p><p><b>${esc(t.p5)}</b></p>
+    <p>${esc(t.p2)}</p><p>${esc(t.p3)}</p><p>${esc(t.p4)}</p>
     <div id="wsbox">${formHtml()}</div></article>`;
   const box = ctx.main.querySelector('#wsbox');
   const draw = () => { box.innerHTML = formHtml(); wire(); };
+  // кнопка у статуса — к той же форме внизу страницы (05.12.2026)
+  const top = ctx.main.querySelector('#wstop');
+  if (top) top.addEventListener('click', () => { if (!open && !done) { open = true; draw(); } box.scrollIntoView({ block: 'start' }); const f = box.querySelector('#ws-name'); if (f) f.focus({ preventScroll: true }); });
   const wire = () => {
     const o = box.querySelector('#wsopen');
     if (o) o.addEventListener('click', () => { open = true; draw(); box.querySelector('#ws-name').focus(); });
@@ -87,6 +94,7 @@ export async function page(ctx) {
       try {
         const r = await api('/api/workshops', { method: 'POST', body: draft });
         sending = false; done = r.already ? 'already' : 'thanks'; draw();
+        const tb = ctx.main.querySelector('#wstop'); if (tb) tb.outerHTML = `<span class="pill mint">${esc(t.already)}</span>`;
       } catch (x) {
         sending = false; draw();
         if (x.code === 'contact_invalid') { box.querySelector('#e-wsc').textContent = t.errContact; box.querySelector('#ws-contact').focus(); }

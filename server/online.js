@@ -45,7 +45,7 @@ module.exports = function makeOnline(h) {
     let patch;
     if (r.format === 'see') {
       const c = randomCard(showDemo || r.is_demo, seen, r);
-      patch = { phase: 'write', card: c, question: clean(body.question, 200) || null, seen: [...seen, c].slice(-40) };
+      patch = { phase: 'write', card: c, question: clean(body.question, 200) || null, passed: {}, seen: [...seen, c].slice(-40) };
     } else if (r.format === 'bridge') {
       const two = some(r, 2, showDemo, seen);
       if (two.length < 2) return { error: 'collection_too_small' };
@@ -90,7 +90,8 @@ module.exports = function makeOnline(h) {
   function advance(r) {
     r = fresh(r); const d = dataOf(r); const ids = players(r, d); const ps = picks(r);
     const done = (pred) => ids.length > 0 && ids.every((id) => ps.some((p) => p.member_id === id && pred(p)));
-    if (['see', 'bridge'].includes(r.format) && d.phase === 'write' && done((p) => p.text)) save(r, { phase: 'open' });
+    if (r.format === 'bridge' && d.phase === 'write' && done((p) => p.text)) save(r, { phase: 'open' });
+    if (r.format === 'see' && d.phase === 'write' && ids.length && ids.every((id) => (d.passed || {})[id] || ps.some((p) => p.member_id === id && p.text))) save(r, { phase: 'open' });
     if (r.format === 'whose' && d.phase === 'pick' && done((p) => p.code)) toGuess(r);
     if (r.format === 'whose' && d.phase === 'guess') {
       const order = d.order || []; const g = d.guesses || {};
@@ -124,7 +125,14 @@ module.exports = function makeOnline(h) {
       case 'write': { // see, bridge: свой ответ (можно поправить до раскрытия)
         if (!['see', 'bridge'].includes(r.format) || d.phase !== 'write') return { error: 'live_bad_state' };
         const t = clean(body.text, 500); if (!t) return { error: 'answer_required' };
+        if ((d.passed || {})[me.id]) { const ps0 = { ...(d.passed || {}) }; delete ps0[me.id]; save(r, { passed: ps0 }); } // передумал(а) и ответил(а)
         upsert(r, me.id, { text: t }); advance(r); return ok();
+      }
+      case 'pass': { // see: «Пропустить» — пустой ответ не создаётся, решение учитывается при раскрытии (05.12.2026)
+        if (r.format !== 'see' || d.phase !== 'write') return { error: 'live_bad_state' };
+        if (picks(r).some((p) => p.member_id === me.id && p.text)) return { error: 'live_bad_state' }; // ответ уже есть — «Изменить»
+        if (!(d.passed || {})[me.id]) save(r, { passed: { ...(d.passed || {}), [me.id]: true } }); // повтор ничего не меняет
+        advance(r); return ok();
       }
       case 'pick': { // whose: карта из своей руки + «почему»; gift: карта из галереи + вопрос
         if (!['whose', 'gift'].includes(r.format) || d.phase !== 'pick') return { error: 'live_bad_state' };
@@ -172,7 +180,7 @@ module.exports = function makeOnline(h) {
       case 'reveal': { // ведущий: открыть, не дожидаясь всех
         if (hostOnly) return hostOnly;
         const ps = picks(r);
-        if (['see', 'bridge'].includes(r.format) && d.phase === 'write') { if (!ps.some((p) => p.text)) return { error: 'group_nobody_yet' }; save(r, { phase: 'open' }); return ok(); }
+        if (['see', 'bridge'].includes(r.format) && d.phase === 'write') { if (!ps.some((p) => p.text) && !Object.keys(d.passed || {}).length) return { error: 'group_nobody_yet' }; save(r, { phase: 'open' }); return ok(); }
         if (r.format === 'whose' && d.phase === 'pick') { if (ps.filter((p) => p.code).length < 2) return { error: 'group_need_two_cards' }; toGuess(r); return ok(); }
         if (r.format === 'whose' && d.phase === 'guess') { save(r, { phase: 'open' }); return ok(); }
         if (r.format === 'gift' && d.phase === 'pick') { if (!ps.some((p) => p.code && p.text)) return { error: 'group_nobody_yet' }; save(r, { phase: 'answer' }); return ok(); }
@@ -244,7 +252,12 @@ module.exports = function makeOnline(h) {
     out.ready = ps.filter((p) => (r.format === 'whose' ? p.code : r.format === 'gift' ? p.code && p.text : p.text)).map((p) => p.member_id);
     out.players = players(r, d); if (me && !out.players.includes(me.id)) out.late = true;
     if (r.format === 'see' || r.format === 'bridge') {
-      if (r.format === 'see') { out.card = cardOut(d.card); out.question = d.question || null; out.defaultQuestion = DEFAULT_SEE; }
+      if (r.format === 'see') {
+        out.card = cardOut(d.card); out.question = d.question || null; out.defaultQuestion = DEFAULT_SEE;
+        // «Готовы»: ответили или пропустили; кто именно пропустил — не раскрываем до общего раскрытия
+        const pass = d.passed || {}; out.ready = [...new Set([...out.ready, ...ms.filter((m) => pass[m.id]).map((m) => m.id)])];
+        out.passCount = ms.filter((m) => pass[m.id]).length; out.myPassed = !!(me && pass[me.id]);
+      }
       else out.cards = (d.cards || []).map(cardOut).filter(Boolean);
       out.myText = mine ? mine.text : null;
       if (d.phase === 'open') {

@@ -6,6 +6,11 @@ import { esc, tt, u, api, toast, errorText, fmtDate } from '../util.js';
 import { session, ic, loading, failed } from '../ui.js';
 
 const DRAFT = 'dc_story_draft';
+// Список карт для окна выбора (05.12.2026): загружается заранее, при открытии раздела, и запоминается — окно открывается
+// сразу с картами, без мигания «Загрузка…». Если сеть медленная — заготовка сетки той же высоты.
+let cardsCache = null; let cardsReq = null;
+const loadCards = () => { if (cardsCache) return Promise.resolve(cardsCache); if (!cardsReq) cardsReq = api('/api/cards').then((d) => { cardsCache = d.cards; return cardsCache; }).catch((e) => { cardsReq = null; throw e; }); return cardsReq; };
+const prefetchCards = () => { loadCards().catch(() => {}); };
 const lsGet = () => { try { return JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { return null; } };
 const lsSet = (v) => { try { if (v) localStorage.setItem(DRAFT, JSON.stringify(v)); else localStorage.removeItem(DRAFT); } catch { /* */ } };
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
@@ -20,7 +25,7 @@ const countText = (n) => tt(`${n} ${n % 10 === 1 && n % 100 !== 11 ? 'истор
 async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   const prev = lsGet();
   const draft = { code: code || (prev && prev.code) || null, text: prev && (!code || prev.code === code) ? prev.text || '' : '', clientId: prev && prev.clientId && (!code || prev.code === code) ? prev.clientId : newId(), creation: creation || !!(prev && prev.creation && prev.code === code) };
-  let cards = null; let q = ''; let sending = false; let err = '';
+  let cards = cardsCache; let q = ''; let sending = false; let err = '';
   const el = document.createElement('div'); el.className = 'st-pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', tt('Написать историю', 'Write a story'));
   const close = () => { el.remove(); document.body.classList.remove('no-scroll'); document.removeEventListener('keydown', onKey); };
@@ -29,10 +34,10 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   const pickHtml = () => {
     const list = (cards || []).filter((c) => !q || c.code.toLowerCase().includes(q) || num(c.code) === q.replace(/^dc-?0*/, '') || String(c.author || '').toLowerCase().includes(q));
     return `<div class="st-bar"><b>${esc(tt('Выберите карту', 'Choose a card'))}</b><button class="icon-btn" type="button" data-x aria-label="${esc(tt('Закрыть', 'Close'))}">${ic.close}</button></div>
-      <label class="sr-only" for="st-q">${esc(tt('Поиск по номеру или автору', 'Search by number or author'))}</label>
-      <input id="st-q" type="search" placeholder="${esc(tt('Номер карты или автор', 'Card number or author'))}" value="${esc(q)}" autocomplete="off">
+      <label class="sr-only" for="st-q">${esc(tt('Поиск по номеру карты', 'Search by card number'))}</label>
+      <input id="st-q" type="search" inputmode="numeric" placeholder="${esc(tt('Номер карты', 'Card number'))}" value="${esc(q)}" autocomplete="off">
       ${cards ? (list.length ? `<div class="grid st-grid">${list.map((c) => `<button class="tile" type="button" data-pick="${esc(c.code)}" aria-label="${esc(tt('Карта', 'Card') + ' ' + c.code)}"><img src="${esc(c.thumb)}" alt="" loading="lazy" width="${c.width}" height="${c.height}"></button>`).join('')}</div>`
-        : `<p class="muted">${esc(tt('Ничего не нашлось.', 'Nothing found.'))}</p>`) : `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`}`;
+        : `<p class="muted">${esc(tt('Ничего не нашлось.', 'Nothing found.'))}</p>`) : `<div class="grid st-grid st-skel" aria-busy="true" aria-label="${esc(tt('Карты загружаются', 'Cards are loading'))}">${'<span class="tile st-ph"></span>'.repeat(12)}</div>`}`;
   };
   const formHtml = () => {
     const c = (cards || []).find((x) => x.code === draft.code) || { code: draft.code, thumb: '' };
@@ -80,17 +85,19 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
       }
     });
   };
+  if (!cards && !draft.code) { cards = await Promise.race([loadCards().catch(() => null), new Promise((r) => setTimeout(() => r(null), 400))]); }
   document.body.appendChild(el); document.body.classList.add('no-scroll'); document.addEventListener('keydown', onKey);
   el.addEventListener('click', (e) => { if (e.target === el) close(); });
   draw();
-  if (!draft.code) {
-    try { cards = (await api('/api/cards')).cards; } catch (x) { cards = []; toast(errorText(x)); }
-    if (el.isConnected) draw();
-  } else { api('/api/cards').then((d) => { cards = d.cards; if (el.isConnected && !el.querySelector('#st-text:focus')) draw(); }).catch(() => {}); }
+  if (!cards) {
+    loadCards().then((list) => { cards = list; if (el.isConnected && !el.querySelector('#st-text:focus')) draw(); })
+      .catch((x) => { if (!draft.code) { cards = []; toast(errorText(x)); if (el.isConnected) draw(); } });
+  }
 }
 
 // ---------- список карт с историями ----------
 export async function page(ctx) {
+  prefetchCards();
   loading(ctx.main);
   let d;
   try { d = await api('/api/stories'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
@@ -110,6 +117,7 @@ export async function page(ctx) {
 
 // ---------- страница одной карты ----------
 export async function card(ctx, code) {
+  prefetchCards();
   loading(ctx.main);
   let d;
   const load = async () => { d = await api('/api/stories/' + encodeURIComponent(code)); };

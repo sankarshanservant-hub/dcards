@@ -157,9 +157,11 @@ export async function room(ctx, code, first) {
   const nameOf = (id) => (s.members.find((m) => m.id === id) || {}).name || '';
   const img = (c, cls = '') => (c ? `<button type="button" class="live-card-btn ${cls}" data-zoom="${esc(keep(c).code)}" aria-label="${esc(tt('Рассмотреть карту', 'View card'))} ${esc(c.code)}"><img class="live-card" src="${esc(c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"></button>` : '');
   const ta = (k, label, ph = '', rows = 3, max = 500) => `<label class="field" for="ot-${k}">${esc(label)}</label><textarea id="ot-${k}" data-draft="${k}" rows="${rows}" maxlength="${max}" placeholder="${esc(ph)}">${esc(ui.draft[k] || '')}</textarea>`;
-  const people = () => `<ul class="on-people" aria-label="${esc(tt('Участники', 'Players'))}">${s.members.map((m) => {
+  // Тому, кто ещё не вошёл в комнату, сервер не отдаёт имена участников — только их число (05.12.2026: раньше здесь
+  // падала отрисовка, и по ссылке-приглашению открывался пустой экран)
+  const people = () => (!s.members ? (s.count ? `<p class="small muted on-count">${esc(tt(`В комнате: ${s.count}`, `In the room: ${s.count}`))}</p>` : '') : `<ul class="on-people" aria-label="${esc(tt('Участники', 'Players'))}">${s.members.map((m) => {
     const done = (s.ready || []).includes(m.id) && ['write', 'pick'].includes(s.phase) || (s.phase === 'guess' && (s.guessed || []).includes(m.id)) || (s.phase === 'answer' && (s.answered || []).includes(m.id));
-    return `<li class="${done ? 'done' : ''}">${done ? ic.check : ''}<span>${esc(m.name)}${s.me && m.id === s.me.id ? ` (${esc(tt('вы', 'you'))})` : ''}</span></li>`; }).join('')}</ul>`;
+    return `<li class="${done ? 'done' : ''}">${done ? ic.check : ''}<span>${esc(m.name)}${s.me && m.id === s.me.id ? ` (${esc(tt('вы', 'you'))})` : ''}</span></li>`; }).join('')}</ul>`);
   const progress = (n, total, what) => `<p class="small muted on-prog" aria-live="polite">${esc(tt(`${what}: ${n} из ${total}`, `${what}: ${n} of ${total}`))}</p>`;
   const waitHost = (what) => (s.host ? '' : `<p class="small muted" style="margin:0">${esc(what)} · ${esc(tt('ведущий', 'host'))}: ${esc(s.hostName)}</p>`);
   const hostBtn = (action, label, cls = 'yellow') => (s.host ? `<button class="btn ${cls}" type="button" data-act="${action}" ${dis()}>${esc(label)}</button>` : '');
@@ -196,11 +198,17 @@ export async function room(ctx, code, first) {
   }
   function writeOrWait(label, ph) {
     const total = s.members.length; const n = (s.ready || []).length;
-    const mine = s.myText && !ui.edit.w
+    // «Что видишь ты?»: можно пропустить вопрос (05.12.2026) — пустой ответ не публикуется; «Готовы» учитывает пропуски
+    const canPass = s.format === 'see';
+    const what = canPass && s.passCount ? tt('Готовы', 'Ready') : tt('Ответили', 'Answered');
+    const mine = s.myPassed && !ui.edit.w
+      ? `<div class="card-ui flat on-mine" role="status"><p style="margin:0"><b>${esc(tt('Вопрос пропущен', 'Question skipped'))}</b></p><button class="link-btn" type="button" data-edit="w">${esc(tt('Передумал(а)? Ответить', 'Changed your mind? Answer'))}</button></div>
+         <p class="small muted" style="margin:0">${esc(tt('Ответы откроются, когда ответят или пропустят все.', 'The answers open when everyone has answered or skipped.'))}</p>`
+      : s.myText && !ui.edit.w
       ? `<div class="card-ui flat on-mine"><span class="small muted">${esc(tt('Твой ответ', 'Your answer'))}</span><p>${esc(s.myText)}</p><button class="link-btn" type="button" data-edit="w">${esc(tt('Изменить', 'Edit'))}</button></div>
          <p class="small muted" style="margin:0">${esc(tt('Ответы откроются, когда ответят все.', 'The answers open when everyone has answered.'))}</p>`
-      : `<form class="stack on-form" data-form="write">${ta('w', label, ph)}<button class="btn yellow" type="submit" ${dis()}>${esc(tt('Отправить ответ', 'Send answer'))}</button></form>`;
-    return mine + progress(n, total, tt('Ответили', 'Answered')) + (s.host && n > 0 && n < total ? hostBtn('reveal', tt('Открыть ответы, не дожидаясь всех', 'Open the answers without waiting'), 'light') : '');
+      : `<form class="stack on-form" data-form="write">${ta('w', label, ph)}<div class="row wrap"><button class="btn yellow" type="submit" ${dis()}>${esc(tt('Отправить ответ', 'Send answer'))}</button>${canPass && !s.myText ? `<button class="btn light" type="button" data-act="pass" ${dis()}>${esc(tt('Пропустить', 'Skip'))}</button>` : ''}</div></form>`;
+    return mine + progress(n, total, what) + (s.host && n > 0 && n < total ? hostBtn('reveal', tt('Открыть ответы, не дожидаясь всех', 'Open the answers without waiting'), 'light') : '');
   }
   function answersList(hearts) {
     return `<ul class="on-answers">${(s.answers || []).map((a) => `<li><b>${esc(a.name)}</b><p>${esc(a.text)}</p>${hearts ? `<div class="row on-heart">${s.me && a.id !== s.me.id ? `<button type="button" class="chip ${a.mine ? 'on' : ''}" aria-pressed="${a.mine}" data-heart="${a.id}">♡ ${esc(tt('Удивило', 'Surprised me'))}</button>` : ''}${a.hearts.length ? `<span class="small muted">${esc(tt('Удивило', 'Surprised'))}: ${a.hearts.map(esc).join(', ')}</span>` : ''}</div>` : ''}</li>`).join('')}</ul>`;
@@ -312,9 +320,16 @@ export async function room(ctx, code, first) {
     if (ui.step !== s.step) { ui.step = s.step; ui.sel = {}; ui.edit = {}; for (const k of ['w', 'why', 'c', 'g', 'a', 'e']) delete ui.draft[k]; }
     if (ui.phase !== s.phase) { ui.phase = s.phase; ui.edit = {}; }
     if (!root || !ctx.main.contains(root)) { ctx.main.innerHTML = '<div class="live" id="oroot"></div>'; root = ctx.main.querySelector('#oroot'); lastHtml = ''; }
+    // если экран комнаты не удалось собрать — понятное сообщение и повтор вместо пустого экрана
+    let inner;
+    try { inner = body(); } catch (e) {
+      console.error(e);
+      ctx.main.innerHTML = `<div class="wrap page narrow stack"><p>${esc(tt('Не удалось показать комнату.', 'Could not show the room.'))}</p><div><button class="btn yellow" type="button" id="oretry">${esc(tt('Попробовать снова', 'Try again'))}</button></div></div>`;
+      root = null; ctx.main.querySelector('#oretry').onclick = () => ctx.rerender(); return;
+    }
     const html = `<div class="live-in on-room">
       <p class="eyebrow">${esc(tt('Играть компанией онлайн', 'Play with friends online'))}</p>
-      ${body()}
+      ${inner}
       ${s.me && s.status === 'play' ? inviteBox(false) : ''}
       ${s.me && s.status !== 'ended' ? `<div class="row between">${s.host ? `<button class="linkbtn" type="button" data-end>${esc(tt('Завершить игру', 'End the game'))}</button>` : `<button class="linkbtn" type="button" data-leave>${esc(tt('Выйти', 'Leave'))}</button>`}</div>` : ''}
     </div>`;
