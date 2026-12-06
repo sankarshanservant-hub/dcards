@@ -186,7 +186,9 @@ test('история создания: только автор карты; в п
   await post(ann, { code, text: 'Похоже на мой первый поезд', clientId: 'ann-3' });
   await post(artist, { code, text: 'А ещё я вспоминаю бабушку', clientId: 'art-1' });
   const p = await page(code);
-  assert.equal(p.stories[0].creation, true, 'история создания первой'); assert.equal(p.stories[0].text, 'Эту карту я придумала в поезде');
+  // «От автора» — отдельно от ленты участников (06.12.2026); обычная история автора карты — в ленте участников
+  assert.equal(p.authorStory.creation, true); assert.equal(p.authorStory.text, 'Эту карту я придумала в поезде');
+  assert.ok(!p.stories.some((x) => x.creation), 'текст «От автора» не дублируется в общей ленте');
   const own = p.stories.find((x) => x.text === 'А ещё я вспоминаю бабушку');
   assert.equal(own.creation, false); assert.equal(own.byCardAuthor, true);
   assert.equal((await post(artist, { code, text: 'Вторая история создания', creation: true })).json.error, 'creation_exists');
@@ -202,9 +204,9 @@ test('история создания позже: автор добавляет 
   assert.ok(!(await list()).some((c) => c.code === code), 'без историй карты в разделе нет');
   assert.equal((await page(code, artist)).canCreation, true);
   assert.equal((await call('PUT', `/api/artist/works/${wid}/story`, { text: 'Как появилась эта карта' }, { cookie: artist.cookie })).status, 200);
-  const p = await page(code); assert.equal(p.stories[0].creation, true);
+  const p = await page(code); assert.equal(p.authorStory.creation, true); assert.equal(p.stories.length, 0);
   assert.equal((await call('PUT', `/api/artist/works/${wid}/story`, { text: 'Как появилась эта карта — иначе' }, { cookie: artist.cookie })).status, 200);
-  assert.equal((await page(code)).stories[0].text, 'Как появилась эта карта — иначе');
+  assert.equal((await page(code)).authorStory.text, 'Как появилась эта карта — иначе');
   await call('PUT', `/api/artist/works/${wid}/story`, { text: '' }, { cookie: artist.cookie });
   assert.ok(!(await list()).some((c) => c.code === code), 'удалила — карта ушла из раздела');
 });
@@ -214,4 +216,48 @@ test('неопубликованная карта и прямые ссылки: 
   assert.equal((await post(ann, { code: 'DC-9999', text: 'x' })).status, 404);
   assert.equal((await call('GET', '/api/curation/stories/1/log', null, { cookie: ann.cookie })).status, 403);
   assert.equal((await call('GET', '/api/stories/abc')).status, 404);
+});
+
+test('«От автора» и истории участников (06.12.2026): вкладки, фильтр раздела, права, предложение автору', async () => {
+  // карта художницы без текста «От автора» → после публикации одно предложение в колокольчике
+  const f = new FormData(); f.append('termsAccepted', 'true'); f.append('termsVersion', config.termsVersion);
+  f.append('images', new Blob([await png('#2a5')], { type: 'image/png' }), 'd.png');
+  const wid = (await call('POST', '/api/artist/works', null, { cookie: artist.cookie, form: f })).json.ids[0];
+  await call('POST', `/api/curation/works/${wid}/decide`, { action: 'approve' }, { cookie: c1.cookie });
+  const code = (await call('POST', `/api/admin/works/${wid}/decide`, { action: 'publish' }, { cookie: owner.cookie })).json.cardCode;
+  const cardId = db.prepare('SELECT id FROM cards WHERE code = ?').get(code).id;
+  require('../server/stories').publishFromWork(wid, cardId); // повторный переход — без второго предложения
+  const offers = db.prepare("SELECT * FROM notifications WHERE kind = 'author_text_offer' AND user_id = ?").all(artist.user.id).filter((n) => n.dedupe === `author-offer:${cardId}`);
+  assert.equal(offers.length, 1, 'одно предложение поделиться рассказом'); assert.equal(offers[0].url, `/artist/works/${wid}`);
+  // пустая вкладка «От автора»: у постороннего нет права, у автора — есть
+  const p0 = await page(code, ann); assert.equal(p0.authorStory, null); assert.equal(p0.canCreation, false);
+  assert.equal((await page(code, artist)).canCreation, true);
+  // посторонний не может написать «От автора» ни прямым запросом, ни через работу
+  assert.equal((await post(ann, { code, text: 'Я тоже автор', creation: true })).status, 403);
+  assert.equal((await call('PUT', `/api/artist/works/${wid}/story`, { text: 'чужое' }, { cookie: ann.cookie })).status, 404);
+  // участник пишет историю, автор — рассказ и обычную историю
+  await post(ann, { code, text: 'Мне это напомнило детство', clientId: 'ann-tab-1' });
+  assert.equal((await post(artist, { code, text: 'Образ пришёл на прогулке', creation: true, clientId: 'art-tab-1' })).status, 201);
+  await post(artist, { code, text: 'И ещё одно воспоминание', clientId: 'art-tab-2' });
+  // новые истории участников не скрывают авторский рассказ
+  for (let i = 0; i < 3; i++) await post(ann, { code, text: 'Ещё история ' + i, clientId: 'ann-tab-x' + i });
+  const p = await page(code, ann);
+  assert.equal(p.authorStory.text, 'Образ пришёл на прогулке'); assert.equal(p.stories.length, 5);
+  assert.ok(p.stories.every((s) => !s.creation)); assert.ok(p.stories.some((s) => s.byCardAuthor && !s.creation), 'обычная история автора — среди участников');
+  // посторонний не может изменить рассказ автора
+  assert.equal((await call('PATCH', `/api/stories/${p.authorStory.id}`, { text: 'подмена' }, { cookie: ann.cookie })).status, 404);
+  assert.equal((await call('DELETE', `/api/stories/${p.authorStory.id}`, null, { cookie: ann.cookie })).status, 404);
+  assert.equal((await page(code)).authorStory.text, 'Образ пришёл на прогулке');
+  // автор правит свой рассказ
+  assert.equal((await call('PATCH', `/api/stories/${p.authorStory.id}`, { text: 'Образ пришёл на прогулке у реки' }, { cookie: artist.cookie })).status, 200);
+  // раздел: счётчики по типам, фильтры и лента с типом и рассказчиком
+  const all = (await call('GET', '/api/stories')).json;
+  const c = all.cards.find((x) => x.code === code); assert.equal(c.count, 6); assert.equal(c.authorCount, 1); assert.equal(c.participantCount, 5);
+  const fa = (await call('GET', '/api/stories?kind=author')).json; assert.ok(fa.items.length >= 1 && fa.items.every((x) => x.creation));
+  const it = fa.items.find((x) => x.code === code); assert.equal(it.author, 'Художница'); assert.match(it.excerpt, /у реки/);
+  const fp = (await call('GET', '/api/stories?kind=participants')).json; assert.ok(fp.items.every((x) => !x.creation));
+  assert.ok(fp.items.some((x) => x.code === code && x.byCardAuthor), 'история автора карты — в участниках с отметкой');
+  assert.equal(all.totals.author, fa.items.length); assert.equal(all.totals.participants, fp.items.length);
+  // старые записи is_creation остаются рассказом «От автора»
+  assert.ok(db.prepare('SELECT COUNT(*) AS n FROM stories WHERE is_creation = 1 AND deleted_at IS NULL').get().n >= 1);
 });
