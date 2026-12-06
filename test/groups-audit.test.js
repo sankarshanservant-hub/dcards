@@ -65,3 +65,17 @@ test('очная «История по кругу»: рассказчик мен
   for (let i = 0; i < 4; i++) { names.push((await st(code, dev('a'))).narrator.name); await act(code, dev('h'), 'next_card'); }
   assert.deepEqual(names, ['h', 'a', 'b', 'h']);
 });
+
+test('онлайн «История по кругу»: уход игрока не сбивает очередь; ушёл тот, чей ход, — ход у следующего', async () => {
+  const code = await roomOf('chain', ['ta', 'tb', 'tc']);
+  await act(code, dev('ta'), 'start');
+  const add = async (n) => { const s = await st(code, dev(n)); return act(code, dev(n), 'add', { code: s.offer[0].code, text: 'фраза' }); };
+  for (const n of ['ta', 'tb', 'tc']) assert.equal((await add(n)).status, 200);
+  assert.equal((await st(code, dev('ta'))).turnName, 'ta');
+  await call('POST', `/api/group/${code}/leave`, { deviceId: dev('tb') });
+  assert.equal((await st(code, dev('ta'))).turnName, 'ta', 'ход по-прежнему у ta');
+  assert.equal((await add('ta')).status, 200);
+  assert.equal((await st(code, dev('ta'))).turnName, 'tc');
+  await call('POST', `/api/group/${code}/leave`, { deviceId: dev('tc') });
+  assert.equal((await st(code, dev('ta'))).turnName, 'ta', 'ушёл тот, чей ход, — ход у оставшегося');
+});
