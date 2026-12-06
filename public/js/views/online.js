@@ -154,12 +154,13 @@ export async function room(ctx, code, first) {
     ui.busy = false; await refresh(); return okk;
   };
   const dis = () => (ui.busy ? 'disabled' : '');
-  const nameOf = (id) => (s.members.find((m) => m.id === id) || {}).name || '';
+  const nameOf = (id) => ((s.members || []).find((m) => m.id === id) || {}).name || '';
   const img = (c, cls = '') => (c ? `<button type="button" class="live-card-btn ${cls}" data-zoom="${esc(keep(c).code)}" aria-label="${esc(tt('Рассмотреть карту', 'View card'))} ${esc(c.code)}"><img class="live-card" src="${esc(c.thumb)}" alt="${esc(c.code)}" width="${c.width || 910}" height="${c.height || 1560}"></button>` : '');
   const ta = (k, label, ph = '', rows = 3, max = 500) => `<label class="field" for="ot-${k}">${esc(label)}</label><textarea id="ot-${k}" data-draft="${k}" rows="${rows}" maxlength="${max}" placeholder="${esc(ph)}">${esc(ui.draft[k] || '')}</textarea>`;
-  const people = () => `<ul class="on-people" aria-label="${esc(tt('Участники', 'Players'))}">${s.members.map((m) => {
+  // до входа в комнату сервер не отдаёт список участников (без имён) — тогда список не рисуем
+  const people = () => (!s.members ? '' : `<ul class="on-people" aria-label="${esc(tt('Участники', 'Players'))}">${s.members.map((m) => {
     const done = (s.ready || []).includes(m.id) && ['write', 'pick'].includes(s.phase) || (s.phase === 'guess' && (s.guessed || []).includes(m.id)) || (s.phase === 'answer' && (s.answered || []).includes(m.id));
-    return `<li class="${done ? 'done' : ''}">${done ? ic.check : ''}<span>${esc(m.name)}${s.me && m.id === s.me.id ? ` (${esc(tt('вы', 'you'))})` : ''}</span></li>`; }).join('')}</ul>`;
+    return `<li class="${done ? 'done' : ''}">${done ? ic.check : ''}<span>${esc(m.name)}${s.me && m.id === s.me.id ? ` (${esc(tt('вы', 'you'))})` : ''}</span></li>`; }).join('')}</ul>`);
   const progress = (n, total, what) => `<p class="small muted on-prog" aria-live="polite">${esc(tt(`${what}: ${n} из ${total}`, `${what}: ${n} of ${total}`))}</p>`;
   const waitHost = (what) => (s.host ? '' : `<p class="small muted" style="margin:0">${esc(what)} · ${esc(tt('ведущий', 'host'))}: ${esc(s.hostName)}</p>`);
   const hostBtn = (action, label, cls = 'yellow') => (s.host ? `<button class="btn ${cls}" type="button" data-act="${action}" ${dis()}>${esc(label)}</button>` : '');
