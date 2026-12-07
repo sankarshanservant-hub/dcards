@@ -135,6 +135,7 @@ function newRound(r, showDemo) {
   const step = r.step + 1;
   const members = R.members.all(r.id);
   const patch = { phase: 'pick', order: [], index: 0, revealed: false, spot: null };
+  if (r.format === 'guess' && members.length < 3) return { error: 'group_need_three' }; // 07.12.2026: от трёх человек
   if (r.format === 'friend') {
     if (members.length < 2) return { error: 'live_too_few' };
     const m = derange(members.map((x) => x.id));

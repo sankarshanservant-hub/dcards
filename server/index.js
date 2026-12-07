@@ -297,7 +297,8 @@ r.delete('/api/comments/:id', auth.requireUser, (req, res, next) => (demoOnly(re
 r.get('/api/criteria', (req, res) => res.json({ criteria: works.criteriaList() }));
 // Справочник причин решения — открытый (страница /artist/reasons, интерфейс куратора, результат для автора).
 r.get('/api/reasons', (req, res) => res.json({ reasons: reasons.list() }));
-r.get('/api/terms', (req, res) => res.json({ version: config.termsVersion, draft: true }));
+// Прежний адрес условий: после публикации соглашения с авторами — действующая редакция, иначе прежний черновик.
+r.get('/api/terms', (req, res) => { const ed = terms.active() && terms.current('ru'); res.json(ed ? { version: ed.version, draft: false, publishedAt: ed.published_at, url: '/terms/authors' } : { version: config.termsVersion, draft: true }); });
 // ---------- соглашение с авторами (25.11.2026) ----------
 const terms = require('./terms');
 // действующая редакция (если опубликована) — на языке читателя или русский оригинал, пока перевод на проверке
@@ -579,6 +580,13 @@ r.get('/guide/authors.docx', (req, res) => {
   res.set('Content-Disposition', `attachment; filename="Dialogue_Cards_Guide_Authors.docx"; filename*=UTF-8''${encodeURIComponent('Карты Диалога — гайд для авторов.docx')}`);
   res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   res.sendFile(authorGuide.DOCX);
+});
+// Утверждённый гайд в PDF — кнопка «Скачать гайд» (07.12.2026); DOCX выше работает по прежнему адресу, кнопкой не предлагается
+r.get('/guide/authors.pdf', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.set('Content-Disposition', 'attachment; filename="Dialogue_Cards_Author_Guide_RU.pdf"');
+  res.type('application/pdf');
+  res.sendFile(authorGuide.PDF);
 });
 r.get('/guide/authors/ship.jpg', (req, res) => { res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(authorGuide.SHIP); });
 // Руководство фасилитатора — открытое: скачать может любой.

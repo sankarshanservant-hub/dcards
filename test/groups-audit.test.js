@@ -79,3 +79,22 @@ test('онлайн «История по кругу»: уход игрока н�
   await call('POST', `/api/group/${code}/leave`, { deviceId: dev('tc') });
   assert.equal((await st(code, dev('ta'))).turnName, 'ta', 'ушёл тот, чей ход, — ход у оставшегося');
 });
+
+test('«Угадай, кто выбрал»: старт и новый круг — только от трёх участников; уход третьего снова закрывает старт (07.12.2026)', async () => {
+  const code = await roomOf('guess', ['h', 'a']);
+  const two = await act(code, dev('h'), 'start');
+  assert.equal(two.status, 400); assert.equal(two.json.error, 'group_need_three', 'с двумя не начать');
+  assert.equal((await st(code, dev('h'))).status, 'lobby');
+  await call('POST', `/api/group/${code}/join`, { deviceId: dev('b'), name: 'Борис' });
+  await call('POST', `/api/group/${code}/leave`, { deviceId: dev('b') });
+  assert.equal((await st(code, dev('h'))).members.length, 2, 'вышедший не считается');
+  assert.equal((await act(code, dev('h'), 'start')).json.error, 'group_need_three', 'третий вышел — старт снова закрыт');
+  await call('POST', `/api/group/${code}/join`, { deviceId: dev('c'), name: 'Вера' });
+  assert.equal((await act(code, dev('h'), 'start')).status, 200, 'с тремя — начинается');
+  assert.equal((await st(code, dev('a'))).phase, 'pick');
+  await call('POST', `/api/group/${code}/leave`, { deviceId: dev('c') });
+  assert.equal((await act(code, dev('h'), 'again')).json.error, 'group_need_three', 'новый круг вдвоём — нельзя');
+  // остальные игры по-прежнему начинаются вдвоём
+  const own = await roomOf('own', ['h2', 'a2']);
+  assert.equal((await act(own, dev('h2'), 'start')).status, 200);
+});

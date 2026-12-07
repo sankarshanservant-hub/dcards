@@ -1,5 +1,5 @@
 // «Краткие критерии для авторов» и полный гайд (03.12.2026). Тексты — утверждённые владельцем, здесь не переписываются.
-// Краткая версия — 10 разделов (9 критериев и «Что отправить в онлайн-галерею»), прочтение отмечается явным действием
+// Краткая версия — 10 разделов (9 критериев и «Технические требования», ключ send), прочтение отмечается явным действием
 // и хранится в аккаунте. Перед первой подачей работы нужны все 10 отметок; автор, у которого уже есть поданные работы,
 // считается ознакомившимся (ознакомление не сбрасывается при каждой отправке).
 // Полный гайд — server/data/author-guide.json (собран из Dialogue_Cards_Guide_Authors_RU_Final.docx), скачиваемый
@@ -45,9 +45,12 @@ const SECTIONS = [
   { key: 'steal', guide: 'g-2-9', audio: null,
     ru: ['9. «Кради как художник», или как вдохновляться чужими работами', ['Если вам понравилась чужая работа, попробуйте понять, что именно вас зацепило — композиция, цвет, стиль рисовки, персонаж или идея.', 'Выберите то, что хотите развить по-своему. Если референс выбран ради стиля, не переносите автоматически сюжет и остальные детали.', 'Если вас вдохновила идея чужой работы, подберите свой образ для этой мысли. Создавайте собственную авторскую иллюстрацию с соблюдением авторских прав.', 'Если после изменения одежды или причёски в герое по-прежнему узнаётся исходный персонаж, работа не подходит. Это касается даже персонажа, которого знает только создавший его художник.']],
     en: ['9. “Steal like an artist”, or how to be inspired by other people’s work', ['If you like someone else’s work, try to understand what exactly caught you — the composition, colour, drawing style, character or idea.', 'Choose what you want to develop in your own way. If a reference was chosen for its style, do not automatically carry over the plot and other details.', 'If you were inspired by the idea of someone else’s work, find your own image for that thought. Create your own original illustration, respecting copyright.', 'If the original character is still recognisable in your hero after changing the clothes or hairstyle, the work does not fit. This applies even to a character known only to the artist who created it.']] },
-  { key: 'send', guide: 'g-3-send', audio: null,
-    ru: ['Что отправить в онлайн-галерею', ['• Вертикальную иллюстрацию в пропорциях 7 : 12.', '• Файл JPEG или PNG, минимум 1050 × 1800 пикселей, рекомендуется 1400 × 2400 пикселей, вес — до 10 МБ.', '• Короткое указание способа создания — от руки, в программе, с AI или несколькими способами.', '• По желанию — пару слов о замысле.', 'При подгонке не растягивайте и не сжимайте рисунок. При обрезке сохраняйте важные для замысла детали. Проверьте файл при увеличении — нет ли случайного размытия, пикселизации и других дефектов.', 'Макет для печати команда запросит отдельно, если предложит включить вашу карту в печатную колоду.']],
-    en: ['What to send to the online gallery', ['• A vertical illustration in 7 : 12 proportions.', '• A JPEG or PNG file, at least 1050 × 1800 pixels, 1400 × 2400 pixels recommended, up to 10 MB.', '• A short note on how it was made — by hand, in software, with AI or several ways.', '• If you wish, a few words about the idea.', 'When fitting the image, do not stretch or squeeze the drawing. When cropping, keep the details important to the idea. Check the file zoomed in for accidental blur, pixelation and other defects.', 'The team will ask for a print layout separately if it offers to include your card in a printed deck.']] },
+  // 07.12.2026: «Что отправить в онлайн-галерею» → «Технические требования» (ключ 'send' и отметки прочтения прежние);
+  // текст сверен с утверждённым PDF-гайдом (раздел «Технические требования для онлайн-галереи»); минимума в пикселях нет.
+  // Строка «@profile» — последняя строка раздела, браузер выводит её со ссылкой на профиль.
+  { key: 'send', guide: 'g-3-format', audio: null,
+    ru: ['Технические требования', ['• Формат карты — вертикальный, 7:12. Если у изображения другие пропорции, при загрузке вы сможете выбрать нужный фрагмент.', '• Формат файла — JPEG или PNG.', '• Вес файла — до 10 МБ.', 'Проверьте, что в кадре остались детали, важные для вашего замысла. Посмотрите, хорошо ли читается иллюстрация в размере карты на экране. При увеличении проверьте, нет ли случайного размытия или других дефектов.', 'Макет для печати команда запросит отдельно, если предложит включить вашу карту в печатную колоду.', '@profile Имя автора под картами берётся из профиля. Его можно изменить в профиле.']],
+    en: ['Technical requirements', ['• Card format — vertical, 7:12. If your image has other proportions, you will be able to choose the right part when uploading.', '• File format — JPEG or PNG.', '• File size — up to 10 MB.', 'Check that the details important to your idea stay in the frame. See whether the illustration reads well at card size on screen. Zoom in to check for accidental blur or other defects.', 'The team will ask for a print layout separately if it offers to include your card in a printed deck.', '@profile The author name under the cards comes from your profile. You can change it in your profile.']] },
 ];
 const KEYS = SECTIONS.map((s) => s.key);
 const INTRO = { ru: 'Мы создаём эти карты, чтобы людям легче было начать разговор о чём-то настоящем.', en: 'We create these cards to make it easier for people to start a conversation about something real.' };
@@ -80,5 +83,6 @@ function fullGuide() {
 }
 const DOCX = path.join(__dirname, 'data', 'guide-authors.docx');
 const SHIP = path.join(__dirname, 'data', 'guide-authors-ship.jpg');
+const PDF = path.join(__dirname, 'data', 'Dialogue_Cards_Author_Guide_RU.pdf'); // утверждённый гайд, 07.12.2026
 
-module.exports = { SECTIONS, KEYS, INTRO, sections, progress, mark, canSubmit, fullGuide, DOCX, SHIP };
+module.exports = { SECTIONS, KEYS, INTRO, sections, progress, mark, canSubmit, fullGuide, DOCX, PDF, SHIP };

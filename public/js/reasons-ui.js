@@ -28,11 +28,11 @@ const EN = {
   22: ['AI texture', 'Repeating strokes, ripples or smudges.'],
   23: ['The image is not sharp', 'Blur, pixelation or compression artefacts are visible.'],
   24: ['Wrong proportions or distortion', 'Check that the card is vertical, in 7 : 12 proportions, and that the picture was not stretched or squeezed when fitting it.'],
-  25: ['Wrong file format, size or weight', 'A JPEG or PNG of at least 1050 × 1800 pixels and up to 10 MB is needed.'],
+  25: ['Wrong file format, size or weight', 'A JPEG or PNG up to 10 MB in 7 : 12 proportions is needed — you can choose the right part of the image when uploading.'],
   26: ['The way of making is not stated', 'Say how the illustration was made — by hand, in a program, with AI or several ways.'],
 };
 const LABEL_EN = { 'Скрытые детали и новые смыслы': 'Hidden details and new meanings', 'Текст на карте': 'Text on the card', 'Живая фактура': 'Living texture',
-  'Проверка перед отправкой': 'Check before sending', 'Формат карты в цифровом виде': 'Digital card format', 'Что отправить для добавления работы в онлайн-галерею': 'What to send to add a work to the online gallery' };
+  'Проверка перед отправкой': 'Check before sending', 'Формат карты в цифровом виде': 'Digital card format', 'Технические требования для онлайн-галереи': 'Technical requirements for the online gallery', 'Что отправить для добавления работы в онлайн-галерею': 'What to send to add a work to the online gallery' };
 const enLabel = (l) => (tt('ru', 'en') === 'en' ? String(l).replace(/—\s*(.+)$/, (m, x) => '— ' + (LABEL_EN[x.trim()] || x)) : l);
 const loc = (n, title, text) => (tt('ru', 'en') === 'en' && EN[n] ? { title: EN[n][0], text: EN[n][1] } : { title, text });
 

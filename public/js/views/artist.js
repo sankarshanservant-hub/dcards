@@ -8,7 +8,9 @@ import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullH
 import { inviteHtml } from './workshops.js';
 import * as rui from '../reasons-ui.js';
 import { mountSections, downloadHtml } from './author-guide.js';
-import { checkImageFile, UPLOAD_HINT, MAX_BATCH_BYTES } from '../author-image.js';
+import { UPLOAD_HINT, MAX_BATCH_BYTES } from '../author-image.js';
+import { prepareImage, recrop } from '../cropper.js';
+import { loadSubmit, saveSubmit, clearSubmit } from '../submit-state.js';
 import { mountCreation } from './stories.js';
 
 // Причины решения — из единого справочника (03.12.2026): номер, название, пояснение, «Подробнее в гайде».
@@ -95,7 +97,9 @@ export async function cabinet(ctx) {
   });
   ctx.main.querySelectorAll('[data-fix]').forEach((f) => f.image.addEventListener('change', async () => {
     if (!f.image.files.length) return;
-    const fd = new FormData(); fd.append('image', f.image.files[0]); fd.append('note', f.note.value);
+    const pr = await prepareImage(f.image.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
+    if (!pr || pr.error) { if (pr) toast(pr.error); f.image.value = ''; return; }
+    const fd = new FormData(); fd.append('image', pr.file); fd.append('note', f.note.value);
     if (termsEd) {
       const cb = f.querySelector(`#fixterms-${f.dataset.fix}`);
       if (!cb.checked) { toast(termsEd.short.check); f.image.value = ''; cb.focus(); return; }
@@ -119,9 +123,12 @@ export async function cabinet(ctx) {
       try { await api(`/api/artist/cards/${code}/withdraw`, { method: 'POST' }); toast(tt('Карта убрана с сайта', 'Card removed')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
     };
   });
-  ctx.main.querySelector('#mycards').addEventListener('change', (e) => {
+  ctx.main.querySelector('#mycards').addEventListener('change', async (e) => {
     const inp = e.target.closest('[data-replace]'); if (!inp || !inp.files[0]) return;
     const code = inp.dataset.replace;
+    const pr = await prepareImage(inp.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
+    if (!pr || pr.error) { if (pr) toast(pr.error); inp.value = ''; return; }
+    const picked = pr.file;
     ask.innerHTML = `<div class="notice stack"><b>${esc(tt(`Новая версия карты ${code}`, `New version of card ${code}`))}</b>
       <span>${esc(tt('Опубликованная версия остаётся видна, пока куратор не одобрит замену. Куратор решит: это исправление той же карты (номер и обсуждение сохранятся) или новая карта (новый номер и своё обсуждение).', 'The published version stays visible until a curator approves the replacement. The curator decides: a fix of the same card (number and discussion kept) or a new card (new number and its own discussion).'))}</span>
       <label class="field">${esc(tt('Что изменилось', 'What changed'))}<input type="text" id="rnote" maxlength="300"></label>
@@ -131,7 +138,7 @@ export async function cabinet(ctx) {
     ask.querySelector('[data-no]').onclick = () => { ask.innerHTML = ''; inp.value = ''; };
     ask.querySelector('[data-send]').onclick = async () => {
       const fd = new FormData();
-      fd.append('image', inp.files[0]); fd.append('note', ask.querySelector('#rnote').value);
+      fd.append('image', picked); fd.append('note', ask.querySelector('#rnote').value);
       fd.append('termsAccepted', String(ask.querySelector('#rterms').checked)); fd.append('termsVersion', session.config.termsVersion);
       if (termsEd) {
         if (!ask.querySelector('#rterms').checked) { toast(termsEd.short.check); return; }
@@ -154,6 +161,8 @@ export async function submit(ctx) {
     return;
   }
   let step = 1; let files = []; let result = null; let fileErrs = [];
+  // исходники кадрированных файлов (07.12.2026): crops[i] = { original, rect } — чтобы выбрать кадр заново; null — файл уже 7 : 12
+  let crops = [];
   let storyTexts = []; // необязательный рассказ «От автора» к каждому файлу (по порядку) — публикуется вместе с картой
   let accepted = false; try { accepted = localStorage.getItem(TERMS_KEY) === session.config.termsVersion; } catch { /* */ }
   // Новая редакция соглашения (25.11.2026): включается только после публикации администрацией. Администрация видит
@@ -161,6 +170,9 @@ export async function submit(ctx) {
   const newTerms = !!(session.config.authorTerms && session.config.authorTerms.active);
   const preview = !newTerms && ctx.query.get('terms') === 'preview' && hasRole('admin');
   let ed = null; let consentId = null; let checked = false; let termsMsg = '';
+  // возврат из полного гайда или профиля — на то же место (07.12.2026); файлы не сохраняются — после шага 3 вернёмся к загрузке
+  const saved = loadSubmit();
+  if (saved && !ctx.query.get('terms')) { step = Math.min(Math.max(1, saved.step | 0), 3); consentId = saved.consentId || null; checked = !!saved.checked; if (saved.accepted) accepted = true; }
   if (newTerms || preview) {
     try {
       if (newTerms) ed = (await loadTerms()).edition;
@@ -170,12 +182,15 @@ export async function submit(ctx) {
   }
   const send = { state: 'idle', progress: 0, error: '', key: null }; // idle | uploading | processing | error
   // «Краткие критерии для авторов» (03.12.2026): шаг 2 — ознакомление с 10 разделами (в аккаунте); засчитано — не сбрасывается
-  let crit = null; api('/api/author/criteria').then((x) => { crit = x; if (step === 2 && !result) draw(); }).catch(() => {});
+  let crit = null; const critP = api('/api/author/criteria').then((x) => { crit = x; if (step === 2 && !result) draw(); }).catch(() => {});
   const critDone = () => !!(crit && crit.progress && crit.progress.done);
   const TITLES = [ed ? ed.short.title : tt('Условия использования работы', 'Terms of use of the work'), tt('Руководство для автора', 'Guide for the author'), tt('Загрузите изображение', 'Upload the image'), tt('Отправка', 'Sending')];
   const urls = new Map(); const urlOf = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
-  const head = () => `<div class="row between"><a href="${u('/artist')}" class="small">← ${esc(tt('Кабинет', 'Back'))}</a><span class="small muted">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</span></div>${stepsBar(step, 4)}<h1>${esc(TITLES[step - 1])}</h1>`;
-  const thumbs = (rm) => `<div class="cells" id="prev">${files.map((f, i) => `<div class="cell"><div class="tile" style="cursor:default"><img src="${urlOf(f)}" alt=""></div><small>${esc(f.name)}</small>${rm ? `<button class="mini-btn r" type="button" data-rm="${i}" aria-label="${esc(tt('Убрать', 'Remove'))} ${esc(f.name)}">${ic.x}</button>` : ''}</div>`).join('')}</div>`;
+  // 07.12.2026: без локальной ссылки «Кабинет» — слева «Шаг N из 4»; в кабинет — обычной навигацией
+  const stepLine = () => `<p class="small muted sb-step">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</p>${stepsBar(step, 4)}`;
+  const head = () => `${stepLine()}<h1>${esc(TITLES[step - 1])}</h1>`;
+  const thumbs = (rm) => `<div class="cells" id="prev">${files.map((f, i) => `<div class="cell"><div class="tile sb-tile" style="cursor:default"><img src="${urlOf(f)}" alt=""></div><small>${esc(crops[i] ? crops[i].original.name : f.name)}</small>${rm ? `<button class="mini-btn r" type="button" data-rm="${i}" aria-label="${esc(tt('Убрать', 'Remove'))} ${esc(f.name)}">${ic.x}</button>` : ''}
+    ${rm && crops[i] ? `<button class="linkbtn small sb-recrop" type="button" data-recrop="${i}">${esc(tt('Изменить кадр', 'Change the frame'))}</button>` : ''}</div>`).join('')}</div>`;
   const draw = () => {
     let body;
     if (result) {
@@ -191,7 +206,7 @@ export async function submit(ctx) {
         <div class="row"><a class="btn yellow" href="${u('/artist')}">${esc(tt('В кабинет', 'To my space'))}</a><a class="btn light" href="${u('/artist#works')}">${esc(tt('Мои работы', 'My works'))}</a></div>`;
     } else if (step === 1 && ed) {
       // шаг 1 по новой редакции: тексты — дословно с сервера; галочка не отмечена; кнопка — после галочки
-      body = `<div class="row between"><a href="${u('/artist')}" class="small">← ${esc(tt('Кабинет', 'Back'))}</a><span class="small muted">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</span></div>${stepsBar(step, 4)}
+      body = `${stepLine()}
         ${preview ? `<p class="notice demo small">${esc(tt('Предпросмотр для администрации: новая редакция ещё не включена в приём работ, согласие здесь не записывается.', 'Administration preview: the new version is not yet enabled for submissions; consent is not recorded here.'))}</p>` : ''}
         <div class="at-step">${stepHtml(ed, { checked })}</div>
         ${termsMsg ? `<p class="form-error" role="alert">${esc(termsMsg)}</p>` : ''}
@@ -201,18 +216,20 @@ export async function submit(ctx) {
         <p>${esc(tt('Публикация добровольная. Прочитайте короткое условие и отметьте галочку — согласие запомнится для следующих подач.', 'Publishing is voluntary. Read the short condition and tick the box — your consent is remembered for next submissions.'))}</p>
         <label class="check card-ui flat"><input type="checkbox" id="terms" ${accepted ? 'checked' : ''}>
           <span>${esc(tt('Я принимаю условия публикации и разрешаю бесплатно показывать эту работу в галерее Dialogue Cards и в подборках для встреч Dialogue Flow. Использование работы в печатной колоде согласуется со мной отдельно.', 'I accept the publication terms and allow this work to be shown free of charge in the Dialogue Cards gallery and in selections for Dialogue Flow meetings. Use of the work in a printed deck will be agreed with me separately.'))}
-          <a href="${u('/terms')}" target="_blank">${esc(tt('Полные условия', 'Full terms'))}</a> <span class="pill demo">${esc(tt('черновик текста', 'draft text'))}</span></span></label>
+          <a href="${u('/terms')}" target="_blank">${esc(tt('Полные условия', 'Full terms'))}</a></span></label>
         <div><button class="btn yellow" type="button" id="next" ${accepted ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else if (step === 2) {
       const pr = crit && crit.progress;
+      // 07.12.2026: «Открыть гайд» / «Скачать гайд», затем «Краткие критерии» с отметками; строка про имя автора — внутри раздела
+      // «Технические требования»; приглашение на занятия — отдельной второстепенной ссылкой после критериев
       body = `${head()}
         ${downloadHtml()}
+        <h2 class="sb-h2">${esc(tt('Краткие критерии', 'Short criteria'))}</h2>
         ${!crit ? `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`
-          : pr && pr.done && !pr.allRead ? `<div class="notice green small">${esc(tt('Вы уже подавали работы — ознакомление засчитано. Краткие критерии можно перечитать в любой момент.', 'You have submitted works before — this step is counted. You can reread the short criteria any time.'))} <a href="${u('/artist/criteria')}" target="_blank" rel="noopener">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>`
-          : `<p class="small" style="margin:0">${esc(tt('Перед первой подачей прочитайте все разделы кратких критериев. Отметки сохраняются в аккаунте — при следующих подачах этот шаг уже будет пройден.', 'Before your first submission, read all sections of the short criteria. Marks are saved in your account — next time this step is already done.'))}</p>
+          : `${pr && pr.done && !pr.allRead && pr.priorSubmissions ? `<p class="small" style="margin:0">${esc(tt('Ты уже подавал(а) работы — ознакомление засчитано. Разделы можно перечитать.', 'You have submitted works before — this step is counted. You can reread the sections.'))}</p>`
+            : `<p class="small" style="margin:0">${esc(tt('Перед первой подачей прочитай все разделы. Отметки сохранятся в аккаунте.', 'Before your first submission, read all sections. Your marks will be saved in your account.'))}</p>`}
             <div id="crit" class="stack" style="gap:10px"></div>`}
-        ${inviteHtml()}
-        <p class="small muted" style="margin:0">${esc(tt('Имя автора под картами берётся из профиля. Его можно изменить там.', 'The author name under the cards comes from your profile. You can change it there.'))}</p>
+        ${inviteHtml({ ty: true })}
         <div class="row"><button class="btn light" type="button" id="back">${esc(tt('Назад', 'Back'))}</button><button class="btn yellow" type="button" id="next" ${critDone() ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else if (step === 3) {
       body = `${head()}
@@ -239,7 +256,8 @@ export async function submit(ctx) {
         <div class="row"><button class="btn light" type="button" id="back" ${busy ? 'disabled' : ''}>${esc(tt('Назад', 'Back'))}</button>
           <button class="btn yellow" type="button" id="send" ${busy || !files.length ? 'disabled' : ''}>${esc(busy ? tt('Отправляем…', 'Sending…') : send.state === 'error' ? tt('Повторить отправку', 'Retry sending') : tt('Отправить на рассмотрение', 'Send for review'))}${!busy && files.length > 1 ? ` (${files.length})` : ''}</button></div>`;
     }
-    ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="card-ui ${result ? 'navy' : ''} stack">${body}</div></div>`;
+    ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="card-ui ${result ? 'navy' : ''} stack sb-flow">${body}</div></div>`;
+    if (result) clearSubmit(); else if (!preview) saveSubmit({ step, consentId, checked, accepted });
     wire();
   };
   const wire = () => {
@@ -252,7 +270,7 @@ export async function submit(ctx) {
         if (!checked) return;
         if (preview) { step++; draw(); window.scrollTo(0, 0); return; }
         tn.disabled = true;
-        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; step++; draw(); window.scrollTo(0, 0); }
+        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; await critP; step = critDone() ? 3 : 2; draw(); window.scrollTo(0, 0); }
         catch (x) { tn.disabled = false; termsMsg = errorText(x); if (x.code === 'terms_changed') { resetTermsCache(); ed = (await loadTerms()).edition; checked = false; } draw(); }
       };
       return;
@@ -260,24 +278,36 @@ export async function submit(ctx) {
     const t = $('#terms');
     if (t) t.onchange = () => { accepted = t.checked; try { if (accepted) localStorage.setItem(TERMS_KEY, session.config.termsVersion); else localStorage.removeItem(TERMS_KEY); } catch { /* */ } $('#next').disabled = !accepted; };
     const cb = $('#crit'); if (cb && crit) mountSections(cb, crit, { compact: true, onChange: (p) => { crit.progress = p; const n = $('#next'); if (n) n.disabled = !p.done; } });
-    const nx = $('#next'); if (nx) nx.onclick = () => { step++; draw(); window.scrollTo(0, 0); };
+    // после шага 1: если краткие критерии уже прочитаны (или засчитаны) — сразу к загрузке; «Назад» с шага 3 ведёт к руководству
+    const nx = $('#next'); if (nx) nx.onclick = async () => { if (step === 1) { nx.disabled = true; await critP; step = critDone() ? 3 : 2; } else step++; draw(); window.scrollTo(0, 0); };
     const bk = $('#back'); if (bk) bk.onclick = () => { step--; draw(); };
     const fi = $('#files');
     if (fi) fi.onchange = async () => {
-      // проверка до отправки: тип по содержимому, вес, размер, пропорции (те же правила проверяет сервер)
-      const picked = [...fi.files]; fi.value = '';
-      const checks = await Promise.all(picked.map((f) => checkImageFile(f)));
-      fileErrs = checks.filter((c) => c.error).map((c) => c.message);
-      const ok = picked.filter((_, k) => !checks[k].error);
-      let total = files.reduce((n, f) => n + f.size, 0); const added = [];
-      for (const f of ok) {
-        if (files.length + added.length >= 20) { fileErrs.push(tt('За одну отправку — не больше 20 файлов.', 'Up to 20 files per submission.')); break; }
-        if (total + f.size > MAX_BATCH_BYTES) { fileErrs.push(tt(`«${f.name}» не поместится в эту отправку: за раз — до 50 МБ. Отправьте её следующей подачей.`, `“${f.name}” does not fit in this submission: up to 50 MB at a time. Send it in the next submission.`)); continue; }
-        total += f.size; added.push(f);
+      // проверка до отправки: тип по содержимому, вес, пропорции (те же правила проверяет сервер). Пропорции не 7 : 12 —
+      // окно выбора фрагмента по очереди для каждого такого файла; отправляется подтверждённый кадр.
+      const picked = [...fi.files]; fi.value = ''; fileErrs = [];
+      let total = files.reduce((n, f) => n + f.size, 0);
+      for (const f0 of picked) {
+        if (files.length >= 20) { fileErrs.push(tt('За одну отправку — не больше 20 файлов.', 'Up to 20 files per submission.')); break; }
+        const r = await prepareImage(f0);
+        if (!r) continue; // «Отмена» — файл не добавляется
+        if (r.error) { fileErrs.push(r.error); continue; }
+        if (total + r.file.size > MAX_BATCH_BYTES) { fileErrs.push(tt(`«${f0.name}» не поместится в эту отправку: за раз — до 50 МБ. Отправь её следующей подачей.`, `“${f0.name}” does not fit in this submission: up to 50 MB at a time. Send it in the next submission.`)); continue; }
+        total += r.file.size; files.push(r.file); crops.push(r.original ? { original: r.original, rect: r.rect } : null);
       }
-      files = files.concat(added); send.key = null; draw();
+      send.key = null; draw();
     };
-    const pv = $('#prev'); if (pv) pv.onclick = (e) => { const r = e.target.closest('[data-rm]'); if (r) { files.splice(Number(r.dataset.rm), 1); storyTexts.splice(Number(r.dataset.rm), 1); fileErrs = []; send.key = null; draw(); } };
+    const pv = $('#prev'); if (pv) pv.onclick = async (e) => {
+      const r = e.target.closest('[data-rm]');
+      if (r) { const k = Number(r.dataset.rm); files.splice(k, 1); crops.splice(k, 1); storyTexts.splice(k, 1); fileErrs = []; send.key = null; draw(); return; }
+      const c = e.target.closest('[data-recrop]'); if (!c) return;
+      const k = Number(c.dataset.recrop); const cr = crops[k]; if (!cr) return;
+      const x = await recrop(cr.original, cr.rect);
+      if (!x) return; // «Отмена» — прежний кадр остаётся
+      if (x.error) { fileErrs = [x.error]; draw(); return; }
+      const old = files[k]; if (urls.has(old)) { URL.revokeObjectURL(urls.get(old)); urls.delete(old); }
+      files[k] = x.file; crops[k] = x.original ? { original: x.original, rect: x.rect } : null; fileErrs = []; send.key = null; draw();
+    };
     ctx.main.querySelectorAll('[data-sst]').forEach((t) => t.addEventListener('input', () => { storyTexts[Number(t.dataset.sst)] = t.value; }));
     const sd = $('#send');
     if (sd) sd.onclick = async () => {
@@ -294,7 +324,7 @@ export async function submit(ctx) {
           send.progress = p; if (p >= 1 && send.state === 'uploading') { send.state = 'processing'; draw(); }
           else if (p - last > 0.04) { last = p; draw(); }
         });
-        files = []; storyTexts = []; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear(); draw(); window.scrollTo(0, 0);
+        files = []; crops = []; storyTexts = []; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear(); draw(); window.scrollTo(0, 0);
       } catch (x) {
         // редакция изменилась или согласие не принято — вернуть к условиям: прежнее согласие к новой редакции не привязывается
         if (ed && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
@@ -350,7 +380,10 @@ export async function work(ctx, id) {
   const vf = ctx.main.querySelector('#vf');
   if (vf) vf.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api(`/api/artist/works/${id}/versions`, { method: 'POST', form: new FormData(vf) }); toast(tt('Новая версия отправлена', 'New version sent')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    const pr = await prepareImage(vf.image.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
+    if (!pr || pr.error) { if (pr) toast(pr.error); return; }
+    const fd = new FormData(vf); fd.set('image', pr.file);
+    try { await api(`/api/artist/works/${id}/versions`, { method: 'POST', form: fd }); toast(tt('Новая версия отправлена', 'New version sent')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
   });
 }
 

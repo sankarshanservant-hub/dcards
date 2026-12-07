@@ -349,6 +349,9 @@ function timelineBlock(items) {
 
 // ---------- условия публикации (демо-текст) ----------
 export function terms(ctx) {
+  // Соглашение с авторами опубликовано (07.12.2026): прежний адрес /terms из писем и закладок ведёт на действующую редакцию.
+  // Заглушка ниже остаётся только на случай, когда опубликованной редакции нет.
+  if (session.config.authorTerms && session.config.authorTerms.active) { ctx.navigate('/terms/authors', { replace: true }); return; }
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <p class="eyebrow">${esc(tt('Условия публикации', 'Publication terms'))} · ${esc(session.config.termsVersion || '')}</p>
     <h1>${esc(tt('Условия публикации работ', 'Terms for publishing works'))}</h1>
