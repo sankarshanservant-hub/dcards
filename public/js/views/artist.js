@@ -201,7 +201,7 @@ export async function submit(ctx) {
         <p>${esc(tt('Публикация добровольная. Прочитайте короткое условие и отметьте галочку — согласие запомнится для следующих подач.', 'Publishing is voluntary. Read the short condition and tick the box — your consent is remembered for next submissions.'))}</p>
         <label class="check card-ui flat"><input type="checkbox" id="terms" ${accepted ? 'checked' : ''}>
           <span>${esc(tt('Я принимаю условия публикации и разрешаю бесплатно показывать эту работу в галерее Dialogue Cards и в подборках для встреч Dialogue Flow. Использование работы в печатной колоде согласуется со мной отдельно.', 'I accept the publication terms and allow this work to be shown free of charge in the Dialogue Cards gallery and in selections for Dialogue Flow meetings. Use of the work in a printed deck will be agreed with me separately.'))}
-          <a href="${u('/terms')}" target="_blank">${esc(tt('Полные условия', 'Full terms'))}</a> <span class="pill demo">${esc(tt('черновик текста', 'draft text'))}</span></span></label>
+          <a href="${u('/terms')}" target="_blank">${esc(tt('Полные условия', 'Full terms'))}</a></span></label>
         <div><button class="btn yellow" type="button" id="next" ${accepted ? '' : 'disabled'}>${esc(tt('Дальше', 'Next'))}</button></div>`;
     } else if (step === 2) {
       const pr = crit && crit.progress;
