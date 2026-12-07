@@ -412,12 +412,22 @@ export async function playPage(ctx, code) {
 
 // ---------- колокольчик ----------
 export async function bellPage(ctx) {
-  loading(ctx.main);
+  // 07.12.2026: повторное нажатие на колокольчик, уже стоя на уведомлениях, обновляет список на месте — без «Загрузка…»;
+  // ошибка загрузки — своим блоком с «Повторить», не похожим на пустую историю
+  const again = !!ctx.main.querySelector('[data-bell-page]');
+  if (!again) loading(ctx.main);
   let d;
-  try { d = await api('/api/bell'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  try { d = await api('/api/bell'); } catch (e) {
+    if (!ctx.alive()) return;
+    ctx.main.innerHTML = `<div class="wrap page narrow stack" data-bell-page><h1 style="margin:0">${esc(tt('Уведомления', 'Notifications'))}</h1>
+      <div class="notice stack bell-err" role="alert"><b>${esc(tt('Не удалось загрузить уведомления', 'Could not load notifications'))}</b><span class="small">${esc(errorText(e))}</span>
+      <div><button class="btn sm" type="button" data-retry>${esc(tt('Повторить', 'Retry'))}</button></div></div></div>`;
+    ctx.main.querySelector('[data-retry]').onclick = () => ctx.rerender();
+    return;
+  }
   if (!ctx.alive()) return;
   const upd = session.update;
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
+  ctx.main.innerHTML = `<div class="wrap page narrow stack" data-bell-page>
     <div class="row between"><h1 style="margin:0">${esc(tt('Уведомления', 'Notifications'))}</h1>${d.unread ? `<button class="btn sm light" type="button" id="allread">${esc(tt('Отметить все как прочитанные', 'Mark all as read'))}</button>` : ''}</div>
     ${session.user ? '' : `<p class="vb-note">${esc(tt('Это история этого браузера. Войдите, чтобы видеть её на всех своих устройствах.', 'This is this browser’s history. Sign in to see it on all your devices.'))}</p>`}
     ${upd ? `<div class="bell-item unread"><span class="x-dot on" aria-hidden="true"></span><span class="grow"><b>${esc(tt('Доступно обновление приложения', 'An app update is available'))}</b></span><button class="btn sm yellow" type="button" id="reload">${esc(tt('Обновить', 'Update'))}</button></div>` : ''}
@@ -425,7 +435,7 @@ export async function bellPage(ctx) {
         <span class="x-dot ${n.read ? '' : 'on'}" aria-hidden="true"></span>
         <span class="grow"><b>${esc(bellText(n).title)}</b>${n.body ? `<span class="small">${esc(bellText(n).body)}</span>` : ''}${n.resolved ? `<span class="small muted">${esc(tt('решено', 'resolved'))}</span>` : ''}</span>
         <time class="small muted" datetime="${esc(n.updatedAt)}">${esc(when(n.updatedAt))}</time><span class="sr-only">${esc(n.read ? tt('прочитано', 'read') : tt('не прочитано', 'unread'))}</span></a></li>`).join('')}</ul>`
-      : !upd ? `<p class="empty">${esc(tt('Здесь появятся ответы друзей и другие важные события.', 'Your friends’ answers and other important events will appear here.'))}</p>` : ''}
+      : !upd ? `<div class="empty stack bell-empty"><b>${esc(tt('Уведомлений пока нет', 'No notifications yet'))}</b><span class="small">${esc(tt('Здесь появятся ответы друзей и другие важные события.', 'Your friends’ answers and other important events will appear here.'))}</span></div>` : ''}
     <div class="bell-foot"><p class="small muted" style="margin:0">${esc(tt('Пуш-уведомления на телефон настраиваются отдельно', 'Phone push notifications are set up separately'))}</p><a class="btn sm light" href="${u(session.user ? '/me/notifications' : '/login?next=' + encodeURIComponent('/me/notifications'))}">${esc(tt('Настройки', 'Settings'))}</a></div>
   </div>`;
   const ar = ctx.main.querySelector('#allread');
@@ -457,7 +467,9 @@ export async function myExchanges(ctx) {
     ${d.exchanges.length ? `<div class="list">${d.exchanges.map((x) => `<a class="item" href="${u('/x/' + x.secret)}"><img src="${esc(x.thumb)}" alt="" width="44" height="75" style="border-radius:8px;flex:none">
       <span class="body"><b>${esc(x.kind === 'group' ? (x.count ? tt(`Разные взгляды · ответов: ${x.count}`, `Different views · answers: ${x.count}`) : tt('Общий обмен · ждём ответов', 'Shared exchange · waiting for answers')) : x.answered ? (x.storyAsk ? tt('Предложили сторис', 'Stories invitation') : tt('Два взгляда', 'Two views')) : tt('Ждём ответа', 'Waiting for an answer'))}</b>
       <span class="small">${esc(x.code)}${x.otherName ? ` · ${esc(x.otherName)}` : ''} · ${esc(when(x.createdAt))}${x.role === 'b' || x.role === 'member' ? ` · ${esc(tt('вас пригласили', 'you were invited'))}` : ''}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>`
-      : `<p class="empty">${esc(tt('Обменов пока нет. Выбери карту и отправь её другу.', 'No exchanges yet. Choose a card and send it to a friend.'))}</p><a class="btn yellow" href="${u('/library?play=friend')}">${esc(tt('Отправить другу с вопросом', 'Send to a friend with a question'))}</a>`}</div>`;
+      // 07.12.2026: пустое состояние — заголовок и кнопка по ширине текста; ведёт в галерею без параметров
+      //   (там, открыв карту, человек выберет «Отправить как открытку» или «Отправить другу с вопросом»)
+      : `<div class="empty stack xch-empty"><b>${esc(tt('Обменов пока нет', 'No exchanges yet'))}</b><div><a class="btn y-outline xch-empty-btn" href="${u('/library')}">${esc(tt('Отправить карту другу', 'Send a card to a friend'))}</a></div></div>`}</div>`;
 }
 
 // ---------- мои подборки ----------

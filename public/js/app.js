@@ -1,7 +1,7 @@
 import { lang, setLang } from './i18n.js';
 import { esc, tt, u, shareLink, api, BASE, toast, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
-import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin } from './ui.js';
+import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route } from './ui.js';
 import * as pub from './views/public.js';
 import * as tool from './views/meeting-tool.js';
 import * as notif from './views/notify.js';
@@ -187,14 +187,15 @@ main.addEventListener = function (type, fn, opts) {
 };
 async function render() {
   routeAbort.abort(); routeAbort = new AbortController(); backBar.innerHTML = '';
-  const token = ++renderToken;
+  const token = ++renderToken; route.token = token;
   if (appPath() !== curPath) { prevPath = curPath; curPath = appPath(); }
   renderedPath = location.pathname;
   document.body.classList.remove('has-choice-bar');
   renderChrome();
   const path = appPath();
   const ctx = {
-    main, token, alive: () => token === renderToken, rerender: render, navigate,
+    // rerender несёт номер своей отрисовки: ошибка загрузки ушедшей страницы не затирает новую (failed в ui.js)
+    main, token, alive: () => token === renderToken, rerender: Object.assign(() => render(), { rt: token }), navigate,
     query: new URL(location.href).searchParams,
   };
   for (const [re, view] of routes) {

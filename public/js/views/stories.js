@@ -119,17 +119,17 @@ export async function page(ctx) {
     if (!kind) {
       return d.cards.length ? `<div class="grid st-list">${d.cards.map((c) => `<a class="tile st-tile" href="${u('/stories/' + c.code)}" aria-label="${esc(tt('Карта', 'Card') + ' ' + c.code + ', ' + countText(c.count))}">
         <img src="${esc(c.thumb)}" alt="" loading="lazy" width="${c.width}" height="${c.height}"><span class="st-count">${esc(countText(c.count))}</span></a>`).join('')}</div>`
-        : `<div class="empty stack" style="justify-items:start"><b>${esc(tt('Историй пока нет', 'No stories yet'))}</b><span class="small">${esc(tt('Выберите любую карту из галереи и расскажите, что она вам напомнила.', 'Pick any card from the gallery and tell what it reminds you of.'))}</span></div>`;
+        : `<div class="empty stack st-empty"><b>${esc(tt('Историй пока нет', 'No stories yet'))}</b><span class="small">${esc(tt('Выберите любую карту из галереи и расскажите, что она вам напомнила.', 'Pick any card from the gallery and tell what it reminds you of.'))}</span></div>`;
     }
     const items = d.items || [];
-    if (!items.length) return `<p class="muted">${esc(kind === 'author' ? tt('Авторы пока не добавили свои рассказы.', 'Authors have not added their texts yet.') : tt('Историй участников пока нет.', 'No participants’ stories yet.'))}</p>`;
+    if (!items.length) return `<div class="empty stack st-empty"><b>${esc(tt('Историй пока нет', 'No stories yet'))}</b><span class="small">${esc(kind === 'author' ? tt('Авторы пока не добавили свои рассказы.', 'Authors have not added their texts yet.') : tt('Участники пока не рассказали свои истории.', 'Participants have not shared their stories yet.'))}</span></div>`;
     return `<ul class="st-feed">${items.map((s) => `<li><a class="st-feed-item" href="${u(s.creation ? `/stories/${s.code}?tab=author` : `/stories/${s.code}#s-${s.id}`)}">
         <img src="${esc(s.thumb)}" alt="" loading="lazy"><span class="st-feed-b"><span class="st-head">${typePill(s)}<b>${esc(s.author)}</b><span class="small muted">${esc(tt('Карта', 'Card'))} №${esc(num(s.code))}</span></span>
         <span class="small">${esc(s.excerpt)}</span></span></a></li>`).join('')}</ul>`;
   };
   ctx.main.innerHTML = `<div class="wrap page stack st-page">
     <div class="page-head"><h1>${esc(tt('Карты с историями', 'Cards with stories'))}</h1><p class="sub">${esc(SUB())}</p></div>
-    <div><button class="btn yellow" type="button" data-write>${ic.plus || '+'} ${esc(tt('Написать историю', 'Write a story'))}</button></div>
+    <div class="st-write"><button class="btn y-outline" type="button" data-write>${ic.plus || '+'} ${esc(tt('Написать историю', 'Write a story'))}</button></div>
     <div id="st-seg">${segHtml()}</div>
     <div id="st-res" aria-live="polite">${listHtml()}</div>
   </div>`;

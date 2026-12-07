@@ -1,7 +1,7 @@
 // Встречи Dialogue Flow для посетителя: ближайшие встречи с фильтрами, страница даты, запись без аккаунта, отмена.
 import { ABOUT_FLOW } from '../content.js';
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, fmtTz, toast, ruPlural, timeInCity, durationText } from '../util.js';
+import { esc, tt, u, api, errorText, fmtTz, toast, ruPlural, timeInCity, durationText, morph } from '../util.js';
 import { session, loading, failed, demoPill, ic } from '../ui.js';
 
 export const LANG_NAMES = { ru: ['Русский', 'Russian'], en: ['Английский', 'English'], zh: ['Китайский', 'Chinese'], th: ['Тайский', 'Thai'], de: ['Немецкий', 'German'], fr: ['Французский', 'French'], es: ['Испанский', 'Spanish'], it: ['Итальянский', 'Italian'], uk: ['Украинский', 'Ukrainian'], kk: ['Казахский', 'Kazakh'], other: ['Другой', 'Other'] };
@@ -140,7 +140,7 @@ export async function search(ctx, pathCountry, pathCity) {
   // ---------- каркас: остаётся на месте при смене вкладок ----------
   ctx.main.innerHTML = `<div class="wrap page stack meet-search">
     <div class="page-head meet-head"><div><p class="eyebrow" style="margin:0">Dialogue Flow</p><h1>${esc(tt('Найти встречу', 'Find a meeting'))}</h1></div><span id="mcreate"></span></div>
-    <p class="sub meet-intro" style="margin:0">${esc(tt('Встречи для знакомства и живого разговора. Карты помогают начать диалог, поделиться своим опытом и увидеть разные взгляды на одну историю.', 'Meetings for getting to know people and having a real conversation. The cards help you start a dialogue, share your experience and see different views on the same story.'))}</p>
+    <p class="sub meet-intro" style="margin:0"><span class="mi-l">${esc(tt('Dialogue Flow — встречи для интересного общения', 'Dialogue Flow — meetings for good conversation'))}</span><span class="mi-l">${esc(tt('Карты помогают начать диалог, дальше он развивается в живом потоке', 'The cards help start a dialogue, and then it flows on naturally'))}</span></p>
     <details class="about-df card-ui flat accent-line"><summary><span class="grow">${esc(tt('Как проходит Dialogue Flow?', 'How does Dialogue Flow work?'))}</span><span class="chev" aria-hidden="true">▾</span></summary>
       <div class="about-body">
         ${(lang === 'en' ? ABOUT_FLOW.en : ABOUT_FLOW.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('')}
@@ -158,7 +158,7 @@ export async function search(ctx, pathCountry, pathCity) {
 
   const drawTabs = () => ctx.main.querySelectorAll('.mode-seg [data-mode]').forEach((a) => { const on = a.dataset.mode === st.mode; a.classList.toggle('on', on); a.setAttribute('aria-selected', String(on)); a.setAttribute('tabindex', on ? '0' : '-1'); a.href = u(urlFor({ ...st, mode: a.dataset.mode })); });
   const drawCreate = () => {
-    $('#mcreate').innerHTML = fac ? `<a class="btn light sm create-meet" href="${u('/facilitator/m/new' + (st.mode === 'online' ? '?mode=online' : st.city ? `?city=${encodeURIComponent(st.city)}&country=${encodeURIComponent(st.country)}` : ''))}">${ic.plus || ''} ${esc(st.mode === 'online' ? tt('Создать онлайн-встречу', 'Create an online meeting') : tt('Создать встречу', 'Create a meeting'))}</a>` : '';
+    morph($('#mcreate'), fac ? `<a class="btn light sm create-meet" href="${u('/facilitator/m/new' + (st.mode === 'online' ? '?mode=online' : st.city ? `?city=${encodeURIComponent(st.city)}&country=${encodeURIComponent(st.country)}` : ''))}">${ic.plus || ''} ${esc(st.mode === 'online' ? tt('Создать онлайн-встречу', 'Create an online meeting') : tt('Создать встречу', 'Create a meeting'))}</a>` : '');
   };
 
   // ---------- фильтры выбранного формата ----------
@@ -168,15 +168,17 @@ export async function search(ctx, pathCountry, pathCity) {
     const anyResults = (geo ? d.live.length : d.online.length) + (!st.mode ? d.online.length : 0);
     const showCity = geo && (!!st.city || d.live.length > 0 || d.liveAny);
     const showLang = !!st.lang || anyResults > 0;
-    if (!showCity && !showLang) { box.innerHTML = ''; box.hidden = true; return; }
+    if (!showCity && !showLang) { if (box.innerHTML) box.innerHTML = ''; box.hidden = true; box.__h = ''; return; }
     box.hidden = false;
     const place = [st.city, st.country].filter(Boolean).join(', ');
-    box.innerHTML = `<div class="card-ui flat city-box">
+    const fhtml = `<div class="card-ui flat city-box">
       ${showCity ? `<div class="mf-city">${place ? `<div class="cb-cur"><span class="muted">${esc(tt('Живые встречи в городе:', 'Live meetings in:'))}</span> <b>${esc(place)}</b>
           <button class="linkbtn" type="button" data-cchange>${esc(tt('Сменить', 'Change'))}</button><button class="linkbtn" type="button" data-creset>${esc(tt('Сбросить', 'Clear'))}</button></div>` : ''}
         <div class="cb-pick" id="mfcity" ${place ? 'hidden' : ''}></div></div>` : ''}
       ${showLang ? `<label class="field cb-lang">${esc(tt('Язык', 'Language'))}<select id="flang">${langOpts(st.lang)}</select></label>` : ''}
     </div>`;
+    if (box.__h === fhtml) return; // те же фильтры — не трогаем (поле города и фокус остаются)
+    box.__h = fhtml; box.innerHTML = fhtml;
     const pick = box.querySelector('#mfcity');
     if (pick) cityCombo(pick, 'fcity', (p) => { st.city = p.city; st.country = p.country; savePlace(); go(); }, { label: place ? tt('Другой город', 'Another city') : tt('Город', 'City') });
     const ch = box.querySelector('[data-cchange]'); if (ch) ch.addEventListener('click', () => { pick.hidden = false; pick.querySelector('input').focus(); });
@@ -185,9 +187,11 @@ export async function search(ctx, pathCountry, pathCity) {
   };
 
   // ---------- результаты и пустые состояния ----------
-  const subBtn = (primary, online) => `<button class="${primary ? 'btn yellow' : 'linkbtn msub-link'}" type="button" data-subopen>${primary ? (ic.bell || '') : ''}<span>${esc(online ? tt('Сообщить о новых онлайн-встречах', 'Notify me about new online meetings') : tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`;
+  // 07.12.2026: основная кнопка подписки — узкая, с жёлтой обводкой, ширина по тексту (не заливка)
+  const subBtn = (primary, online) => `<button class="${primary ? 'btn y-outline msub-btn' : 'linkbtn msub-link'}" type="button" data-subopen>${primary ? (ic.bell || '') : ''}<span>${esc(online ? tt('Сообщить о новых онлайн-встречах', 'Notify me about new online meetings') : tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`;
   const list = (arr) => `<div class="list">${arr.map(eventRow).join('')}</div>`;
-  const empty = (title, actions = '') => `<div class="empty stack meet-empty"><b>${esc(title)}</b>${actions ? `<div class="row wrap meet-empty-acts">${actions}</div>` : ''}</div>`;
+  const empty = (title, actions = '') => `<div class="empty stack meet-empty"><b>${esc(title)}</b>${actions ? `<div class="meet-empty-acts">${actions}</div>` : ''}</div>`;
+  const NONE = () => tt('Пока нет встреч', 'No meetings yet');
   const drawResults = () => {
     const d = data; const box = $('#mresults');
     const filtered = !!st.lang; const place = [st.city, st.country].filter(Boolean).join(', ');
@@ -195,12 +199,12 @@ export async function search(ctx, pathCountry, pathCity) {
     if (st.mode === 'online') {
       h = d.online.length ? `${list(d.online)}<p class="small muted mtz-note">${esc(tt('Время онлайн-встреч — по вашему часовому поясу; пояс встречи указан на её странице.', 'Online meeting times are in your time zone; the meeting’s own time zone is on its page.'))}</p>${subBtn(false, true)}`
         : filtered ? empty(tt('По выбранному языку онлайн-встреч пока нет', 'No online meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, true)}`)
-          : empty(tt('Пока нет предстоящих онлайн-встреч', 'There are no upcoming online meetings yet'), subBtn(true, true));
+          : empty(NONE(), subBtn(true, true));
     } else if (st.mode === 'live') {
       h = d.live.length ? `${list(d.live)}${subBtn(false, false)}`
         : st.city ? empty(tt('В этом городе пока нет предстоящих встреч', 'There are no upcoming meetings in this city yet'), `${subBtn(true, false)}<button class="linkbtn" type="button" data-mode-go="online">${esc(tt('Посмотреть онлайн-встречи', 'See online meetings'))}</button>`)
           : filtered ? empty(tt('По выбранному языку живых встреч пока нет', 'No live meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, false)}`)
-            : empty(tt('Пока нет предстоящих живых встреч', 'There are no upcoming live meetings yet'), subBtn(true, false));
+            : empty(NONE(), subBtn(true, false));
     } else if (st.city) {
       // «Все» с городом: город ограничивает только живые встречи, онлайн — все
       h = `<h2 class="h3 mt-list">${esc(tt('Живые встречи', 'Live meetings'))} · ${esc(place)}</h2>
@@ -212,9 +216,9 @@ export async function search(ctx, pathCountry, pathCity) {
       const all = [...d.live, ...d.online].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       h = all.length ? `${list(all)}${subBtn(false, false)}`
         : filtered ? empty(tt('По выбранному языку встреч пока нет', 'No meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, false)}`)
-          : empty(tt('Пока нет предстоящих встреч', 'There are no upcoming meetings yet'), subBtn(true, false));
+          : empty(NONE(), subBtn(true, false));
     }
-    box.innerHTML = h;
+    morph(box, h); // меняются только отличающиеся узлы — блок не пересоздаётся
   };
 
   // ---------- подписка: сначала «Сообщить…», потом город ----------
@@ -303,9 +307,10 @@ export async function search(ctx, pathCountry, pathCity) {
   // ---------- приглашение провести свою встречу ----------
   const drawInvite = () => {
     const box = $('#minvite');
-    if (fac) { box.innerHTML = `<p class="small muted minvite-fac">${esc(tt('Руководство фасилитатора:', 'Facilitator guide:'))} <a href="${u('/guide/dialogue-flow-guide.docx')}" download>${esc(tt('скачать', 'download'))}</a></p>`; return; }
+    if (fac) { morph(box, `<p class="small muted minvite-fac">${esc(tt('Руководство фасилитатора:', 'Facilitator guide:'))} <a href="${u('/guide/dialogue-flow-guide.docx')}" download>${esc(tt('скачать', 'download'))}</a></p>`); return; }
     const online = st.mode === 'online';
-    const title = online ? tt('Проведите Dialogue Flow онлайн', 'Host Dialogue Flow online') : tt('Проведите Dialogue Flow в своём городе', 'Host Dialogue Flow in your city');
+    // 07.12.2026: заголовок в две строки, под ним «Опыт проведения встреч не нужен»
+    const title = `${esc(tt('Проведите Dialogue Flow', 'Host Dialogue Flow'))}<br>${esc(online ? tt('онлайн', 'online') : tt('в своём городе', 'in your city'))}`;
     const text = online
       ? tt('Можно начать с небольшой онлайн-встречи со знакомыми в привычном созвоне. Вам не нужно читать лекцию или знать ответы на все вопросы: вы знакомите участников с форматом и помогаете начать разговор. Дальше люди выбирают карты и разговаривают в парах.', 'You can start with a small online meeting with people you know, in the video call you already use. You don’t need to give a talk or know the answers to every question: you introduce people to the format and help the conversation start. Then people choose cards and talk in pairs.')
       : tt('Можно начать с небольшой встречи со знакомыми. Вам не нужно читать лекцию или знать ответы на все вопросы: вы знакомите участников с форматом и помогаете начать разговор. Дальше люди выбирают карты и общаются в парах.', 'You can start with a small meeting with people you know. You don’t need to give a talk or know the answers to every question: you introduce people to the format and help the conversation start. Then people choose cards and talk in pairs.');
@@ -313,39 +318,57 @@ export async function search(ctx, pathCountry, pathCity) {
     if (stage === 'submitted') action = `<div class="stack" style="gap:6px"><span class="pill yellow" style="justify-self:start">${esc(tt('Заявка на рассмотрении', 'Application under review'))}</span>
         <p class="small" style="margin:0">${esc(tt('Администрация рассматривает вашу заявку. Когда её одобрят, здесь появится «Создать встречу», а в меню — кабинет фасилитатора.', 'The administration is reviewing your application. Once it is approved, “Create a meeting” will appear here and the facilitator space will appear in the menu.'))}</p></div>`;
     else if (stage === 'in_progress' || stage === 'rejected') action = `<div><a class="btn" href="${u('/facilitator/apply')}">${esc(tt('Продолжить подготовку', 'Continue preparing'))}</a></div>`;
-    else action = `<div class="row wrap" style="align-items:center"><a class="btn" href="${u('/facilitator/about')}">${esc(tt('Узнать, как провести встречу', 'Find out how to host a meeting'))}</a>
-        <span class="small muted">${esc(tt('Опыт проведения встреч не обязателен', 'No experience of hosting meetings is required'))}</span></div>`;
-    box.innerHTML = `<div class="card-ui flat minvite stack">
-      <h2 class="h3" style="margin:0">${esc(title)}</h2>
+    else action = `<div><a class="btn" href="${u('/facilitator/about')}">${esc(tt('Узнать, как провести встречу', 'Find out how to host a meeting'))}</a></div>`;
+    morph(box, `<div class="card-ui flat minvite stack">
+      <h2 class="h3" style="margin:0">${title}</h2>
+      <p class="minvite-nx" style="margin:0"><b>${esc(tt('Опыт проведения встреч не нужен', 'No experience of hosting meetings is needed'))}</b></p>
       <p style="margin:0">${esc(text)}</p>
       <p class="small muted" style="margin:0">${esc(tt('Мы подготовили руководство, которое поможет разобраться в формате и подготовить первую встречу.', 'We have prepared a guide that helps you understand the format and prepare your first meeting.'))}</p>
-      ${action}</div>`;
+      ${action}</div>`);
   };
 
   // ---------- загрузка: только блок результатов ----------
-  const load = async () => {
-    const my = ++seq; const box = $('#mresults');
-    const h = box.offsetHeight; if (h) box.style.minHeight = h + 'px'; // без схлопывания на время ожидания
-    box.classList.add('busy'); box.setAttribute('aria-busy', 'true');
-    const slow = setTimeout(() => { if (my === seq && !box.querySelector('.mload')) box.insertAdjacentHTML('afterbegin', `<p class="muted small mload">${esc(tt('Загрузка…', 'Loading…'))}</p>`); }, 350);
-    const params = (m, withCity) => { const p = new URLSearchParams(); p.set('mode', m); if (withCity && st.city) { p.set('city', st.city); if (st.country) p.set('country', st.country); } if (st.lang) p.set('language', st.lang); return '?' + p; };
+  // Мигание при переключении вкладок (воспроизведено 07.12.2026): на каждом переключении блок результатов на миг
+  // гас до прозрачности .55 и снова загорался, при ответе дольше 350 мс сверху вставлялась строка «Загрузка…» и сдвигала
+  // всё ниже (+34 px), затем содержимое заменялось целиком. Теперь: ответы по вкладке запоминаются (повторный показ —
+  // сразу из памяти, свежие данные — тихо в фоне); пока ждём новый ответ, прежнее содержимое не гаснет первые 300 мс,
+  // индикатор ожидания — поверх блока и не сдвигает вёрстку; обновляются только изменившиеся узлы.
+  const cache = new Map();
+  const keyOf = (s0 = st) => JSON.stringify([s0.mode, s0.mode === 'online' ? '' : s0.city, s0.mode === 'online' ? '' : s0.country, s0.lang]);
+  const fetchFor = async (s0) => {
+    const params = (m, withCity) => { const p = new URLSearchParams(); p.set('mode', m); if (withCity && s0.city) { p.set('city', s0.city); if (s0.country) p.set('country', s0.country); } if (s0.lang) p.set('language', s0.lang); return '?' + p; };
     const now = () => new Date().toISOString();
     const upcoming = (arr) => arr.filter((d) => d.startsAt >= now()).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    try {
-      const [live, online, liveAll] = await retryOnce(() => Promise.all([
-        st.mode === 'online' ? Promise.resolve({ dates: [] }) : api('/api/meetings' + params('live', true)),
-        st.mode === 'live' ? Promise.resolve({ dates: [] }) : api('/api/meetings' + params('online', false)),
-        // есть ли живые встречи вообще (для фильтра города, когда в выбранном городе пусто)
-        st.mode !== 'online' && st.city ? api('/api/meetings?mode=live' + (st.lang ? '&language=' + st.lang : '')) : Promise.resolve(null),
-      ]));
-      if (my !== seq || !ctx.alive()) return; // запоздавший ответ прошлой вкладки — не показываем
-      data = { live: upcoming(live.dates), online: upcoming(online.dates), liveAny: liveAll ? liveAll.dates.length > 0 : false };
-      clearTimeout(slow); drawFilters(); drawResults();
-    } catch (e) {
-      if (my !== seq || !ctx.alive()) return; clearTimeout(slow);
-      box.innerHTML = `<div class="notice stack" role="alert"><span>${esc(tt('Не удалось загрузить встречи.', 'Could not load meetings.'))} ${esc(errorText(e))}</span><div><button class="btn sm" type="button" data-retry>${esc(tt('Попробовать снова', 'Try again'))}</button></div></div>`;
-    } finally { if (my === seq) { box.classList.remove('busy'); box.removeAttribute('aria-busy'); box.style.minHeight = ''; } }
+    const [live, online, liveAll] = await retryOnce(() => Promise.all([
+      s0.mode === 'online' ? Promise.resolve({ dates: [] }) : api('/api/meetings' + params('live', true)),
+      s0.mode === 'live' ? Promise.resolve({ dates: [] }) : api('/api/meetings' + params('online', false)),
+      // есть ли живые встречи вообще (для фильтра города, когда в выбранном городе пусто)
+      s0.mode !== 'online' && s0.city ? api('/api/meetings?mode=live' + (s0.lang ? '&language=' + s0.lang : '')) : Promise.resolve(null),
+    ]));
+    return { live: upcoming(live.dates), online: upcoming(online.dates), liveAny: liveAll ? liveAll.dates.length > 0 : false };
   };
+  const setBusy = (box, on) => {
+    box.classList.toggle('busy', on); if (on) box.setAttribute('aria-busy', 'true'); else box.removeAttribute('aria-busy');
+    const old = box.querySelector(':scope > .mload'); if (old && !on) old.remove();
+    if (on && !old) box.insertAdjacentHTML('afterbegin', `<p class="muted small mload" role="status">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
+  };
+  const load = async () => {
+    const my = ++seq; const box = $('#mresults'); const key = keyOf();
+    const cached = cache.get(key);
+    if (cached) { data = cached; drawFilters(); drawResults(); }
+    const slow = cached ? null : setTimeout(() => { if (my === seq) setBusy(box, true); }, 300);
+    try {
+      const fresh = await fetchFor({ ...st });
+      cache.set(key, fresh);
+      if (my !== seq || !ctx.alive()) return; // запоздавший ответ прошлой вкладки — не показываем
+      if (!cached || JSON.stringify(cached) !== JSON.stringify(fresh)) { data = fresh; drawFilters(); drawResults(); }
+    } catch (e) {
+      if (my !== seq || !ctx.alive()) return;
+      if (!cached) box.innerHTML = `<div class="notice stack" role="alert"><span>${esc(tt('Не удалось загрузить встречи.', 'Could not load meetings.'))} ${esc(errorText(e))}</span><div><button class="btn sm" type="button" data-retry>${esc(tt('Попробовать снова', 'Try again'))}</button></div></div>`;
+    } finally { if (slow) clearTimeout(slow); if (my === seq) setBusy(box, false); }
+  };
+  // соседние вкладки — заранее и тихо: переключение показывает их сразу
+  const prefetch = () => { for (const m of ['', 'live', 'online']) { const s0 = { ...st, mode: m }; const k = keyOf(s0); if (!cache.has(k)) fetchFor(s0).then((d) => cache.set(k, d)).catch(() => {}); } };
   const go = ({ push = true } = {}) => {
     const url = u(urlFor());
     if (push && location.pathname + location.search !== url) history.pushState({ ...(history.state || {}), meet: 1 }, '', url);
@@ -387,6 +410,7 @@ export async function search(ctx, pathCountry, pathCity) {
   if (panel && panel.open) drawPanel();
   await load();
   if (!ctx.alive()) return;
+  prefetch();
   loadSubs();
   if (session.user && !fac) { try { stage = (await api('/api/fac/application/status')).status; } catch { stage = null; } if (ctx.alive()) drawInvite(); }
 }
