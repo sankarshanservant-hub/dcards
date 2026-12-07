@@ -12,13 +12,16 @@ import { joinButton, wireScan } from '../qr-scan.js';
 export const GROUP_FORMATS = [
   { key: 'one', ru: 'Одна карта на всех', en: 'One card for everyone', dru: 'Все смотрят на одну карту и по кругу говорят, что заметили и о чём она напоминает. Самый простой формат.', den: 'Everyone looks at one card and takes turns saying what they notice and what it reminds them of. The simplest format.' },
   { key: 'own', ru: 'Каждому своя карта', en: 'A card for each', dru: 'Каждый тайно выбирает карту, которая откликается ему сейчас. Потом карты открываются, и все по очереди рассказывают, почему выбрали свою.', den: 'Everyone secretly picks a card that speaks to them now. Then the cards are revealed and each person says why they chose theirs.' },
-  { key: 'guess', ru: 'Угадай, кто выбрал', en: 'Guess who chose it', dru: 'Каждый тайно выбирает карту. Потом приложение показывает карты по одной и не говорит, чья она. Угадайте вслух, кто её выбрал, — затем ведущий откроет ответ, и автор расскажет о своём выборе.', den: 'Everyone secretly picks a card. Then the app shows the cards one at a time without saying whose it is. Guess out loud who chose it — then the host reveals the answer and its owner talks about the choice.' },
   { key: 'friend', ru: 'Карта для друга', en: 'A card for a friend', dru: 'Для друзей: каждому достаётся имя одного из компании — выберите карту, которая, по-вашему, подходит этому человеку. Нужно хотя бы двое.', den: 'For friends: each person gets the name of someone in the group — choose a card that you feel suits that person. At least two players.' },
   { key: 'story', ru: 'История по кругу', en: 'A story in turns', dru: 'Открывается карта — первый начинает историю одной фразой. Следующая карта — следующий продолжает, вплетая то, что на ней.', den: 'A card is revealed — the first person starts a story in one sentence. Next card — the next person continues, weaving it in.' },
   { key: 'pairs', ru: 'Разговор в парах', en: 'Conversations in pairs', dru: 'Как на встрече Dialogue Flow: половина компании выбирает карты, остальные — из уже выбранных, так складываются пары. Поговорите минут 15, потом роли меняются. Ведущий — один из вас.', den: 'Like a Dialogue Flow meeting: half the group picks cards, the others choose from those — that is how pairs form. Talk for about 15 minutes, then swap roles. The host is one of you.' },
   { key: 'question', ru: 'Вопрос от карты', en: 'A question from the card', dru: 'Каждый пишет вопрос, который «задала бы эта карта». Вопросы перемешиваются — каждому достаётся чужой, на него можно ответить или сказать «пас».', den: 'Everyone writes a question “this card would ask”. Questions are shuffled — each gets someone else’s; answer it or say “pass”.' },
+  // 07.12.2026: играют от трёх человек — в конце списка, под своим заголовком; старт с двумя недоступен (и на сервере)
+  { key: 'guess', min: 3, ru: 'Угадай, кто выбрал', en: 'Guess who chose it', dru: 'Каждый тайно выбирает карту. Потом приложение показывает карты по одной и не говорит, чья она. Угадайте вслух, кто её выбрал, — затем ведущий откроет ответ, и автор расскажет о своём выборе.', den: 'Everyone secretly picks a card. Then the app shows the cards one at a time without saying whose it is. Guess out loud who chose it — then the host reveals the answer and its owner talks about the choice.' },
 ];
 const F = (k) => GROUP_FORMATS.find((f) => f.key === k) || GROUP_FORMATS[0];
+const minText = (n) => tt(`Для игры нужно минимум ${n} участника`, `At least ${n} players are needed`);
+const needText = (k) => (k === 1 ? tt('Нужен ещё один игрок', 'One more player is needed') : tt(`Нужно ещё ${k} игрока`, `${k} more players are needed`));
 const fTitle = (f) => (lang === 'en' ? f.en : f.ru);
 const fDesc = (f) => (lang === 'en' ? f.den : f.dru);
 const RULES = () => [tt('Говорим по очереди и не перебиваем.', 'We speak in turns and do not interrupt.'), tt('Советы — только если о них просят.', 'Advice only if asked.'), tt('Можно сказать «пас» — объяснять не нужно.', 'You can say “pass” — no explanation needed.'), tt('Сказанное остаётся между нами.', 'What is said stays between us.')];
@@ -45,14 +48,16 @@ export async function choose(ctx) {
         <p class="small one-phone"><a href="${u('/library?q=group')}">${esc(tt('Один телефон на всех? Открыть карту с вопросами для группы', 'One phone for everyone? Open a card with questions for a group'))}</a></p></div>
       ${crew}
       <div class="join-row">${joinButton(ic.qr)}</div>
-      <div class="list">${GROUP_FORMATS.map((f) => `<a class="item group-format" href="${u('/group?f=' + f.key + (pre ? '&collection=' + encodeURIComponent(pre) : '') + fromQ)}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>
+      ${(() => { const item = (f) => `<a class="item group-format" href="${u('/group?f=' + f.key + (pre ? '&collection=' + encodeURIComponent(pre) : '') + fromQ)}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span><span aria-hidden="true">→</span></a>`;
+        const three = GROUP_FORMATS.filter((f) => f.min === 3);
+        return `<div class="list">${GROUP_FORMATS.filter((f) => !f.min).map(item).join('')}</div>${three.length ? `<h2 class="h3 g-min-head">${esc(tt('От трёх человек', 'From three people'))}</h2><div class="list">${three.map(item).join('')}</div>` : ''}`; })()}
     </div>`;
     wireScan(ctx.main, ctx.navigate);
     return;
   }
   const name = storage.get('dc_live_name') || '';
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><p class="eyebrow">${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</p><h1>${esc(fTitle(picked))}</h1><p class="lead">${esc(fDesc(picked))}</p></div>
+    <div class="page-head"><p class="eyebrow">${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</p><h1>${esc(fTitle(picked))}</h1><p class="lead">${esc(fDesc(picked))}</p>${picked.min ? `<p class="g-min"><b>${esc(minText(picked.min))}</b></p>` : ''}</div>
     ${crew}
     <form class="stack" id="gcreate">
       <label class="field" for="gname">${esc(tt('Ваше имя', 'Your name'))}</label><input id="gname" maxlength="40" value="${esc(name)}" autocomplete="given-name" aria-describedby="gname-h">
@@ -114,9 +119,12 @@ export async function room(ctx, code) {
       <div class="on-next"><a class="btn on-calm" href="${u('/group' + (s.me ? '?from=' + s.code : ''))}">${esc(tt('Выбрать следующую игру', 'Choose the next game'))}</a></div>
       ${s.me ? `<p class="small muted" style="margin:0">${esc(tt('Участники этой игры увидят предложение и сами решат, присоединиться ли.', 'Players of this game will see the suggestion and decide for themselves whether to join.'))}</p>` : ''}`;
     if (!s.me) return `<p class="lead">${esc(fDesc(f))}</p><form class="form" id="gj"><label class="field" for="gjn">${esc(tt('Ваше имя', 'Your name'))}</label><input id="gjn" maxlength="40" required value="${esc(storage.get('dc_live_name') || '')}" aria-describedby="gjn-h"><p class="small muted" id="gjn-h" style="margin:0">${esc(tt('Это имя увидят другие игроки.', 'Other players will see this name.'))}</p><p class="form-error" id="gjerr" role="alert"></p><button class="btn yellow wide big" type="submit">${esc(tt('Войти в игру', 'Join the game'))}</button></form>${people()}`;
-    if (s.status === 'lobby') return `<p class="lead">${esc(fDesc(f))}</p>${invite(s.host)}${people()}
+    if (s.status === 'lobby') return `<p class="lead">${esc(fDesc(f))}</p>${f.min ? `<p class="g-min"><b>${esc(minText(f.min))}</b></p>` : ''}${invite(s.host)}${people()}
       <div class="card-ui flat"><b>${esc(tt('Договорённости', 'Agreements'))}</b><ul class="g-rules">${RULES().map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>
-      ${(s.format === 'friend' && s.members.length < 2 ? (s.host ? `<button class="btn yellow" type="button" disabled>${esc(tt('Нужно хотя бы двое — пригласите друзей', 'At least two needed — invite friends'))}</button>` : '') : hostBtn('start', tt('Все здесь — начать', 'Everyone is here — start')))}${waitHost(tt('Ждём начала', 'Waiting to start'))}`;
+      ${(s.format === 'friend' && s.members.length < 2 ? (s.host ? `<button class="btn yellow" type="button" disabled>${esc(tt('Нужно хотя бы двое — пригласите друзей', 'At least two needed — invite friends'))}</button>` : '')
+        // «Угадай, кто выбрал»: пока игроков меньше трёх, старт недоступен; число пересчитывается при входе и выходе
+        : f.min && s.members.length < f.min ? `<button class="btn yellow" type="button" disabled data-need>${esc(needText(f.min - s.members.length))}</button>`
+        : hostBtn('start', tt('Все здесь — начать', 'Everyone is here — start')))}${waitHost(tt('Ждём начала', 'Waiting to start'))}`;
     const fmt = s.format;
     if (fmt === 'pairs') return pairsBody();
     if (fmt === 'one') { remember(s.card); return `${bigCard(s.card)}<p class="lead">${esc(tt('По очереди расскажите, что вы заметили первым и о чём вам напоминает карта.', 'In turns, tell what you noticed first and what the card reminds you of.'))}</p>${circleHtml(ui.open.circle)}${hostBtn('next_card', tt('Другая карта', 'Another card'), 'light')}`; }

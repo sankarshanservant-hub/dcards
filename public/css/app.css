@@ -2095,3 +2095,42 @@ html.crp-open { overflow: hidden; }
 .crp-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .crp-other { cursor: pointer; }
 .crp-other:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* 07.12 встречи, истории, колокольчик */
+/* встречи: две строки вводного текста; ожидание — поверх блока, без сдвига вёрстки и без мгновенного «погасания» */
+.meet-intro .mi-l { display: block; }
+.mresults { position: relative; transition: none; }
+.mresults.busy > :not(.mload) { opacity: .6; transition: opacity .2s; }
+.mresults > .mload { position: absolute; top: 4px; right: 0; margin: 0; z-index: 1; background: var(--bg); padding: 2px 8px; border-radius: 8px; }
+.meet-empty { justify-items: center; text-align: center; gap: 12px; padding-block: 20px; }
+.meet-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 16px; align-items: center; }
+.btn.y-outline { border: 1.5px solid var(--accent); background: transparent; color: var(--text); }
+.btn.y-outline:hover { background: var(--accent-soft, transparent); }
+.msub-btn { width: auto; max-width: 100%; white-space: nowrap; padding-inline: 18px; justify-self: center; }
+@media (max-width: 400px) { .msub-btn { padding-inline: 12px; gap: 6px; font-size: .86rem; } }
+@media (max-width: 340px) { .meet-empty { padding-inline: 12px; } .msub-btn { white-space: normal; text-wrap: balance; font-size: .82rem; padding-inline: 10px; } }
+.msub-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.minvite-nx { color: var(--text); }
+
+/* 07.12 истории: переключатель видов — один ряд, подписи в одну строку, жёлтая обводка; пустое состояние по центру */
+.seg.st-kinds { display: flex; flex-wrap: nowrap; border: 1.5px solid var(--accent); overflow: visible; width: fit-content; max-width: 100%; margin-inline: 0; justify-self: start; }
+.seg.st-kinds button { white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+#st-seg, #st-res { justify-self: stretch; min-width: 0; }
+@media (max-width: 400px) { .seg.st-kinds { width: 100%; } .seg.st-kinds button { flex: 1 1 auto; padding-inline: 8px; font-size: .84rem; } }
+@media (max-width: 340px) { .seg.st-kinds { padding: 3px; gap: 2px; } .seg.st-kinds button { padding-inline: 6px; font-size: .78rem; } .seg.st-kinds .st-n { display: none; } }
+.st-empty { justify-items: center; text-align: center; }
+.st-write { justify-self: start; }
+.st-write .btn { width: auto; }
+/* 07.12 мои обмены: пустое состояние */
+.xch-empty { justify-items: center; text-align: center; }
+.xch-empty .btn { width: auto; white-space: nowrap; }
+/* 07.12 колокольчик: новые выделены, прочитанные разборчивы (не бледные), пустая история и ошибка различимы */
+.bell-item.unread { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.bell-item.unread b { font-weight: 800; }
+.bell-item:not(.unread) b { font-weight: 600; }
+.bell-item:not(.unread) .small { color: var(--text); opacity: .86; }
+.bell-item time { color: var(--muted, var(--text)); }
+.bell-empty { justify-items: center; text-align: center; }
+.bell-err { border-color: var(--danger, #e0645a); }
+/* 07.12 игры компанией: «От трёх человек» */
+.g-min-head { margin: 10px 0 -4px; }
+.g-min { margin: 0; }

@@ -109,7 +109,12 @@ export function noRole(main, roleText) {
     <div class="row"><a class="btn" href="${u('/join')}">${esc(tt('Как получить роль', 'How to get a role'))}</a></div>
   </div></div>`;
 }
+/** Номер текущей отрисовки страницы (app.js). */
+export const route = { token: 0 };
 export function failed(main, e, retry) {
+  // Ответ ушедшей страницы пришёл позже (07.12.2026, воспроизведено: нажали колокольчик, пока грузились «Мои обмены»,
+  // уведомления открылись, а через 2 с их заменило «Не удалось загрузить страницу» прошлой страницы) — не показываем.
+  if (retry && retry.rt && retry.rt !== route.token) return;
   main.innerHTML = `<div class="wrap page narrow"><p class="error-box">${esc(e && e.message === 'network' ? tt('Нет связи с сервером.', 'No connection to the server.') : tt('Не удалось загрузить страницу.', 'Could not load the page.'))}</p>
     <button class="btn" type="button" id="retry">${esc(tt('Повторить', 'Retry'))}</button></div>`;
   main.querySelector('#retry').addEventListener('click', retry);

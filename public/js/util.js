@@ -137,6 +137,7 @@ const ERRORS = {
   group_not_your_turn: ['Сейчас ход другого участника.', 'It is someone else’s turn now.'],
   group_nobody_yet: ['Пока никто не ответил.', 'Nobody has answered yet.'],
   group_need_two_cards: ['Нужно, чтобы карту выбрали хотя бы двое.', 'At least two people need to choose a card.'],
+  group_need_three: ['Нужен ещё один игрок: в эту игру играют от трёх человек.', 'One more player is needed: this game is for three or more people.'],
   collection_too_small: ['В подборке должно быть хотя бы две карты.', 'The collection needs at least two cards.'],
   collection_full: ['В подборке уже 40 карт.', 'The collection already has 40 cards.'],
   text_required: ['Напишите пару слов.', 'Write a few words.'],
