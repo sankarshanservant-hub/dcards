@@ -28,10 +28,11 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
       <div class="dm-list" aria-live="polite">${d.messages.length ? d.messages.map(msg).join('') : `<p class="muted small dm-empty">${esc(empty)}</p>`}</div>
       <form class="dm-form" id="dmform" novalidate>
         <label class="sr-only" for="dmtext">${esc(tt('Сообщение', 'Message'))}</label>
-        <textarea id="dmtext" rows="3" maxlength="4000" placeholder="${esc(tt('Ваше сообщение', 'Your message'))}">${esc(text)}</textarea>
+        <div class="cf-field">
+          <label class="cf-clip" aria-label="${esc(tt('Добавить фото', 'Add photos'))}" title="${esc(tt('Добавить фото', 'Add photos'))}" tabindex="0" role="button">${ic.clip}<input type="file" id="dmfile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></label>
+          <textarea id="dmtext" rows="1" maxlength="4000" placeholder="${esc(tt('Сообщение', 'Message'))}" aria-describedby="dmerr">${esc(text)}</textarea>
+          <button class="cf-send" type="submit" id="dmsend" aria-label="${esc(sending ? tt('Отправляем…', 'Sending…') : tt('Отправить', 'Send'))}" title="${esc(tt('Отправить', 'Send'))}" ${sending ? 'disabled aria-busy="true"' : ''}>${ic.plane}</button></div>
         ${files.length ? `<div class="dm-files">${files.map((f, i) => `<span class="dm-file"><img src="${f.url}" alt=""><button type="button" class="icon-btn" data-rmf="${i}" aria-label="${esc(tt('Убрать изображение', 'Remove image'))}">${ic.close}</button></span>`).join('')}</div>` : ''}
-        <div class="dm-acts"><label class="btn light sm dm-attach">${ic.picPlus} ${esc(tt('Изображение', 'Image'))}<input type="file" id="dmfile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden></label>
-          <button class="btn yellow" type="submit" id="dmsend" ${sending ? 'disabled aria-busy="true"' : ''}>${esc(sending ? tt('Отправляем…', 'Sending…') : tt('Отправить', 'Send'))}</button></div>
         <p class="form-error" role="alert" id="dmerr"></p>
       </form>`;
     wire();
@@ -50,10 +51,20 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
   };
   const wire = () => {
     const $ = (q) => host.querySelector(q);
-    $('#dmtext').addEventListener('input', (e) => { text = e.target.value; });
+    const ta = $('#dmtext');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, Math.round(window.innerHeight * 0.4)) + 'px'; };
+    grow();
+    ta.addEventListener('input', (e) => { text = e.target.value; grow(); });
+    ta.addEventListener('focus', () => setTimeout(() => $('#dmform').scrollIntoView({ block: 'nearest' }), 300));
+    $('.cf-clip').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#dmfile').click(); } });
     $('#dmfile').addEventListener('change', (e) => {
-      for (const f of e.target.files) { if (files.length >= MAX_FILES) { toast(tt(`Не больше ${MAX_FILES} изображений`, `Up to ${MAX_FILES} images`)); break; } files.push({ file: f, url: URL.createObjectURL(f) }); }
-      draw();
+      const bad = [];
+      for (const f of e.target.files) {
+        if (files.length >= MAX_FILES) { bad.push(tt(`Можно приложить не больше ${MAX_FILES} фото — лишние не добавлены`, `Up to ${MAX_FILES} photos — the extra ones were not added`)); break; }
+        if (!/^image\//.test(f.type)) { bad.push(tt(`«${f.name}»: это не фото`, `“${f.name}”: this is not a photo`)); continue; }
+        files.push({ file: f, url: URL.createObjectURL(f) });
+      }
+      e.target.value = ''; draw(); host.querySelector('#dmerr').textContent = bad.join('. ');
     });
     host.querySelectorAll('[data-rmf]').forEach((b) => b.addEventListener('click', () => { const [x] = files.splice(Number(b.dataset.rmf), 1); if (x) URL.revokeObjectURL(x.url); draw(); }));
     host.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {

@@ -2,11 +2,12 @@
 // ответы и упоминания, изображения и «Медиа», модерация (скрыть / восстановить) и режим уведомлений для чата.
 import { shareLink, esc, tt, u, api, errorText, toast, fmtDate } from '../util.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, ic } from '../ui.js';
-import { MODE_LABEL } from './notify.js';
 
 const ROOM_TITLE = { general: ['Общий чат', 'General chat'], curators: ['Чат кураторов', 'Curators’ chat'], facilitators: ['Чат фасилитаторов', 'Facilitators’ chat'] };
 const ROOM_NOTE = { general: ['Для всех участников проекта: вопросы, знакомство, предложения, впечатления.', 'For everyone in the project: questions, introductions, ideas, impressions.'], curators: ['Закрытый: кураторы и администраторы.', 'Private: curators and administrators.'], facilitators: ['Закрытый: фасилитаторы и администраторы.', 'Private: facilitators and administrators.'] };
 const CAT = { '': ['Все', 'All'], meetings: ['Фото со встреч', 'Meeting photos'], illustrations: ['Иллюстрации', 'Illustrations'], inspiration: ['Вдохновение', 'Inspiration'] };
+// Поле сообщения (07.12.2026): скрепка — фото (ic.clip), бумажный самолётик — отправить (ic.plane)
+const MAX_MB = 15;
 const rt = (r) => tt(...ROOM_TITLE[r]);
 const initial = (n) => { const m = String(n || '').match(/[\p{L}\p{N}]/u); return m ? m[0].toLocaleUpperCase() : '·'; };
 const when = (iso) => fmtDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -88,21 +89,21 @@ export async function chat(ctx, room) {
     if (tab === 'msgs') {
       const rep = draft.replyTo && d.messages.find((m) => m.id === draft.replyTo);
       const ppl = (d.people || []).filter((p) => p.id !== session.user.id);
-      body = `<div class="chat card-ui flat" id="msgs" aria-live="polite">${d.messages.map(msgHtml).join('') || `<p class="muted">${esc(tt('Сообщений пока нет. Напишите первым — представьтесь или задайте вопрос.', 'No messages yet. Be the first — introduce yourself or ask a question.'))}</p>`}</div>
+      body = `<div class="chat" id="msgs" aria-live="polite">${d.messages.map(msgHtml).join('') || `<p class="muted">${esc(tt('Сообщений пока нет. Напишите первым — представьтесь или задайте вопрос.', 'No messages yet. Be the first — introduce yourself or ask a question.'))}</p>`}</div>
         <form class="composer" id="cf" novalidate>
           ${rep ? `<div class="reply-strip">${ic.reply}<span class="grow">${esc(tt('Ответ', 'Reply to'))} <b>${esc(rep.author)}</b>: ${esc((rep.text || '').slice(0, 80))}</span><button type="button" class="mini-btn" data-unreply aria-label="${esc(tt('Отменить ответ', 'Cancel reply'))}">${ic.x}</button></div>` : ''}
-          ${draft.mentions.length ? `<div class="ment-chips">${draft.mentions.map((id) => { const p = ppl.find((x) => x.id === id); return p ? `<span class="chip on">@${esc(p.name)} <button type="button" class="mini-btn" data-unment="${id}" aria-label="${esc(tt('Убрать упоминание', 'Remove mention'))}">${ic.x}</button></span>` : ''; }).join('')}</div>` : ''}
           <label class="sr-only" for="ct">${esc(tt('Сообщение', 'Message'))}</label>
-          <div class="cf-main"><label class="cf-photo" title="${esc(tt('Фото', 'Photos'))}">${ic.plus}<span>${esc(tt('Фото', 'Photos'))}</span><input type="file" id="cfile" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
-            <textarea id="ct" name="text" maxlength="4000" placeholder="${esc(tt('Сообщение', 'Message'))}" rows="2">${esc(draft.text)}</textarea>
-            <button class="btn yellow" type="submit" id="csend">${esc(tt('Отправить', 'Send'))}</button></div>
+          <div class="cf-field">
+            <label class="cf-clip" aria-label="${esc(tt('Добавить фото', 'Add photos'))}" title="${esc(tt('Добавить фото', 'Add photos'))}" tabindex="0" role="button">${ic.clip}<input type="file" id="cfile" accept="image/jpeg,image/png,image/webp" multiple hidden></label>
+            <textarea id="ct" name="text" maxlength="4000" placeholder="${esc(tt('Сообщение', 'Message'))}" rows="1" aria-describedby="cerr" aria-autocomplete="list" aria-controls="cment-pop">${esc(draft.text)}</textarea>
+            <button class="cf-send" type="submit" id="csend" aria-label="${esc(tt('Отправить', 'Send'))}" title="${esc(tt('Отправить', 'Send'))}">${ic.plane}</button>
+            <div class="ment-pop" id="cment-pop" role="listbox" aria-label="${esc(tt('Кого упомянуть', 'Who to mention'))}" hidden></div></div>
           <div class="cf-files" id="cf-files">${draft.files.map((f, i) => `<span class="cf-file"><img src="${esc(f.url)}" alt=""><button type="button" class="mini-btn r" data-unfile="${i}" aria-label="${esc(tt('Убрать изображение', 'Remove image'))}">${ic.x}</button></span>`).join('')}</div>
           ${draft.files.length ? `<label class="field small">${esc(tt('Категория изображений', 'Image category'))} <span class="hint">${esc(tt('необязательно', 'optional'))}</span><select name="category">${Object.entries(CAT).map(([k, v]) => `<option value="${k}" ${k === draft.category ? 'selected' : ''}>${esc(k ? tt(...v) : tt('Без категории', 'No category'))}</option>`).join('')}</select></label>
             ${draft.category === 'meetings' ? `<p class="small muted" style="margin:0">${esc(tt('Публикуйте фото со встреч только с согласия тех, кто на них есть. Сами разговоры не снимаются — фото показывают атмосферу встречи.', 'Post meeting photos only with the consent of the people in them. The conversations themselves are not recorded — photos show the atmosphere.'))}</p>` : ''}
             ${draft.category === 'illustrations' ? `<p class="small muted" style="margin:0">${esc(tt('Изображения из чата не публикуются в галерее. Чтобы предложить карту, используйте «Предложить иллюстрацию».', 'Chat images are not published in the gallery. To suggest a card, use “Suggest an illustration”.'))}</p>` : ''}` : ''}
           <p class="form-error" id="cerr" role="alert"></p>
-          <div class="cf-sub">${ppl.length ? `<label class="sr-only" for="cment">${esc(tt('Упомянуть участника', 'Mention someone'))}</label><select id="cment" class="cf-ment"><option value="">@ ${esc(tt('Упомянуть', 'Mention'))}</option>${ppl.filter((p) => !draft.mentions.includes(p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>` : ''}
-            <span class="small muted">${esc(tt('Фото: JPEG, PNG или WebP, до 6, каждое до 15 МБ. Видно ваше публичное имя, email — нет.', 'Photos: JPEG, PNG or WebP, up to 6, up to 15 MB each. Your public name is shown, not your email.'))}</span></div></form>`;
+</form>`;
     } else {
       let media = [];
       try { ({ media } = await api(`/api/chats/${room}/media${cat ? '?category=' + cat : ''}`)); } catch (e) { body = `<p class="error-box">${esc(errorText(e))}</p>`; }
@@ -116,10 +117,7 @@ export async function chat(ctx, room) {
         ${d.rooms.length > 1 ? roomLinks(d.rooms, room) : '<div></div>'}
         <div class="stack" style="min-width:0">
           <div class="page-head"><h1>${ROOM_TITLE[room] && room !== 'general' ? `${ic.lock} ` : ''}${esc(rt(room))}</h1><p class="sub">${esc(tt(...ROOM_NOTE[room]))}${d.members ? ` ${esc(tt('Сейчас в доступе:', 'Currently:'))} ${d.members.map((m) => esc(m.name)).join(', ')}.` : ''}</p></div>
-          <div class="chat-tools">${tabs}
-            <label class="small cnotify">${ic.bell} <span>${esc(tt('Уведомления для этого чата', 'Notifications for this chat'))}</span><select id="cnotify">${Object.entries(MODE_LABEL).map(([k, v]) => `<option value="${k}" ${d.notify === k ? 'selected' : ''}>${esc(tt(...v))}</option>`).join('')}</select>
-              </label><a class="small" href="${u('/me/notifications')}">${esc(tt('Настройки', 'Settings'))}</a></div>
-          <p class="small muted" style="margin:-4px 0 0">${esc(tt('Это только о том, что приходит на телефон: в ленте видны все сообщения при любом выборе.', 'This only affects what reaches your phone: the feed shows all messages whatever you choose.'))}</p>
+          <div class="chat-tools">${tabs}</div>
           ${canShareZoom ? `<details class="small zoom-link"><summary>${esc(tt('Ссылка на общий чат для участников Zoom', 'General chat link for Zoom participants'))}</summary><input type="text" readonly value="${esc(zoomUrl)}" id="zoomurl"><span class="muted">${esc(tt('Гость увидит вход и после него вернётся в общий чат.', 'A guest sees sign-in and returns to the general chat afterwards.'))}</span></details>` : ''}
           ${body}</div></div></div>`;
     wire();
@@ -143,8 +141,6 @@ export async function chat(ctx, room) {
     ctx.main.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.dataset.tab; draw(); }));
     ctx.main.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => { cat = b.dataset.cat; draw(); }));
     ctx.main.querySelectorAll('[data-media]').forEach((b) => b.addEventListener('click', () => { const a = ctx._media.find((x) => String(x.id) === b.dataset.media); openImage(u(a.full), a.width, a.height, a.messageId, `<b>${esc(a.author)}</b> · ${esc(when(a.createdAt))}${a.text ? `<br>${esc(a.text.slice(0, 160))}` : ''}`); }));
-    const nsel = ctx.main.querySelector('#cnotify');
-    nsel.addEventListener('change', async () => { try { await api(`/api/chats/${room}/notify`, { method: 'PUT', body: { mode: nsel.value } }); d.notify = nsel.value; toast(tt('Режим уведомлений сохранён', 'Notification mode saved')); } catch (e) { toast(errorText(e)); nsel.value = d.notify; } });
     const zu = ctx.main.querySelector('#zoomurl'); if (zu) zu.addEventListener('focus', () => zu.select());
     const box = ctx.main.querySelector('#msgs');
     if (!box) return;
@@ -186,15 +182,55 @@ export async function chat(ctx, room) {
       if (rs) { try { await api(`/api/chats/${room}/messages/${rs.dataset.restore}/restore`, { method: 'POST' }); toast(tt('Сообщение восстановлено', 'Message restored')); await load(); draw(); } catch (x) { toast(errorText(x)); } }
     });
     const f = ctx.main.querySelector('#cf');
-    f.text.addEventListener('input', () => { draft.text = f.text.value; });
+    const ta = f.text; const pop = ctx.main.querySelector('#cment-pop');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, Math.round(window.innerHeight * 0.4)) + 'px'; };
+    grow();
+    // @-упоминание прямо в тексте (07.12.2026): «@» и начало имени — список участников этого чата; выбор — касанием, Enter или Tab
+    const ppl = (d.people || []).filter((p) => p.id !== session.user.id);
+    let hits = []; let hi = 0;
+    const atQuery = () => { const v = ta.value.slice(0, ta.selectionStart); const m = /(^|\s)@([^\s@]{0,30})$/.exec(v); return m ? { q: m[2].toLowerCase(), start: v.length - m[2].length - 1 } : null; };
+    const hidePop = () => { pop.hidden = true; pop.innerHTML = ''; hits = []; ta.removeAttribute('aria-activedescendant'); };
+    const showPop = () => {
+      const a = atQuery(); if (!a || !ppl.length) return hidePop();
+      hits = ppl.filter((p) => p.name.toLowerCase().includes(a.q)).slice(0, 6); if (!hits.length) return hidePop();
+      hi = Math.min(hi, hits.length - 1);
+      pop.innerHTML = hits.map((p, i) => `<button type="button" role="option" id="cm-o${i}" class="ment-opt" data-pick="${p.id}" aria-selected="${i === hi}">@${esc(p.name)}</button>`).join('');
+      pop.hidden = false; ta.setAttribute('aria-activedescendant', 'cm-o' + hi);
+    };
+    const pick = (id) => {
+      const p = ppl.find((x) => x.id === id); const a = atQuery(); if (!p || !a) return hidePop();
+      const before = ta.value.slice(0, a.start); const after = ta.value.slice(ta.selectionStart);
+      ta.value = `${before}@${p.name} ${after.replace(/^\s+/, '')}`; const pos = before.length + p.name.length + 2;
+      ta.setSelectionRange(pos, pos); draft.text = ta.value; if (!draft.mentions.includes(id)) draft.mentions.push(id);
+      hidePop(); grow(); ta.focus();
+    };
+    ta.addEventListener('input', () => { draft.text = ta.value; grow(); hi = 0; showPop(); });
+    ta.addEventListener('keydown', (e) => {
+      if (pop.hidden || !hits.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = (hi + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; showPop(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(hits[hi].id); }
+      else if (e.key === 'Escape') { e.preventDefault(); hidePop(); }
+    });
+    ta.addEventListener('blur', () => setTimeout(hidePop, 150));
+    pop.addEventListener('mousedown', (e) => e.preventDefault()); // фокус остаётся в поле
+    pop.addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) pick(Number(b.dataset.pick)); });
+    // поле видно над экранной клавиатурой
+    ta.addEventListener('focus', () => setTimeout(() => f.scrollIntoView({ block: 'nearest' }), 300));
+    const clip = ctx.main.querySelector('.cf-clip');
+    clip.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ctx.main.querySelector('#cfile').click(); } });
     if (f.category) f.category.addEventListener('change', () => { draft.category = f.category.value; draw(); });
-    const cm = ctx.main.querySelector('#cment'); if (cm) cm.addEventListener('change', () => { if (cm.value) addMention(Number(cm.value)); });
     const ur = ctx.main.querySelector('[data-unreply]'); if (ur) ur.addEventListener('click', () => { draft.replyTo = null; draw(); });
-    ctx.main.querySelectorAll('[data-unment]').forEach((b) => b.addEventListener('click', () => { draft.mentions = draft.mentions.filter((x) => x !== Number(b.dataset.unment)); draw(); }));
     ctx.main.querySelector('#cfile').addEventListener('change', (e) => {
-      const add = [...e.target.files].filter((x) => /^image\/(jpeg|png|webp)$/.test(x.type));
-      if (add.length < e.target.files.length) toast(tt('Подходят только JPEG, PNG или WebP.', 'Only JPEG, PNG or WebP.'));
-      draft.files = [...draft.files, ...add.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 6); draft.clientId = ''; draw();
+      const bad = []; const add = [];
+      for (const x of e.target.files) {
+        if (!/^image\/(jpeg|png|webp)$/.test(x.type)) bad.push(tt(`«${x.name}»: подходят только фото JPEG, PNG или WebP`, `“${x.name}”: only JPEG, PNG or WebP photos`));
+        else if (x.size > MAX_MB * 1024 * 1024) bad.push(tt(`«${x.name}»: файл больше ${MAX_MB} МБ`, `“${x.name}”: the file is larger than ${MAX_MB} MB`));
+        else add.push(x);
+      }
+      const room6 = 6 - draft.files.length;
+      if (add.length > room6) bad.push(tt(`Можно приложить не больше 6 фото — лишние не добавлены`, `Up to 6 photos — the extra ones were not added`));
+      draft.files = [...draft.files, ...add.slice(0, Math.max(0, room6)).map((file) => ({ file, url: URL.createObjectURL(file) }))]; draft.clientId = ''; e.target.value = '';
+      draw().then(() => { const err = ctx.main.querySelector('#cerr'); if (err) err.textContent = bad.join('. '); });
     });
     ctx.main.querySelectorAll('[data-unfile]').forEach((b) => b.addEventListener('click', () => { draft.files.splice(Number(b.dataset.unfile), 1); draft.clientId = ''; draw(); }));
     f.addEventListener('submit', async (e) => {
@@ -205,14 +241,15 @@ export async function chat(ctx, room) {
       if (!draft.clientId) draft.clientId = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
       const fd = new FormData(); fd.append('text', draft.text); fd.append('category', draft.category); fd.append('clientId', draft.clientId);
       if (draft.replyTo) fd.append('replyTo', String(draft.replyTo));
-      if (draft.mentions.length) fd.append('mentions', draft.mentions.join(','));
+      const txt = draft.text; const ment = (d.people || []).filter((p) => p.id !== session.user.id && txt.includes('@' + p.name)).map((p) => p.id);
+      if (ment.length) fd.append('mentions', ment.join(','));
       for (const x of draft.files) fd.append('images', x.file, x.file.name);
-      btn.disabled = true; btn.textContent = draft.files.length ? tt('Загружаем…', 'Uploading…') : tt('Отправляем…', 'Sending…'); err.textContent = '';
+      btn.disabled = true; btn.setAttribute('aria-busy', 'true'); err.textContent = draft.files.length ? tt('Загружаем фото…', 'Uploading photos…') : '';
       try {
         await api(`/api/chats/${room}`, { method: 'POST', form: fd });
         draft.files.forEach((x) => URL.revokeObjectURL(x.url)); Object.assign(draft, { text: '', files: [], category: '', clientId: '', replyTo: null, mentions: [] });
         await load(); draw(); markRead();
-      } catch (x) { btn.disabled = false; btn.textContent = tt('Повторить отправку', 'Retry sending'); err.textContent = `${errorText(x)} ${tt('Текст и фото сохранены.', 'Your text and photos are kept.')}`; }
+      } catch (x) { btn.disabled = false; btn.removeAttribute('aria-busy'); btn.setAttribute('aria-label', tt('Повторить отправку', 'Retry sending')); err.textContent = `${errorText(x)} ${tt('Текст и фото сохранены.', 'Your text and photos are kept.')}`; }
     });
   }
   // Упоминание: участник попадает в список упомянутых, в текст добавляется @Имя.

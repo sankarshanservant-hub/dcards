@@ -2042,3 +2042,20 @@ a.signin-btn { display: inline-flex; align-items: center; justify-content: cente
 .one-phone { margin: 8px 0 0; }
 /* окно выбора карты: заготовка сетки той же высоты, пока список карт не пришёл */
 .st-skel .st-ph { display: block; aspect-ratio: 7 / 12; border-radius: 10px; background: var(--surface-3); opacity: .6; }
+/* 07.12 чаты: лента без вложенной рамки, одно поле «Сообщение» — скрепка слева, самолётик справа; @-подсказки */
+.chat-layout .chat { padding: 4px 0; background: transparent; border: 0; border-radius: 0; max-height: min(64vh, 720px); }
+.chat-layout .composer { margin-top: 4px; gap: 6px; }
+.cf-field { position: relative; display: flex; align-items: flex-end; gap: 2px; border: 1px solid var(--border-strong); border-radius: 22px; background: var(--surface); padding: 3px 4px; }
+.cf-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cf-field textarea { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; outline: none; resize: none; margin: 0; padding: 10px 6px; min-height: 40px; max-height: 40vh; font-size: 16px; line-height: 1.4; overflow-y: auto; }
+.cf-clip, .cf-send { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; border: 0; background: transparent; color: var(--text-2); cursor: pointer; }
+.cf-clip svg, .cf-send svg { width: 21px; height: 21px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.cf-send { background: var(--accent); color: #1a1a1a; }
+.cf-send:disabled { opacity: .55; cursor: default; }
+.cf-clip:hover, .cf-clip:focus-visible { color: var(--text); background: var(--surface-3); }
+.cf-clip:focus-visible, .cf-send:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ment-pop { position: absolute; left: 44px; right: 48px; bottom: calc(100% + 6px); z-index: 5; display: grid; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow); max-height: 40vh; overflow-y: auto; }
+.ment-pop[hidden] { display: none; }
+.ment-opt { text-align: left; border: 0; background: transparent; color: var(--text); padding: 10px 12px; border-radius: 10px; font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.ment-opt[aria-selected="true"], .ment-opt:hover { background: var(--surface-3); }
+.dm-form .cf-field { margin: 0; }
