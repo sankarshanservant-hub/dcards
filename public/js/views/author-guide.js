@@ -2,24 +2,27 @@
 // Краткие критерии устроены как курс фасилитатора: разделы-«главы», прочтение — кнопкой «Я прочитал(а)» в конце раздела,
 // отметки хранятся в аккаунте. Тот же блок разделов показывается на шаге 2 подачи работы (artist.js).
 // Полный гайд — из утверждённого DOCX, с постоянными якорями разделов (на них ведут причины решений кураторов).
-import { esc, tt, u, api, errorText, toast } from '../util.js';
+import { esc, tt, u, api, errorText } from '../util.js';
 import { lang } from '../i18n.js';
 import { session, loading, failed } from '../ui.js';
 import { icons } from '../viewer.js';
+import { resumeHtml } from '../submit-state.js';
 
-export const DOCX_URL = '/guide/authors.docx';
-const para = (p) => (p.startsWith('• ') ? `<li>${esc(p.slice(2))}</li>` : `<p>${esc(p)}</p>`);
+export const DOCX_URL = '/guide/authors.docx'; // адрес работает, кнопкой не предлагается (07.12.2026)
+export const PDF_URL = '/guide/authors.pdf';
+// «@profile …» — строка про имя автора: последние слова («в профиле» / «in your profile») — ссылка на профиль
+const profileLine = (t) => { const m = /^(.*?)(в профиле|in your profile)(\.?)$/.exec(t); return m ? `<p class="ag-profile">${esc(m[1])}<a href="${u('/me')}">${esc(m[2])}</a>${esc(m[3])}</p>` : `<p>${esc(t)}</p>`; };
+const para = (p) => (p.startsWith('• ') ? `<li>${esc(p.slice(2))}</li>` : p.startsWith('@profile ') ? profileLine(p.slice(9)) : `<p>${esc(p)}</p>`);
 const bodyHtml = (ps) => { let h = ''; let list = []; const flush = () => { if (list.length) { h += `<ul>${list.join('')}</ul>`; list = []; } };
   for (const p of ps) { if (p.startsWith('• ')) list.push(para(p)); else { flush(); h += para(p); } } flush(); return h; };
 
-/** Верх раздела: жёлтая «Скачать полный гайд» и пояснение, ссылка на гайд на сайте. */
-// Скачивается DOCX (документ Word) — так и подписываем (05.12.2026).
-const dlButton = () => `<a class="btn yellow" href="${u(DOCX_URL)}" download="Карты Диалога — гайд для авторов.docx">${esc(tt('Скачать полный гайд (DOCX)', 'Download the full guide (DOCX)'))}</a>`;
-export const downloadHtml = () => `<div class="ag-dl">${dlButton()}
-  <p class="small" style="margin:0">${esc(tt('Рекомендуем прочитать полный гайд — в нём есть объяснения и примеры', 'We recommend reading the full guide — it has explanations and examples'))}${lang === 'en' ? ' <span class="muted">(in Russian)</span>' : ''}.
-  <a href="${u('/artist/guide')}">${esc(tt('Открыть полный гайд на сайте', 'Open the full guide on the site'))}</a></p></div>`;
-/** В самом полном гайде — только скачивание и переход к кратким критериям, без приглашения прочитать полный гайд. */
-const guideTopHtml = () => `<div class="ag-dl">${dlButton()}<a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>`;
+/** «Скачать гайд» — утверждённый PDF (07.12.2026); жёлтый контур. */
+const dlButton = () => `<a class="btn y-line sm" href="${u(PDF_URL)}" download="Dialogue_Cards_Author_Guide_RU.pdf" data-dl-guide>${esc(tt('Скачать гайд', 'Download the guide'))}</a>`;
+/** Верх раздела (шаг 2 подачи и краткие критерии): «Открыть гайд» (веб-версия) и «Скачать гайд» в ряд, под ними — пояснение. */
+export const downloadHtml = () => `<div class="ag-dl"><div class="ag-btns"><a class="btn yellow sm" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Открыть гайд', 'Open the guide'))}</a>${dlButton()}</div>
+  <p class="small" style="margin:0">${esc(tt('Рекомендуем прочитать полный гайд. В нём есть подробные объяснения и примеры.', 'We recommend reading the full guide. It has detailed explanations and examples.'))}${lang === 'en' ? ' <span class="muted">(in Russian)</span>' : ''}</p></div>`;
+/** В самом полном гайде — возврат к подаче (если она начата), скачивание и переход к кратким критериям. */
+const guideTopHtml = () => `<div class="ag-dl"><div class="ag-btns">${resumeHtml()}${dlButton()}<a class="btn light sm" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div></div>`;
 
 /**
  * Разделы с отметками в контейнере el. d — ответ /api/author/criteria. onChange(progress) — после сохранения отметки.
@@ -29,30 +32,42 @@ export function mountSections(el, d, { onChange, compact = false } = {}) {
   const N = d.sections.length;
   const done = new Set(d.progress ? d.progress.read : []);
   const signedIn = !!session.user;
-  const head = () => (signedIn ? tt(`Прочитано ${done.size} из ${N}`, `Read ${done.size} of ${N}`) : tt(`Разделов: ${N}`, `Sections: ${N}`));
-  el.innerHTML = `<div class="row between ag-prog"><b data-prog>${esc(head())}</b>${signedIn && done.size === N ? `<span class="pill mint">${esc(tt('Всё прочитано', 'All read'))}</span>` : ''}</div>
-    ${signedIn ? `<p class="small muted" style="margin:0">${esc(tt('Откройте раздел и прочитайте его. В конце раздела нажмите «Я прочитал(а)» — отметка сохранится в вашем аккаунте.', 'Open a section and read it. At the end press “I have read it” — the mark is saved in your account.'))}</p>`
+  const head = () => (signedIn ? tt(`Прочитано: ${done.size} из ${N}`, `Read: ${done.size} of ${N}`) : tt(`Разделов: ${N}`, `Sections: ${N}`));
+  // 07.12.2026: без инструкции «Откройте раздел…»; открытие раздела не засчитывается — только кнопка в конце раздела
+  const label = (on) => (on ? tt('Снять отметку', 'Remove the mark') : tt('Отметить как прочитанное', 'Mark as read'));
+  el.innerHTML = `<div class="row between ag-prog"><b data-prog aria-live="polite">${esc(head())}</b>${signedIn && done.size === N ? `<span class="pill mint">${esc(tt('Всё прочитано', 'All read'))}</span>` : ''}</div>
+    ${signedIn ? ''
       : `<p class="small muted" style="margin:0">${esc(tt('Читать можно без входа. Чтобы отметки прочтения сохранились, войдите — они понадобятся перед первой подачей работы.', 'You can read without signing in. Sign in to save your reading marks — you will need them before your first submission.'))} <a href="${u('/login?next=' + encodeURIComponent(location.pathname.slice(u('').length) || '/artist/criteria'))}">${esc(tt('Войти', 'Sign in'))}</a></p>`}
     <div class="stack" style="gap:8px">${d.sections.map((s, i) => `<details class="chapter ${done.has(s.key) ? 'read' : ''}" data-sec="${esc(s.key)}" id="c-${esc(s.key)}">
       <summary><span class="state" aria-hidden="true">${done.has(s.key) ? icons.check : ''}</span><span class="grow"><b>${esc(s.title)}</b>${signedIn ? `<br><span class="small muted" data-st>${esc(done.has(s.key) ? tt('Прочитано', 'Read') : tt('Не прочитано', 'Not read'))}</span>` : ''}</span></summary>
       <div class="ch-body">${s.audio ? `<audio controls preload="none" src="${esc(u(s.audio))}"></audio>` : ''}${bodyHtml(s.paragraphs)}
         <p class="small" style="margin:10px 0 0"><a href="${u('/artist/guide#' + s.guide)}"${compact ? ' target="_blank" rel="noopener"' : ''}>${esc(tt('Подробнее в гайде', 'More in the guide'))}</a></p>
-        ${signedIn ? `<div class="row" style="margin-top:10px"><button class="btn ${done.has(s.key) ? 'light' : 'yellow'} sm" type="button" data-read="${esc(s.key)}" aria-pressed="${done.has(s.key)}">${esc(done.has(s.key) ? tt('Отметить как непрочитанный', 'Mark as unread') : tt('Я прочитал(а)', 'I have read it'))}</button></div>` : ''}
+        ${signedIn ? `<div class="row" style="margin-top:10px"><button class="btn ${done.has(s.key) ? 'light' : 'yellow'} sm" type="button" data-read="${esc(s.key)}">${esc(label(done.has(s.key)))}</button></div>
+          <p class="form-error small ch-err" role="alert" data-rerr></p>` : ''}
       </div></details>`).join('')}</div>`;
+  const saving = new Set(); // повторное нажатие во время сохранения ничего не делает (отметка ставится один раз)
   el.querySelectorAll('[data-read]').forEach((b) => b.addEventListener('click', async () => {
-    const key = b.dataset.read; const on = !done.has(key); b.disabled = true;
+    const key = b.dataset.read; if (saving.has(key)) return;
+    const on = !done.has(key); saving.add(key); b.disabled = true; b.setAttribute('aria-busy', 'true');
+    const er = b.closest('.ch-body').querySelector('[data-rerr]'); er.textContent = '';
     let r;
-    try { r = await api(`/api/author/criteria/${encodeURIComponent(key)}`, { method: 'PUT', body: { read: on } }); } catch (x) { b.disabled = false; toast(errorText(x)); return; }
+    try { r = await api(`/api/author/criteria/${encodeURIComponent(key)}`, { method: 'PUT', body: { read: on } }); }
+    catch (x) { // причина и повтор — тем же нажатием
+      saving.delete(key); b.disabled = false; b.removeAttribute('aria-busy');
+      er.textContent = `${tt('Отметка не сохранилась', 'The mark was not saved')}: ${errorText(x)} ${tt('Нажми кнопку ещё раз.', 'Press the button again.')}`; return;
+    }
+    saving.delete(key); b.removeAttribute('aria-busy');
     if (on) done.add(key); else done.delete(key);
     d.progress = r.progress;
     const det = b.closest('details'); det.classList.toggle('read', on);
     det.querySelector('.state').innerHTML = on ? icons.check : '';
     det.querySelector('[data-st]').textContent = on ? tt('Прочитано', 'Read') : tt('Не прочитано', 'Not read');
-    b.className = `btn ${on ? 'light' : 'yellow'} sm`; b.setAttribute('aria-pressed', String(on)); b.disabled = false;
-    b.textContent = on ? tt('Отметить как непрочитанный', 'Mark as unread') : tt('Я прочитал(а)', 'I have read it');
+    b.className = `btn ${on ? 'light' : 'yellow'} sm`; b.disabled = false;
+    b.textContent = label(on);
     el.querySelector('[data-prog]').textContent = head();
     const pill = el.querySelector('.ag-prog .pill'); if (done.size === N && !pill) el.querySelector('.ag-prog').insertAdjacentHTML('beforeend', `<span class="pill mint">${esc(tt('Всё прочитано', 'All read'))}</span>`); else if (done.size < N && pill) pill.remove();
-    if (on) { det.open = false; det.scrollIntoView({ block: 'nearest' }); det.querySelector('summary').focus({ preventScroll: true }); toast(tt('Раздел отмечен как прочитанный', 'Section marked as read')); }
+    // без всплывающего сообщения: жёлтая галочка, «Прочитано» у раздела и счётчик (его объявляет экранный диктор)
+    if (on) { det.open = false; det.scrollIntoView({ block: 'nearest' }); det.querySelector('summary').focus({ preventScroll: true }); }
     if (onChange) onChange(r.progress);
   }));
 }
