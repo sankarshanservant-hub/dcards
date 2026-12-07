@@ -49,7 +49,7 @@ after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true 
 test('краткие критерии: 10 разделов, отметки в аккаунте, первая подача — после всех 10', async () => {
   const d = (await call('GET', '/api/author/criteria')).json;
   assert.equal(d.sections.length, 10); assert.equal(d.progress, null, 'гостю — без отметок');
-  assert.equal(d.sections[0].title, '1. Говорящая метафора'); assert.equal(d.sections[9].title, 'Что отправить в онлайн-галерею');
+  assert.equal(d.sections[0].title, '1. Говорящая метафора'); assert.equal(d.sections[9].title, 'Технические требования'); assert.equal(d.sections[9].key, 'send', 'ключ раздела и отметки прежние');
   assert.equal(d.sections[6].guide, 'g-2-7');
   const en = await fetch(base + '/api/author/criteria', { headers: { 'X-DC-Lang': 'en' } }).then((r) => r.json());
   assert.equal(en.sections[0].title, '1. A speaking metaphor');
@@ -74,9 +74,16 @@ test('краткие критерии: 10 разделов, отметки в а
   assert.equal((await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: form([[await img(1050, 1800, 'png'), 'b.png', 'image/png']]) })).status, 201, 'вторая подача — без повторного ознакомления');
 });
 
-test('файл иллюстрации: JPEG/PNG по содержимому, до 10 МиБ, от 1050 × 1800, 7 : 12', async () => {
+test('файл иллюстрации: JPEG/PNG по содержимому, до 10 МиБ, 7 : 12, без минимума в пикселях (07.12.2026)', async () => {
   const send = async (buf, name, type) => (await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: form([[buf, name, type]]) }));
-  assert.equal((await send(await img(1000, 1800), 'small.jpg')).json.error, 'image_too_small');
+  // минимума 1050 × 1800 больше нет: небольшой файл в пропорциях 7 : 12 принимается (кадр из 1086 × 1448 — 845 × 1448)
+  assert.equal((await send(await img(845, 1448), 'crop.jpg')).status, 201, 'кадр 7 : 12 из 1086 × 1448 (JPEG)');
+  assert.equal((await send(await img(845, 1448, 'png'), 'crop.png', 'image/png')).status, 201, 'кадр 7 : 12 из 1086 × 1448 (PNG)');
+  assert.equal((await send(await img(350, 600), 'tiny.jpg')).status, 201, 'маленький, но 7 : 12');
+  // пропорции по-прежнему проверяются
+  assert.equal((await send(await img(1000, 1800), 'narrow.jpg')).json.error, 'image_ratio', '1000 × 1800 — уже 5 : 9, не 7 : 12');
+  assert.equal((await send(await img(1086, 1448), 'raw.jpg')).json.error, 'image_ratio', 'исходник 3 : 4 без кадра — не подходит');
+  assert.equal((await send(await img(1200, 1200), 'square.jpg')).json.error, 'image_ratio', 'квадрат — не подходит');
   assert.equal((await send(await img(1400, 2000), 'ratio.jpg')).json.error, 'image_ratio');
   assert.equal((await send(await img(3150, 1800), 'wide.jpg')).json.error, 'image_ratio', 'горизонтальная — не подходит');
   assert.equal((await send(await img(1412, 2400), 'near.jpg')).status, 201, 'допуск около 2 %');
@@ -110,6 +117,13 @@ test('полный гайд: разделы с якорями, скачиван�
   assert.equal(g.blocks.filter((b) => b.t === 'workshops').length, 2); assert.equal(g.blocks.filter((b) => b.t === 'submit').length, 1);
   assert.ok(g.blocks.some((b) => b.t === 'p' && b.text.includes('Она помогает осмыслять одну область жизни через другую')));
   assert.ok(g.blocks.some((b) => b.t === 'p' && b.text.startsWith('Растения и предметы тоже могут стать персонажами')));
+  // утверждённый PDF (07.12.2026): скачивание с понятным именем; технические требования сайта сверены с ним
+  const pdf = await call('GET', '/guide/authors.pdf');
+  assert.equal(pdf.status, 200); assert.equal(pdf.headers.get('content-type'), 'application/pdf');
+  assert.match(pdf.headers.get('content-disposition'), /attachment; filename="Dialogue_Cards_Author_Guide_RU\.pdf"/);
+  assert.equal(pdf.buf.slice(0, 4).toString(), '%PDF'); assert.ok(pdf.buf.length > 100000);
+  assert.ok(!JSON.stringify(g).includes('1050'), 'в полном гайде нет минимума 1050 × 1800');
+  assert.equal(g.blocks.find((b) => b.id === 'g-3-format').text, 'Технические требования для онлайн-галереи');
   const d = await call('GET', '/guide/authors.docx');
   assert.equal(d.status, 200); assert.match(d.headers.get('content-disposition'), /attachment/);
   assert.ok(d.buf.length > 200000);

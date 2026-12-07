@@ -123,7 +123,7 @@ async function submit(artist, files, { termsAccepted, termsVersion, notes = [], 
   if (!files.length) return { error: 'no_images' };
   // первая подача — после прочтения всех разделов «Кратких критериев»; дальше ознакомление не сбрасывается
   if (!authorGuide.canSubmit(artist.id)) return { error: 'criteria_required', progress: authorGuide.progress(artist.id) };
-  // требования к файлу (JPEG/PNG, до 10 МБ, от 1050 × 1800, 7 : 12) — до обработки: неподходящая работа не сохраняется
+  // требования к файлу (JPEG/PNG, до 10 МБ, 7 : 12) — до обработки: неподходящая работа не сохраняется
   const bad = await authorImage.checkAll(files);
   if (bad.length) return { error: bad[0].error, file: bad[0].name, width: bad[0].width, height: bad[0].height, bad };
   const processed = [];

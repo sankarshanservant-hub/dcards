@@ -106,4 +106,5 @@ export async function page(ctx) {
   wire();
 }
 /** Приглашение из гайда и раздела для авторов (одна фраза со ссылкой). */
-export const inviteHtml = () => `<p class="ws-invite small">${esc(tt('Хотите глубже познакомиться с метафорическим мышлением на онлайн-занятиях?', 'Want to get deeper into metaphorical thinking at online workshops?'))} <a href="${u('/workshops')}">${esc(tt('Оставьте заявку', 'Leave a request'))}</a></p>`;
+// { ty: true } — обращение на «ты» (шаг 2 подачи, 07.12.2026)
+export const inviteHtml = ({ ty = false } = {}) => `<p class="ws-invite small">${esc(ty ? tt('Хочешь глубже познакомиться с метафорическим мышлением на онлайн-занятиях?', 'Want to get deeper into metaphorical thinking at online workshops?') : tt('Хотите глубже познакомиться с метафорическим мышлением на онлайн-занятиях?', 'Want to get deeper into metaphorical thinking at online workshops?'))} <a href="${u('/workshops')}">${esc(ty ? tt('Оставь заявку', 'Leave a request') : tt('Оставьте заявку', 'Leave a request'))}</a></p>`;

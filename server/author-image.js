@@ -1,11 +1,11 @@
-// Требования к иллюстрации автора (03.12.2026, «Что отправить в онлайн-галерею»): JPEG или PNG (по содержимому файла,
-// не по имени), не больше 10 МиБ, не меньше 1050 × 1800, вертикальная, пропорции 7 : 12 с небольшим допуском.
+// Требования к иллюстрации автора («Технические требования», окончательное решение 07.12.2026): JPEG или PNG (по содержимому
+// файла, не по имени), не больше 10 МиБ, вертикальная, пропорции 7 : 12 с небольшим допуском. Минимального размера в пикселях
+// нет: если у оригинала другие пропорции, автор выбирает фрагмент 7 : 12 при загрузке, и приходит уже подтверждённый кадр.
 // Проверка — до обработки и сохранения; тот же список правил показывает форма до отправки (public/js/views/artist.js).
 const sharp = require('sharp');
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 485 760 байт — «10 МБ», как его показывают Finder и Проводник
-const MIN_W = 1050; const MIN_H = 1800;
-const RATIO = 7 / 12; const RATIO_TOL = 0.02; // ±2 %: 1400 × 2400 и 1050 × 1800 — ровно 7 : 12; подгонка на пиксель-другой проходит
+const RATIO = 7 / 12; const RATIO_TOL = 0.02; // ±2 %: кадр, выбранный при загрузке, и подгонка на пиксель-другой проходят
 
 /** Тип по первым байтам: только JPEG и PNG. */
 function kindOf(buf) {
@@ -16,7 +16,7 @@ function kindOf(buf) {
 }
 /**
  * → { ok: true, width, height } или { error, width?, height? }.
- * error: image_type | image_too_large | image_too_small | image_ratio
+ * error: image_type | image_too_large | image_ratio
  */
 async function check(buf) {
   if (!kindOf(buf)) return { error: 'image_type' };
@@ -27,7 +27,6 @@ async function check(buf) {
   // поворот по EXIF: снимок «боком» показывается так, как его видит человек
   const turned = meta.orientation >= 5 && meta.orientation <= 8;
   const width = turned ? meta.height : meta.width; const height = turned ? meta.width : meta.height;
-  if (width < MIN_W || height < MIN_H) return { error: 'image_too_small', width, height };
   if (Math.abs(width / height - RATIO) / RATIO > RATIO_TOL) return { error: 'image_ratio', width, height };
   return { ok: true, width, height };
 }
@@ -38,4 +37,4 @@ async function checkAll(files) {
   return bad;
 }
 
-module.exports = { MAX_BYTES, MIN_W, MIN_H, RATIO, RATIO_TOL, kindOf, check, checkAll };
+module.exports = { MAX_BYTES, RATIO, RATIO_TOL, kindOf, check, checkAll };

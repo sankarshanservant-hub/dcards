@@ -581,6 +581,13 @@ r.get('/guide/authors.docx', (req, res) => {
   res.type('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   res.sendFile(authorGuide.DOCX);
 });
+// Утверждённый гайд в PDF — кнопка «Скачать гайд» (07.12.2026); DOCX выше работает по прежнему адресу, кнопкой не предлагается
+r.get('/guide/authors.pdf', (req, res) => {
+  res.set('Cache-Control', 'no-cache');
+  res.set('Content-Disposition', 'attachment; filename="Dialogue_Cards_Author_Guide_RU.pdf"');
+  res.type('application/pdf');
+  res.sendFile(authorGuide.PDF);
+});
 r.get('/guide/authors/ship.jpg', (req, res) => { res.set('Cache-Control', 'public, max-age=86400'); res.sendFile(authorGuide.SHIP); });
 // Руководство фасилитатора — открытое: скачать может любой.
 r.get('/guide/dialogue-flow-guide.docx', (req, res) => {
