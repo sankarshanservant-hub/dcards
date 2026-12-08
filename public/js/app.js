@@ -309,6 +309,9 @@ function renderChrome() {
   const bl = document.getElementById('bell');
   bl.setAttribute('aria-label', tt('Уведомления', 'Notifications')); bl.title = tt('Уведомления', 'Notifications');
   bl.classList.toggle('on', p.startsWith('/bell'));
+  // логотип: доступное название — на текущем языке (в index.html — по-русски; 08.12.2026)
+  const brand = document.querySelector('header.top .brand');
+  if (brand) brand.setAttribute('aria-label', tt('D-Cards — на главную', 'D-Cards — home'));
   refreshBell();
   drawThemeBtn();
   const ls = document.getElementById('lang');
@@ -406,7 +409,7 @@ function openMenu() {
       ${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
       <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
       ${mi('/me', ic.user, 'Профиль', 'Profile')}
-      ${mi('/me/notifications', ic.bell, 'Уведомления', 'Notifications')}
+      ${mi('/me/notifications', ic.bell, 'Настройки уведомлений', 'Notification settings')}
       ${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration', '', '', false, session.dmUnread ? String(session.dmUnread) : '')}`
     : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections', 'в этом браузере', 'in this browser')}
       <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi(loginHref(), ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}

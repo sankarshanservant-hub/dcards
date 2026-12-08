@@ -2155,3 +2155,10 @@ html.crp-open { overflow: hidden; }
 .seg.st-kinds button:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 .seg.st-kinds button[aria-checked="true"]:focus-visible { outline-color: var(--text); }
 .fa-sub { color: var(--text-2); }
+
+/* 08.12 сообщения и уведомления */
+.dm-page { gap: 18px; }
+.dm-page .page-head .sub { margin-top: 8px; }
+.dm-page #dm { display: grid; gap: 18px; }
+.dm-list.is-empty { display: none; }
+.dm-list { padding-bottom: 6px; }
