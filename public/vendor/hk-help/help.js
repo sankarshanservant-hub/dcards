@@ -17,8 +17,10 @@
   // пересылает сообщение в общую сводку. Без них — прямо в /api/seva сайта.
   var me = document.currentScript, ENDPOINT = (me && me.getAttribute('data-endpoint')) || '/api/seva', APP = me && me.getAttribute('data-app');
   var root = document.documentElement;
-  var en = /^(en|es|zh)/.test(root.lang || '') || /[?&]lang=(en|es|zh)/.test(location.search);
-  function T(ru, e) { return en ? e : ru; }
+  // язык — по <html lang> в момент показа, а не один раз при загрузке: скрипт выполняется раньше приложения, а приложение
+  // меняет язык без перезагрузки (Dialogue Cards, 08.12.2026); при смене lang подписи перестраиваются (relabel)
+  function isEn() { return /^(en|es|zh)/.test(root.lang || '') || /[?&]lang=(en|es|zh)/.test(location.search); }
+  function T(ru, e) { return isEn() ? e : ru; }
   var KINDS = [['bug', '⚠️', 'Ошибка', 'Bug'], ['ux', '🤔', 'Неудобно', 'Awkward'], ['idea', '💡', 'Идея', 'Idea'], ['q', '❓', 'Вопрос', 'Question']];
 
   var css = '' +
@@ -57,8 +59,26 @@
 
   function build() {
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-    fab = el('button', { type: 'button', class: 'hkh-fab', 'aria-label': T('Есть вопрос или предложение? Напишите нам', 'A question or a suggestion? Write to us'), title: T('Есть вопрос или предложение? Напишите нам', 'A question or a suggestion? Write to us') }, '?');
+    fab = el('button', { type: 'button', class: 'hkh-fab' }, '?');
     dlg = el('dialog', { class: 'hkh-dlg', 'aria-labelledby': 'hkh-h' });
+    relabel();
+    document.body.appendChild(fab); document.body.appendChild(dlg);
+    fab.addEventListener('click', open);
+    dlg.addEventListener('click', onClick);
+    dlg.addEventListener('cancel', function (e) { e.preventDefault(); tryClose(); }); // Esc — сначала спросим, если написано
+    place(); window.addEventListener('resize', place);
+    var n = 0, iv = setInterval(function () { place(); if (++n > 12) clearInterval(iv); }, 1000); // приложение дорисовывает меню после загрузки
+    document.addEventListener('visibilitychange', place);
+    document.addEventListener('click', function () { setTimeout(place, 350); }, true); // экраны и листы приложения меняются по касанию
+    // смена языка приложением (<html lang>) — подписи на новом языке; открытое окно с текстом не перестраиваем
+    if (window.MutationObserver) new MutationObserver(function () { if (lastLang !== root.lang && !dlg.open) relabel(); }).observe(root, { attributes: true, attributeFilter: ['lang'] });
+  }
+
+  var lastLang = '';
+  function relabel() {
+    lastLang = root.lang;
+    fab.setAttribute('aria-label', T('Есть вопрос или предложение? Напишите нам', 'A question or a suggestion? Write to us'));
+    fab.title = T('Есть вопрос или предложение? Напишите нам', 'A question or a suggestion? Write to us');
     dlg.innerHTML = '<form method="dialog" novalidate>' +
       '<button type="button" class="hkh-x" data-x aria-label="' + T('Закрыть', 'Close') + '">✕</button>' +
       '<h2 id="hkh-h">' + T('Есть вопрос или предложение?', 'A question or a suggestion?') + '</h2>' +
@@ -71,14 +91,6 @@
         '<div class="hkh-row"><button type="button" class="hkh-sec" data-discard>' + T('Да, закрыть', 'Yes, close') + '</button><button type="button" class="hkh-pri" data-keep>' + T('Продолжить писать', 'Keep writing') + '</button></div></div>' +
       '<div class="hkh-row hkh-main"><button type="button" class="hkh-pri" data-send>' + T('Отправить', 'Send') + '</button><button type="button" class="hkh-sec" data-x>' + T('Закрыть', 'Close') + '</button></div>' +
       '</form>';
-    document.body.appendChild(fab); document.body.appendChild(dlg);
-    fab.addEventListener('click', open);
-    dlg.addEventListener('click', onClick);
-    dlg.addEventListener('cancel', function (e) { e.preventDefault(); tryClose(); }); // Esc — сначала спросим, если написано
-    place(); window.addEventListener('resize', place);
-    var n = 0, iv = setInterval(function () { place(); if (++n > 12) clearInterval(iv); }, 1000); // приложение дорисовывает меню после загрузки
-    document.addEventListener('visibilitychange', place);
-    document.addEventListener('click', function () { setTimeout(place, 350); }, true); // экраны и листы приложения меняются по касанию
   }
 
   // над нижней панелью приложения: закреплённые у нижнего края (до 40px от него — и «парящие», как плашка установки) полосы шире половины экрана; открыт свой модальный лист — прячемся

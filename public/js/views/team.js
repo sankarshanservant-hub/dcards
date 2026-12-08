@@ -30,7 +30,7 @@ export async function rooms(ctx) {
   if (d.rooms.length === 1) { ctx.navigate('/team/' + d.rooms[0].room, { replace: true }); return; }
   ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="page-head"><h1>${esc(tt('Общение', 'Community'))}</h1><p class="sub">${esc(tt('Ваши чаты. Закрытые отмечены замком.', 'Your chats. Private ones are marked with a lock.'))}</p></div>
     <div class="list">${d.rooms.map((r) => `<a class="item" href="${u('/team/' + r.room)}"><span class="ic">${r.closed ? ic.lock : ic.chat}</span><span class="body"><b>${esc(rt(r.room))}${r.unread ? ` <span class="room-badge ${r.mentions ? 'at' : ''}">${r.mentions ? '@' : ''}${r.unread}</span>` : ''}</b><span class="small">${esc(tt(...ROOM_NOTE[r.room]))}${r.lastAt ? ` · ${esc(tt('последнее', 'last'))} ${esc(when(r.lastAt))}` : ''}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>
-    <p class="small muted"><a href="${u('/me/notifications')}">${esc(tt('Уведомления на телефон', 'Phone notifications'))}</a></p></div>`;
+    <p class="small muted"><a href="${u('/me/notifications')}">${esc(tt('Настройки уведомлений', 'Notification settings'))}</a></p></div>`;
 }
 
 // ---------- комната: сообщения и «Медиа» ----------

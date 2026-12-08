@@ -19,13 +19,17 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
   const mine = (m) => (adminView ? m.fromAdmin : !m.fromAdmin);
   const msg = (m) => `<article class="dm-msg ${mine(m) ? 'me' : ''}" id="m-${m.id}">
       <div class="dm-head"><b>${esc(author(m))}</b><time datetime="${esc(m.createdAt)}">${esc(when(m.createdAt))}</time></div>
-      ${m.deleted ? `<p class="msg-hidden">${esc(tt('Сообщение удалено.', 'Message deleted.'))}</p>` : `${m.text ? `<p>${esc(m.text)}</p>` : ''}
+      ${m.text ? `<p>${esc(m.text)}</p>` : ''}
       ${m.attachments.length ? `<div class="msg-imgs">${m.attachments.map((a) => `<a class="msg-img" href="${esc(u(a.full))}" target="_blank" rel="noopener" aria-label="${esc(tt('Открыть изображение', 'Open image'))}"><img src="${esc(u(a.thumb))}" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
-      ${m.userId === session.user.id ? `<button class="linkbtn small" type="button" data-del="${m.id}">${esc(tt('Удалить', 'Delete'))}</button>` : ''}`}
+      ${m.userId === session.user.id ? `<button class="linkbtn small" type="button" data-del="${m.id}" aria-label="${esc(tt('Удалить сообщение', 'Delete the message'))}">${esc(tt('Удалить', 'Delete'))}</button>` : ''}
     </article>`;
+  // удалённые сообщения в личной переписке не показываем вовсе (08.12.2026)
+  const shown = () => d.messages.filter((m) => !m.deleted);
+  // «подпись» списка: меняется и при новом сообщении, и при удалении — тогда список перерисовывается
+  const sig = () => d.messages.map((m) => m.id + (m.deleted ? 'x' : '')).join(',');
   const draw = () => {
     host.innerHTML = `${intro}
-      <div class="dm-list" aria-live="polite">${d.messages.length ? d.messages.map(msg).join('') : `<p class="muted small dm-empty">${esc(empty)}</p>`}</div>
+      <div class="dm-list${shown().length || empty ? '' : ' is-empty'}" aria-live="polite">${shown().length ? shown().map(msg).join('') : (empty ? `<p class="muted small dm-empty">${esc(empty)}</p>` : '')}</div>
       <form class="dm-form" id="dmform" novalidate>
         <label class="sr-only" for="dmtext">${esc(tt('Сообщение', 'Message'))}</label>
         <div class="cf-field">
@@ -42,10 +46,11 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
     try { await api(`/api/chats/${room}/read`, { method: 'POST', body: { lastId: last } }); refreshBadge(); } catch { /* позже */ }
   };
   const refresh = async (scroll = false) => {
-    const before = d.messages.length ? d.messages[d.messages.length - 1].id : 0;
+    const before = sig();
     d = await load(); if (!ctx.alive()) return;
-    const after = d.messages.length ? d.messages[d.messages.length - 1].id : 0;
-    if (after !== before || scroll) { const focused = document.activeElement && document.activeElement.id === 'dmtext'; draw(); if (focused) host.querySelector('#dmtext').focus({ preventScroll: true }); }
+    // раньше сравнивался только id последнего сообщения: удалённое остаётся в ответе сервера с отметкой deleted,
+    // id не менялся — и список не перерисовывался, удаление «не работало» (08.12.2026)
+    if (sig() !== before || scroll) { const focused = document.activeElement && document.activeElement.id === 'dmtext'; draw(); if (focused) host.querySelector('#dmtext').focus({ preventScroll: true }); }
     if (scroll) { const l = host.querySelector('.dm-list .dm-msg:last-child'); if (l) l.scrollIntoView({ block: 'nearest' }); }
     markRead();
   };
@@ -69,7 +74,10 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
     host.querySelectorAll('[data-rmf]').forEach((b) => b.addEventListener('click', () => { const [x] = files.splice(Number(b.dataset.rmf), 1); if (x) URL.revokeObjectURL(x.url); draw(); }));
     host.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       if (!confirm(tt('Удалить сообщение?', 'Delete the message?'))) return;
-      try { await api(`/api/chats/${room}/messages/${b.dataset.del}`, { method: 'DELETE' }); await refresh(); } catch (e) { toast(errorText(e)); }
+      b.disabled = true;
+      try { await api(`/api/chats/${room}/messages/${b.dataset.del}`, { method: 'DELETE' }); }
+      catch (e) { b.disabled = false; toast(`${errorText(e)} ${tt('Сообщение не удалено — попробуйте ещё раз.', 'The message was not deleted — please try again.')}`); return; }
+      try { await refresh(); } catch { d.messages = d.messages.map((m) => (String(m.id) === b.dataset.del ? { ...m, deleted: true } : m)); draw(); }
     }));
     $('#dmform').addEventListener('submit', async (e) => {
       e.preventDefault(); if (sending) return;
@@ -117,12 +125,10 @@ export async function mine(ctx) {
   const load = () => api('/api/messages');
   try { await load(); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
-  ctx.main.innerHTML = `<div class="wrap page narrow stack dm-page"><div class="page-head"><h1>${esc(tt('Написать администрации', 'Contact the administration'))}</h1>
-    <p class="sub">${esc(tt('Сообщите об ошибке, задайте вопрос, предложите улучшение или просто поблагодарите. Ответ придёт сюда.', 'Report a problem, ask a question, suggest an improvement or just say thank you. The reply will come here.'))}</p>
-    <div><button class="btn yellow" type="button" id="dmwrite">${esc(tt('Написать сообщение', 'Write a message'))}</button></div></div><div id="dm"></div></div>`;
-  ctx.main.querySelector('#dmwrite').addEventListener('click', () => { const t = ctx.main.querySelector('#dmtext'); if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.focus({ preventScroll: true }); } });
-  thread(ctx, ctx.main.querySelector('#dm'), { room, load, adminView: false,
-    empty: tt('Переписка пока пуста. Переписку видите только вы и администрация проекта.', 'No messages yet. Only you and the project administration can see this conversation.') }).start();
+  // 08.12.2026: заголовок, подпись и сразу поле ввода — без кнопки «Написать сообщение» и без текста о пустой переписке
+  ctx.main.innerHTML = `<div class="wrap page narrow stack dm-page dm-mine"><div class="page-head"><h1>${esc(tt('Написать администрации', 'Contact the administration'))}</h1>
+    <p class="sub">${esc(tt('Сообщите об ошибке, задайте вопрос или поделитесь идеей.', 'Report a problem, ask a question or share an idea.'))}</p></div><div id="dm"></div></div>`;
+  thread(ctx, ctx.main.querySelector('#dm'), { room, load, adminView: false, empty: '' }).start();
 }
 
 // ---------- администратор: раздел «Сообщения» ----------

@@ -2134,3 +2134,10 @@ html.crp-open { overflow: hidden; }
 /* 07.12 игры компанией: «От трёх человек» */
 .g-min-head { margin: 10px 0 -4px; }
 .g-min { margin: 0; }
+
+/* 08.12 сообщения и уведомления */
+.dm-page { gap: 18px; }
+.dm-page .page-head .sub { margin-top: 8px; }
+.dm-page #dm { display: grid; gap: 18px; }
+.dm-list.is-empty { display: none; }
+.dm-list { padding-bottom: 6px; }
