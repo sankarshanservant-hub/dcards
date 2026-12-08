@@ -2146,3 +2146,12 @@ html.crp-open { overflow: hidden; }
 .pc-open { font-weight: 600; }
 .pc-item.pc-new { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
 .trio a:focus-visible img { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* 08.12 истории, встречи, подборки */
+/* переключатель «Все / От автора / Истории участников»: без жёлтой обводки, как остальные переключатели; выбранный — заливка,
+   фокус с клавиатуры — заметное кольцо внутри кнопки (не обрезается краем ряда) */
+.seg.st-kinds { border: 1px solid var(--border); }
+.seg.st-kinds button:focus { outline: none; }
+.seg.st-kinds button:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.seg.st-kinds button[aria-checked="true"]:focus-visible { outline-color: var(--text); }
+.fa-sub { color: var(--text-2); }
