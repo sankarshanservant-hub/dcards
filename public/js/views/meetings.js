@@ -140,7 +140,7 @@ export async function search(ctx, pathCountry, pathCity) {
   // ---------- каркас: остаётся на месте при смене вкладок ----------
   ctx.main.innerHTML = `<div class="wrap page stack meet-search">
     <div class="page-head meet-head"><div><p class="eyebrow" style="margin:0">Dialogue Flow</p><h1>${esc(tt('Найти встречу', 'Find a meeting'))}</h1></div><span id="mcreate"></span></div>
-    <p class="sub meet-intro" style="margin:0"><span class="mi-l">${esc(tt('Dialogue Flow — встречи для интересного общения', 'Dialogue Flow — meetings for good conversation'))}</span><span class="mi-l">${esc(tt('Карты помогают начать диалог, дальше он развивается в живом потоке', 'The cards help start a dialogue, and then it flows on naturally'))}</span></p>
+    <p class="sub meet-intro" style="margin:0"><span class="mi-l">${esc(tt('Dialogue Flow — встречи для общения.', 'Dialogue Flow — meetings for conversation.'))}</span> <span class="mi-l">${esc(tt('Карта помогает начать диалог, дальше он развивается в живом потоке.', 'A card helps start a dialogue, and then it develops in a living flow.'))}</span></p>
     <details class="about-df card-ui flat accent-line"><summary><span class="grow">${esc(tt('Как проходит Dialogue Flow?', 'How does Dialogue Flow work?'))}</span><span class="chev" aria-hidden="true">▾</span></summary>
       <div class="about-body">
         ${(lang === 'en' ? ABOUT_FLOW.en : ABOUT_FLOW.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('')}
@@ -188,7 +188,8 @@ export async function search(ctx, pathCountry, pathCity) {
 
   // ---------- результаты и пустые состояния ----------
   // 07.12.2026: основная кнопка подписки — узкая, с жёлтой обводкой, ширина по тексту (не заливка)
-  const subBtn = (primary, online) => `<button class="${primary ? 'btn y-outline msub-btn' : 'linkbtn msub-link'}" type="button" data-subopen>${primary ? (ic.bell || '') : ''}<span>${esc(online ? tt('Сообщить о новых онлайн-встречах', 'Notify me about new online meetings') : tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`;
+  // 08.12.2026: в пустом состоянии любой вкладки — одна и та же кнопка «Сообщить о новой встрече»
+  const subBtn = (primary, online) => `<button class="${primary ? 'btn y-outline msub-btn' : 'linkbtn msub-link'}" type="button" data-subopen>${primary ? (ic.bell || '') : ''}<span>${esc(primary ? tt('Сообщить о новой встрече', 'Notify me about a new meeting') : online ? tt('Сообщить о новых онлайн-встречах', 'Notify me about new online meetings') : tt('Сообщить о новых встречах', 'Notify me about new meetings'))}</span></button>`;
   const list = (arr) => `<div class="list">${arr.map(eventRow).join('')}</div>`;
   const empty = (title, actions = '') => `<div class="empty stack meet-empty"><b>${esc(title)}</b>${actions ? `<div class="meet-empty-acts">${actions}</div>` : ''}</div>`;
   const NONE = () => tt('Пока нет встреч', 'No meetings yet');
@@ -198,12 +199,12 @@ export async function search(ctx, pathCountry, pathCity) {
     let h = '';
     if (st.mode === 'online') {
       h = d.online.length ? `${list(d.online)}<p class="small muted mtz-note">${esc(tt('Время онлайн-встреч — по вашему часовому поясу; пояс встречи указан на её странице.', 'Online meeting times are in your time zone; the meeting’s own time zone is on its page.'))}</p>${subBtn(false, true)}`
-        : filtered ? empty(tt('По выбранному языку онлайн-встреч пока нет', 'No online meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, true)}`)
+        : filtered ? empty(tt('По выбранному языку онлайн-встреч пока нет', 'No online meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(true, true)}`)
           : empty(NONE(), subBtn(true, true));
     } else if (st.mode === 'live') {
       h = d.live.length ? `${list(d.live)}${subBtn(false, false)}`
         : st.city ? empty(tt('В этом городе пока нет предстоящих встреч', 'There are no upcoming meetings in this city yet'), `${subBtn(true, false)}<button class="linkbtn" type="button" data-mode-go="online">${esc(tt('Посмотреть онлайн-встречи', 'See online meetings'))}</button>`)
-          : filtered ? empty(tt('По выбранному языку живых встреч пока нет', 'No live meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, false)}`)
+          : filtered ? empty(tt('По выбранному языку живых встреч пока нет', 'No live meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(true, false)}`)
             : empty(NONE(), subBtn(true, false));
     } else if (st.city) {
       // «Все» с городом: город ограничивает только живые встречи, онлайн — все
@@ -215,7 +216,7 @@ export async function search(ctx, pathCountry, pathCity) {
     } else {
       const all = [...d.live, ...d.online].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
       h = all.length ? `${list(all)}${subBtn(false, false)}`
-        : filtered ? empty(tt('По выбранному языку встреч пока нет', 'No meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(false, false)}`)
+        : filtered ? empty(tt('По выбранному языку встреч пока нет', 'No meetings in this language yet'), `<button class="linkbtn" type="button" data-lreset>${esc(tt('Показать на любом языке', 'Show any language'))}</button>${subBtn(true, false)}`)
           : empty(NONE(), subBtn(true, false));
     }
     morph(box, h); // меняются только отличающиеся узлы — блок не пересоздаётся
