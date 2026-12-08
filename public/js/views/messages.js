@@ -18,10 +18,9 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
   const author = (m) => (m.fromAdmin ? (adminView ? `${m.author} · ${tt('администрация', 'team')}` : tt('Администрация Dialogue Cards', 'Dialogue Cards team')) : (adminView ? m.author : tt('Вы', 'You')));
   const mine = (m) => (adminView ? m.fromAdmin : !m.fromAdmin);
   const msg = (m) => `<article class="dm-msg ${mine(m) ? 'me' : ''}" id="m-${m.id}">
-      <div class="dm-head"><b>${esc(author(m))}</b><time datetime="${esc(m.createdAt)}">${esc(when(m.createdAt))}</time></div>
+      <div class="dm-head"><b>${esc(author(m))}</b><time datetime="${esc(m.createdAt)}">${esc(when(m.createdAt))}</time>${m.userId === session.user.id ? `<button class="linkbtn small dm-del" type="button" data-del="${m.id}" aria-label="${esc(tt('Удалить сообщение', 'Delete the message'))}">${esc(tt('Удалить', 'Delete'))}</button>` : ''}</div>
       ${m.text ? `<p>${esc(m.text)}</p>` : ''}
       ${m.attachments.length ? `<div class="msg-imgs">${m.attachments.map((a) => `<a class="msg-img" href="${esc(u(a.full))}" target="_blank" rel="noopener" aria-label="${esc(tt('Открыть изображение', 'Open image'))}"><img src="${esc(u(a.thumb))}" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
-      ${m.userId === session.user.id ? `<button class="linkbtn small" type="button" data-del="${m.id}" aria-label="${esc(tt('Удалить сообщение', 'Delete the message'))}">${esc(tt('Удалить', 'Delete'))}</button>` : ''}
     </article>`;
   // удалённые сообщения в личной переписке не показываем вовсе (08.12.2026)
   const shown = () => d.messages.filter((m) => !m.deleted);

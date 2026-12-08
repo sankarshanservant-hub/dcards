@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
+const stripMeta = require('./strip-meta');
 const db = require('./db');
 const config = require('./config');
 
@@ -73,9 +74,11 @@ async function processImage(buffer, originalName = '', dir = '') {
   const original = `${id}${ext}`; const name = `${id}.webp`;
   // Одно чтение файла и параллельная запись трёх вариантов (17.11.2026: раньше большой файл декодировался трижды подряд —
   // на этом и задерживалась отправка нескольких работ).
+  // исходник хранится без места съёмки и других личных данных, изображение не пережимается (08.12.2026)
+  const clean = (await stripMeta.cleanOriginal(buffer)).buffer;
   const src = sharp(buffer).rotate().toColorspace('srgb');
   const [, full] = await Promise.all([
-    fs.promises.writeFile(path.join(base, 'originals', original), buffer),
+    fs.promises.writeFile(path.join(base, 'originals', original), clean),
     src.clone().resize({ height: FULL_HEIGHT, withoutEnlargement: true }).webp({ quality: FULL_QUALITY }).toFile(path.join(base, 'full', name)),
     src.clone().resize({ width: THUMB_WIDTH, withoutEnlargement: true }).webp({ quality: 80 }).toFile(path.join(base, 'thumb', name)),
   ]);

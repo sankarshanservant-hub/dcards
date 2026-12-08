@@ -1412,6 +1412,9 @@ if (require.main === module) {
   // файлы окончательно отклонённых работ (срок для пересмотра истёк или решение окончательное) — при запуске и раз в час
   const sweep = () => { try { reviews.sweepRejected(); } catch (e) { console.error('reviews sweep:', e.message); } };
   sweep(); setInterval(sweep, 3600e3).unref();
+  // исходники, сохранённые до 08.12.2026: убрать место съёмки и другие личные данные (один раз, в фоне)
+  setTimeout(() => require('./strip-meta').cleanStored([path.join(config.mediaDir, 'originals'), path.join(config.mediaDir, 'works', 'originals')], path.join(config.dataDir, '.originals-clean-v1'))
+    .then((n) => { if (n) console.log(`originals cleaned: ${JSON.stringify(n)}`); }).catch((e) => console.error('originals clean:', e.message)), 5000).unref();
 }
 
 module.exports = app;

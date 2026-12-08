@@ -2173,3 +2173,8 @@ html.crp-open { overflow: hidden; }
 .sb-send-acts { display: grid; gap: 10px; justify-items: start; margin-top: 4px; }
 @media (max-width: 480px) { .sb-send-acts { justify-items: stretch; } .sb-send-acts .btn { width: 100%; } }
 .crp-hint { margin: 0; }
+
+/* 08.12 сообщение администрации: «Удалить» — в строке имени и времени, справа; ровные отступы пузыря */
+.dm-head .dm-del { margin-left: auto; min-height: 32px; margin-block: -8px; padding: 0 2px 0 10px; font-size: .82rem; color: var(--text-2); }
+.dm-head .dm-del:hover { color: var(--text); }
+.dm-msg { padding: 10px 14px 12px; }
