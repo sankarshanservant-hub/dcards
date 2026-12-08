@@ -97,6 +97,35 @@ test('файл иллюстрации: JPEG/PNG по содержимому, д�
   assert.equal((await send(over, 'over.jpg')).json.error, 'file_too_large');
 });
 
+// Сбой 08.12.2026 «иллюстрацию не удаётся отправить на рассмотрение»: форма проверяет файл по содержимому и пропускала его,
+// а сервер отказывал по типу, который подписал браузер (по имени файла и настройкам системы), — при каждой повторной попытке.
+test('тип файла от браузера не мешает отправке: решает содержимое (08.12.2026)', async () => {
+  const send = async (files) => (await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: form(files) }));
+  const jpg = await img(700, 1200); const png = await img(700, 1200, 'png');
+  for (const [buf, name, type] of [[jpg, 'photo.jpg', 'image/pjpeg'], [png, 'scan.png', 'image/x-png'], [jpg, 'IMG_0001', 'application/octet-stream'], [png, 'download', ''], [jpg, 'a.jpeg', 'image/heic']]) {
+    const r = await send([[buf, name, type]]);
+    assert.equal(r.status, 201, `${name} (${type || 'без типа'}): ${JSON.stringify(r.json)}`);
+  }
+  // несколько работ одной отправкой, у одной — «чужой» тип: принимаются все, каждая — отдельной работой
+  const many = await send([[jpg, 'a.jpg', 'image/jpeg'], [png, 'b', ''], [await img(1050, 1800), 'c.jpg', 'image/pjpeg']]);
+  assert.equal(many.status, 201); assert.equal(many.json.ids.length, 3);
+  // проверка по содержимому осталась: WebP с «правильным» типом и PDF — отказ с именем файла
+  const webp = await send([[await img(700, 1200, 'webp'), 'pic.jpg', 'image/jpeg']]);
+  assert.equal(webp.json.error, 'image_type'); assert.equal(webp.json.file, 'pic.jpg');
+  assert.equal((await send([[Buffer.from('%PDF-1.4 x'), 'doc.pdf', 'application/pdf']])).json.error, 'bad_image_type', 'заведомо не изображение');
+  assert.equal((await send([[Buffer.from('not an image at all'), 'x.png', 'image/png']])).json.error, 'image_type');
+});
+
+test('повтор отправки с тем же ключом не создаёт вторую подачу (08.12.2026)', async () => {
+  const f = () => form([[Buffer.alloc(0), '', '']].slice(1), { clientKey: 'retry-08-12-a' });
+  const mk = async () => { const x = f(); x.append('images', new Blob([await img(700, 1200)], { type: 'image/jpeg' }), 'r.jpg'); x.append('images', new Blob([await img(700, 1200, 'png')], { type: 'image/png' }), 'r2.png'); return x; };
+  const before = (await call('GET', '/api/artist/works', null, { cookie: author.cookie })).json.works.length;
+  const a = await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: await mk() });
+  const b = await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: await mk() });
+  assert.equal(a.status, 201); assert.deepEqual(b.json.ids, a.json.ids); assert.equal(b.json.repeated, true);
+  assert.equal((await call('GET', '/api/artist/works', null, { cookie: author.cookie })).json.works.length, before + 2);
+});
+
 test('экранная версия новой работы — до 2400 по высоте, маленькие не увеличиваются', async () => {
   const s = await call('POST', '/api/artist/works', null, { cookie: author.cookie, form: form([[await img(1750, 3000), 'tall.jpg'], [await img(1050, 1800), 'min.jpg']]) });
   assert.equal(s.status, 201);
