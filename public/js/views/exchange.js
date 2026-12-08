@@ -349,6 +349,9 @@ export async function playPage(ctx, code) {
   if (!card) { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p></div>`; return; }
   const other = parent && parent.otherName && parent.otherName !== 'Друг' ? parent.otherName : '';
   const ui = { sending: false, err: '', cancelled: false };
+  // 08.12.2026: «Другая карта» не теряет начатое — прежняя карта с её вопросом и ответом возвращается одной кнопкой
+  let prev = null;
+  const hasDraft = (c) => { const d = c && drafts[c.code]; return !!(d && (String(d.text || '').trim() || (d.q != null && d.q.trim() && d.q !== defaultQ()))); };
   const newToken = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
   const draw = () => {
@@ -359,6 +362,7 @@ export async function playPage(ctx, code) {
       <h1 class="x-h x-center">${esc(reply ? (other && forName(other) ? tt(`Карта для ${forName(other)}`, `A card for ${other}`) : tt('Отправь новую карту', 'Send a new card')) : tt('Вопрос другу', 'Question to a friend'))}</h1>
       <p class="x-intro"><span>${esc(tt('Задай другу вопрос', 'Ask your friend a question'))}</span> <span>${esc(tt('и запиши свою версию ответа', 'and write your own answer'))}</span></p>
       ${withInfo(card, 'md')}
+      ${prev && prev.code !== card.code && hasDraft(prev) ? `<p class="x-restore" role="status"><button class="link-btn" type="button" data-restore>${esc(tt('Вернуть предыдущую карту и ответ', 'Bring back the previous card and answer'))}</button></p>` : ''}
       <form class="form" id="pf">
         ${reply ? '' : `<div class="seg x-who" role="radiogroup" aria-label="${esc(tt('Кому', 'To whom'))}"><button type="button" role="radio" data-who="one" aria-checked="${!multi}">${esc(tt('Одному другу', 'One friend'))}</button><button type="button" role="radio" data-who="many" aria-checked="${multi}">${esc(tt('Нескольким людям', 'Several people'))}</button></div>`}
         <label class="field" for="pq">${esc(tt('Твой вопрос', 'Your question'))}</label>
@@ -381,7 +385,9 @@ export async function playPage(ctx, code) {
     f.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { const m = b.dataset.who === 'many'; if (m === multi) return; multi = m; const d = drafts[card.code]; if (d) { delete d.tok; delete d.key; keep(); } ui.cancelled = false; draw(); }; });
     ctx.main.querySelector('[data-zoom]').onclick = () => openViewer({ cards: [card], index: 0, mode: 'admin', simple: true });
     if (!card.author) api(`/api/cards/${encodeURIComponent(card.code)}`).then((d) => { if (d.author) { card.author = d.author; const al = ctx.main.querySelector('.x-page .card-info'); if (al) al.outerHTML = authorLine(card); } }).catch(() => {});
-    ctx.main.querySelector('[data-other]').onclick = () => { card = pick(card.code); ui.cancelled = false; draw(); }; // черновик остаётся у своей карты
+    ctx.main.querySelector('[data-other]').onclick = () => { prev = hasDraft(card) ? card : prev; card = pick(card.code); ui.cancelled = false; ui.err = ''; draw(); }; // черновик остаётся у своей карты
+    const rb = ctx.main.querySelector('[data-restore]');
+    if (rb) rb.onclick = () => { const back = prev; prev = hasDraft(card) ? card : null; card = back; ui.cancelled = false; ui.err = ''; draw(); const t = ctx.main.querySelector('#pt'); if (t) t.focus({ preventScroll: true }); };
     const cl = ctx.main.querySelector('[data-copy-link]'); if (cl) cl.onclick = () => copyInvite(shareLink('/x/' + drafts[card.code].tok));
     // одно нажатие: ссылка готова заранее, системное меню открывается сразу, обмен сохраняется параллельно
     f.onsubmit = async (e) => {
@@ -436,7 +442,7 @@ export async function bellPage(ctx) {
         <span class="grow"><b>${esc(bellText(n).title)}</b>${n.body ? `<span class="small">${esc(bellText(n).body)}</span>` : ''}${n.resolved ? `<span class="small muted">${esc(tt('решено', 'resolved'))}</span>` : ''}</span>
         <time class="small muted" datetime="${esc(n.updatedAt)}">${esc(when(n.updatedAt))}</time><span class="sr-only">${esc(n.read ? tt('прочитано', 'read') : tt('не прочитано', 'unread'))}</span></a></li>`).join('')}</ul>`
       : !upd ? `<div class="empty stack bell-empty"><b>${esc(tt('Уведомлений пока нет', 'No notifications yet'))}</b><span class="small">${esc(tt('Здесь появятся ответы друзей и другие важные события.', 'Your friends’ answers and other important events will appear here.'))}</span></div>` : ''}
-    <div class="bell-foot"><p class="small muted" style="margin:0">${esc(tt('Пуш-уведомления на телефон настраиваются отдельно', 'Phone push notifications are set up separately'))}</p><a class="btn sm light" href="${u(session.user ? '/me/notifications' : '/login?next=' + encodeURIComponent('/me/notifications'))}">${esc(tt('Настройки', 'Settings'))}</a></div>
+    <div class="bell-foot"><p class="small muted" style="margin:0">${esc(tt('Пуш-уведомления на телефон настраиваются отдельно', 'Phone push notifications are set up separately'))}</p><a class="btn sm light" href="${u(session.user ? '/me/notifications' : '/login?next=' + encodeURIComponent('/me/notifications'))}">${esc(tt('Настройки уведомлений', 'Notification settings'))}</a></div>
   </div>`;
   const ar = ctx.main.querySelector('#allread');
   // «Отметить все как прочитанные»: строки меняются на месте — без перезагрузки списка, мигания и потери прокрутки
@@ -507,8 +513,7 @@ export async function myCollections(ctx) {
       <form class="row" id="nc"><label class="sr-only" for="nct">${esc(tt('Название новой подборки', 'New collection name'))}</label><input id="nct" maxlength="80" placeholder="${esc(tt('Новая подборка…', 'New collection…'))}" style="flex:1;min-width:0"><button class="btn sm" type="submit">${esc(tt('Создать', 'Create'))}</button></form>
       <div class="list folders">${colItem(fav)}${folder('/me/postcards', ic.mail || ic.cards, tt('Мои открытки', 'My postcards'), (s.postcards || []).length)}${folder('/me/images', ic.picPlus || ic.cards, tt('Мои образы', 'My images'), (s.images || []).length)}</div>
       ${rest.length ? `<h2 class="small muted" style="margin:6px 0 0">${esc(tt('Мои подборки карт', 'My card collections'))}</h2><div class="list">${rest.map(colItem).join('')}</div>` : ''}
-      <p class="small muted" style="margin:4px 0 0">${esc(tt('Здесь — личное: избранное, открытки, образы и свои подборки. Подборки с QR-кодом для участников встреч — в кабинете фасилитатора, «Подборки для встреч».', 'This is your personal space: favourites, postcards, images and your own collections. Selections with a QR code for meeting participants are in the facilitator space, “Selections for meetings”.'))}
-        ${session && session.user && (session.user.roles || []).some((r) => r === 'facilitator' || r === 'admin') ? ` <a href="${u('/facilitator/collections')}">${esc(tt('Подборки для встреч', 'Selections for meetings'))}</a>` : ''}</p>
+      ${(() => { const fac = session && session.user && (session.user.roles || []).some((r) => r === 'facilitator' || r === 'admin'); const name = esc(tt('Подборки для встреч', 'Selections for meetings')); return `<p class="small muted me-fac-note" style="margin:4px 0 0">${fac ? `<a href="${u('/facilitator/collections')}">${name}</a>` : name} ${esc(tt('— в кабинете фасилитатора.', 'are in the facilitator space.'))}</p>`; })()}
     </div>`;
     ctx.main.querySelector('#nc').onsubmit = async (e) => { e.preventDefault(); const t0 = ctx.main.querySelector('#nct').value; if (!t0.trim()) return; await personal.createCollection(t0); draw(); };
   };

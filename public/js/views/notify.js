@@ -40,7 +40,7 @@ export async function settings(ctx) {
     const onN = cats.filter(isOn).length;
     const sw = (k) => `<label class="switch-row"><span>${esc(tt(...CAT_LABEL[k]))}</span><input type="checkbox" role="switch" data-pref="${k}" ${isOn(k) ? 'checked' : ''}></label>`;
     ctx.main.innerHTML = `<div class="wrap page narrow stack">
-      <div class="page-head"><h1>${esc(tt('Уведомления', 'Notifications'))}</h1></div>
+      <div class="page-head"><h1>${esc(tt('Настройки уведомлений', 'Notification settings'))}</h1></div>
       ${status}
       <p class="form-error" role="alert" id="perr">${esc(msg)}</p>
       ${st.devices && !onHere ? `<p class="small muted" style="margin:0">${esc(tt(`Включено на других устройствах: ${st.devices}.`, `On for other devices: ${st.devices}.`))}</p>` : ''}

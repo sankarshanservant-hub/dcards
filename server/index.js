@@ -141,10 +141,14 @@ const upload = multer({
 });
 // Работы авторов: только JPEG или PNG (условие проекта); неподходящий файл — понятная ошибка, а не молчаливый пропуск.
 // До 10 МиБ на файл (требования для авторов, 03.12.2026); подробная проверка содержимого — server/author-image.js.
+// 08.12.2026: тип, который прислал браузер, — не основание отказать. Браузер берёт его из имени файла и настроек системы
+// («image/pjpeg», «image/x-png», пустой у файла без расширения), а форма проверяет файл по содержимому — и пропускала его,
+// после чего сервер отказывал при каждой попытке. Теперь решает только содержимое (authorImage.check во всех трёх обработчиках);
+// заведомо не изображения (тип вроде application/pdf) отклоняются сразу.
 const artistUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 20 },
-  fileFilter: (req, file, cb) => (/^image\/(jpeg|png)$/.test(file.mimetype) ? cb(null, true) : cb(Object.assign(new Error('bad_image_type'), { code: 'bad_image_type' }))),
+  fileFilter: (req, file, cb) => (/^(image\/[\w.+-]+|application\/octet-stream|)$/i.test(String(file.mimetype || '')) ? cb(null, true) : cb(Object.assign(new Error('bad_image_type'), { code: 'bad_image_type' }))),
 });
 
 // ---------- изображения ----------

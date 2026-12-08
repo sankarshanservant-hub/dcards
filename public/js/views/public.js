@@ -62,7 +62,7 @@ export async function home(ctx) {
     // Каждая из трёх карт открывает именно себя (галерея с открытой картой).
     trio.removeAttribute('aria-busy');
     if (!picks.length) { trio.innerHTML = ''; return; }
-    trio.innerHTML = picks.map((c) => `<a href="${u('/library?card=' + encodeURIComponent(c.code))}" aria-label="${esc(tt('Открыть карту', 'Open card'))} ${esc(c.code)}"><img src="${esc(c.thumb)}" alt="" width="${c.width}" height="${c.height}" loading="eager"></a>`).join('');
+    trio.innerHTML = picks.map((c, i) => `<a href="${u('/library?card=' + encodeURIComponent(c.code))}" data-card="${esc(c.code)}" aria-label="${esc(tt(`Открыть карту ${c.code} (${i + 1} из ${picks.length})`, `Open card ${c.code} (${i + 1} of ${picks.length})`))}"><img src="${esc(c.thumb)}" alt="" width="${c.width}" height="${c.height}" loading="eager"></a>`).join('');
     trio.querySelectorAll('img').forEach((im) => im.addEventListener('error', () => im.closest('a').remove()));
   } catch { const t = ctx.main.querySelector('#trio'); if (t) t.innerHTML = ''; /* украшение: без карт блок просто пустой */ }
 }
@@ -287,7 +287,8 @@ export async function facilitatorAbout(ctx) {
     [tt('Дождитесь одобрения заявки', 'Wait for approval'), tt('После одобрения вы сможете создавать встречи и подборки карт для них.', 'Once approved, you can create meetings and card selections for them.')],
   ];
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><h1>${esc(tt('Проводите встречи Dialogue Flow в своём городе', 'Host Dialogue Flow meetings in your city'))}</h1></div>
+    <div class="page-head"><h1>${esc(tt('Как провести встречу Dialogue Flow', 'How to host a Dialogue Flow meeting'))}</h1>
+      <p class="sub fa-sub" style="margin:0">${esc(tt('В руководстве описан формат живых встреч. Однако те же принципы можно применять онлайн.', 'The guide describes the format of live meetings. However, the same principles can be applied online.'))}</p></div>
     <p class="lead" style="margin:0">${esc(tt('Соберите людей для живого диалога. Участники выбирают карты и беседуют в парах. Карты помогают начать разговор, а дальше он развивается свободно.', 'Bring people together for a living dialogue. Participants choose cards and talk in pairs. The cards help start the conversation, and then it develops freely.'))}</p>
     <p class="callout">${esc(tt('Опыт проведения встреч не нужен', 'No experience of hosting meetings is needed'))}</p>
     ${extra}

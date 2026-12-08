@@ -145,3 +145,28 @@ test('город для подписки на встречи — из справ
   assert.equal(s.status, 201, JSON.stringify(s.json));
   assert.equal((await call('GET', '/api/meeting-subs', null, { cookie: bob.cookie })).json.subs[0].city, 'Кострома');
 });
+
+test('переписка: участник удаляет своё сообщение — /api/messages отдаёт его с отметкой deleted; чужое удалить нельзя (08.12.2026)', async () => {
+  const room = 'dm-' + bob.user.id;
+  for (const t of ['первое', 'второе']) { const r = await call('POST', `/api/chats/${room}`, { text: t, clientId: 'del-' + t }, { cookie: bob.cookie }); assert.equal(r.status, 201, JSON.stringify(r.json)); }
+  const list = (await call('GET', '/api/messages', null, { cookie: bob.cookie })).json.messages;
+  const first = list.find((m) => m.text === 'первое'); const last = list[list.length - 1];
+  assert.ok(first && last.text === 'второе');
+  // другой участник не может удалить (и не видит комнату)
+  assert.equal((await call('DELETE', `/api/chats/${room}/messages/${first.id}`, null, { cookie: ann.cookie })).status, 403);
+  // удаление не последнего сообщения: id последнего не меняется, удалённое остаётся в ответе с deleted —
+  // клиент поэтому сверяет не только id последнего, но и отметки (причина сбоя «Удалить не работает»)
+  const d = await call('DELETE', `/api/chats/${room}/messages/${first.id}`, null, { cookie: bob.cookie });
+  assert.equal(d.status, 200, JSON.stringify(d.json));
+  const after1 = (await call('GET', '/api/messages', null, { cookie: bob.cookie })).json.messages;
+  assert.equal(after1[after1.length - 1].id, last.id);
+  const gone = after1.find((m) => m.id === first.id);
+  assert.equal(gone.deleted, true); assert.equal(gone.text, '');
+  // повторное удаление ничего не ломает, удалённое остаётся удалённым
+  assert.equal((await call('DELETE', `/api/chats/${room}/messages/${first.id}`, null, { cookie: bob.cookie })).status, 200);
+  assert.equal((await call('GET', '/api/messages', null, { cookie: bob.cookie })).json.messages.find((m) => m.id === first.id).deleted, true);
+  // изменяющий запрос с чужого сайта не проходит; последнее сообщение не тронуто
+  const res = await fetch(base + `/api/chats/${room}/messages/${last.id}`, { method: 'DELETE', headers: { Cookie: bob.cookie, Origin: 'https://example.com' } });
+  assert.notEqual(res.status, 200);
+  assert.equal((await call('GET', '/api/messages', null, { cookie: bob.cookie })).json.messages.find((m) => m.id === last.id).deleted, false);
+});

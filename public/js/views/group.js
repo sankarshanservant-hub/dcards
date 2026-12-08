@@ -44,7 +44,7 @@ export async function choose(ctx) {
     ctx.main.innerHTML = `<div class="wrap page narrow stack">
       <div class="page-head"><h1>${esc(tt('Играть компанией на встрече', 'Play together at a meeting'))}</h1>
         <p class="game-lead">${esc(tt('2–20 участников · каждый со своего телефона', '2–20 players · everyone on their own phone'))}</p>
-        <div class="game-how"><p>${esc(tt('Выберите игру. Один участник создаёт комнату и показывает QR-код — остальные заходят по нему. Регистрация не нужна.', 'Choose a game. One player creates a room and shows the QR code — the others join with it. No sign-up needed.'))}</p></div>
+        <div class="game-how"><p>${esc(tt('Выберите игру. Один участник создаёт комнату и показывает QR-код — остальные заходят по нему.', 'Choose a game. One player creates a room and shows the QR code — the others join with it.'))}<br>${esc(tt('Регистрация не нужна.', 'No sign-up needed.'))}</p></div>
         <p class="small one-phone"><a href="${u('/library?q=group')}">${esc(tt('Один телефон на всех? Открыть карту с вопросами для группы', 'One phone for everyone? Open a card with questions for a group'))}</a></p></div>
       ${crew}
       <div class="join-row">${joinButton(ic.qr)}</div>
