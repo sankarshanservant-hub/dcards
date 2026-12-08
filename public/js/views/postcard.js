@@ -97,9 +97,9 @@ export async function postcard(ctx, code) {
       <div class="pc-panel" role="tabpanel">${panel()}</div>
       <div class="pc-send">
         ${sendButton(`data-send ${ui.overflow ? 'disabled' : ''}`, tt('Отправить открытку', 'Send the postcard'))}
-        <div class="row pc-acts"><button class="btn light" type="button" data-keep ${ui.overflow ? 'disabled' : ''}>${esc(ui.savedId ? tt('Сохранить изменения', 'Save changes') : tt('Сохранить в мои открытки', 'Save to my postcards'))}</button>
-          <button class="btn light" type="button" data-save ${ui.overflow ? 'disabled' : ''}>${esc(tt('Сохранить изображение', 'Save image'))}</button></div>
-        <div class="pc-status" role="status">${ui.savedMsg ? `<b>${esc(ui.savedMsg)}</b> <a href="${u('/me/postcards')}">${esc(tt('Открыть мои открытки', 'Open my postcards'))}</a>${ui.savedId ? ` · <button class="link-btn" type="button" data-asnew>${esc(tt('Сохранить как новую', 'Save as new'))}</button>` : ''}` : ''}${ui.hint ? `<p class="vb-note" style="margin:4px 0 0">${esc(ui.hint)}</p>` : ''}</div>
+        <div class="row pc-acts"><button class="btn light pc-two" type="button" data-keep aria-label="${esc(ui.savedId ? tt('Сохранить изменения', 'Save changes') : tt('Сохранить в мои открытки', 'Save to my postcards'))}" ${ui.overflow ? 'disabled' : ''}>${ui.savedId ? two(tt('Сохранить', 'Save'), tt('изменения', 'changes')) : two(tt('Сохранить', 'Save'), tt('в мои открытки', 'to my postcards'), tt('Сохранить в', 'Save to'), tt('Мои открытки', 'My postcards'))}</button>
+          <button class="btn light pc-two" type="button" data-save aria-label="${esc(tt('Сохранить изображение', 'Save image'))}" ${ui.overflow ? 'disabled' : ''}>${two(tt('Сохранить', 'Save'), tt('изображение', 'image'))}</button></div>
+        <div class="pc-status" role="status">${ui.savedMsg ? `<b>${esc(ui.savedMsg)}</b> <a class="pc-open" href="${u('/me/postcards' + (ui.savedId ? '?new=' + encodeURIComponent(ui.savedId) : ''))}">${esc(tt('Открыть мои открытки', 'Open my postcards'))}</a>${ui.savedId ? ` · <button class="link-btn" type="button" data-asnew>${esc(tt('Сохранить как новую', 'Save as new'))}</button>` : ''}` : ''}${ui.hint ? `<p class="vb-note" style="margin:4px 0 0">${esc(ui.hint)}</p>` : ''}</div>
       </div></div>`;
     const y = window.scrollY;
     if (ctx.main.querySelector('.pc-page')) morph(ctx.main, html); else ctx.main.innerHTML = html;
@@ -202,6 +202,9 @@ export async function postcard(ctx, code) {
   render();
 }
 
+// 08.12.2026: подпись кнопки в две строки с переносом в заданном месте; в узкой кнопке — запасной перенос (a2 / b2)
+const two = (a1, b1, a2, b2) => `<span class="pc-lines pc-main"><span>${esc(a1)}</span> <span>${esc(b1)}</span></span>${a2 ? `<span class="pc-lines pc-alt" aria-hidden="true"><span>${esc(a2)}</span> <span>${esc(b2)}</span></span>` : ''}`;
+
 // ---------- «Мои открытки» (внутри «Избранного») ----------
 export async function myPostcards(ctx) {
   loading(ctx.main);
@@ -223,6 +226,10 @@ export async function myPostcards(ctx) {
         <p class="vb-note pc-hint" style="margin:0"></p></div>`).join('')}</div>`
       : `<p class="empty">${esc(tt('Пока нет сохранённых открыток. Выбери карту и создай открытку.', 'No saved postcards yet. Choose a card and create one.'))}</p><a class="btn yellow" href="${u('/library?play=postcard')}" style="justify-self:start">${esc(tt('Создать открытку', 'Create a postcard'))}</a>`}
   </div>`;
+  // пришли из редактора после сохранения — новая открытка отмечена и видна
+  const fresh = ctx.query.get('new');
+  const fe = fresh && ctx.main.querySelector(`.pc-item[data-id="${CSS.escape(fresh)}"]`);
+  if (fe) { fe.classList.add('pc-new'); fe.scrollIntoView({ block: 'nearest' }); }
   for (const p of list) {
     const el = ctx.main.querySelector(`.pc-item[data-id="${CSS.escape(p.id)}"]`);
     const c = by.get(p.code); const img = await loadImage(c.full || c.thumb); if (!ctx.alive()) return;

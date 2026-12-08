@@ -722,8 +722,20 @@ export function openViewer(opts) {
   sheet.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
     if (a) { e.preventDefault(); const href = a.getAttribute('href'); teardown(); history.replaceState({}, '', href); window.dispatchEvent(new PopStateEvent('popstate')); return; }
-    toggleSheet(false);
+    // 08.12.2026: нажатие внутри сведений их не закрывает
   });
+  // 08.12.2026: касание иллюстрации или свободного места закрывает только «Сведения о карте» — карта остаётся открытой,
+  // это касание не раскрывает карту на весь экран и не закрывает просмотр; кнопки и ссылки работают как обычно
+  const sheetOpen = () => !sheet.hidden && (!sheetCtl || sheetCtl.open);
+  let eatClick = false;
+  el.addEventListener('pointerdown', (e) => {
+    eatClick = false;
+    if (!sheetOpen() || sheet.contains(e.target) || e.target.closest('[data-info]')) return;
+    toggleSheet(false);
+    if (e.target.closest('button, a[href], input, textarea, select, label, [role="tab"], [contenteditable]')) return;
+    e.stopPropagation(); eatClick = true;
+  }, true);
+  el.addEventListener('click', (e) => { if (!eatClick) return; eatClick = false; e.stopPropagation(); e.preventDefault(); }, true);
   const onKey = (e) => {
     const inQ = mode.view === 'questions' && qpanel && qpanel.contains(document.activeElement);
     if (e.key === 'Escape') {

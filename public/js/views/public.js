@@ -62,7 +62,7 @@ export async function home(ctx) {
     // Каждая из трёх карт открывает именно себя (галерея с открытой картой).
     trio.removeAttribute('aria-busy');
     if (!picks.length) { trio.innerHTML = ''; return; }
-    trio.innerHTML = picks.map((c) => `<a href="${u('/library?card=' + encodeURIComponent(c.code))}" aria-label="${esc(tt('Открыть карту', 'Open card'))} ${esc(c.code)}"><img src="${esc(c.thumb)}" alt="" width="${c.width}" height="${c.height}" loading="eager"></a>`).join('');
+    trio.innerHTML = picks.map((c, i) => `<a href="${u('/library?card=' + encodeURIComponent(c.code))}" data-card="${esc(c.code)}" aria-label="${esc(tt(`Открыть карту ${c.code} (${i + 1} из ${picks.length})`, `Open card ${c.code} (${i + 1} of ${picks.length})`))}"><img src="${esc(c.thumb)}" alt="" width="${c.width}" height="${c.height}" loading="eager"></a>`).join('');
     trio.querySelectorAll('img').forEach((im) => im.addEventListener('error', () => im.closest('a').remove()));
   } catch { const t = ctx.main.querySelector('#trio'); if (t) t.innerHTML = ''; /* украшение: без карт блок просто пустой */ }
 }

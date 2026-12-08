@@ -2134,3 +2134,15 @@ html.crp-open { overflow: hidden; }
 /* 07.12 игры компанией: «От трёх человек» */
 .g-min-head { margin: 10px 0 -4px; }
 .g-min { margin: 0; }
+/* 08.12 главная, открытка, карта */
+.x-restore { margin: -4px 0 0; text-align: center; }
+.x-restore .link-btn { font-weight: 600; }
+.pc-acts { flex-wrap: nowrap; gap: 10px; }
+.pc-acts .pc-two { flex: 1 1 0; min-width: 0; padding: 8px 12px; line-height: 1.2; container-type: inline-size; }
+.pc-lines { display: flex; flex-direction: column; align-items: center; width: 100%; }
+.pc-lines > span { white-space: nowrap; }
+.pc-alt { display: none; }
+@container (max-width: 118px) { .pc-two .pc-main:has(+ .pc-alt) { display: none; } .pc-two .pc-alt { display: flex; } }
+.pc-open { font-weight: 600; }
+.pc-item.pc-new { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 12px; }
+.trio a:focus-visible img { outline: 3px solid var(--focus); outline-offset: 3px; }

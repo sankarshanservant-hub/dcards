@@ -349,6 +349,9 @@ export async function playPage(ctx, code) {
   if (!card) { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p></div>`; return; }
   const other = parent && parent.otherName && parent.otherName !== 'Друг' ? parent.otherName : '';
   const ui = { sending: false, err: '', cancelled: false };
+  // 08.12.2026: «Другая карта» не теряет начатое — прежняя карта с её вопросом и ответом возвращается одной кнопкой
+  let prev = null;
+  const hasDraft = (c) => { const d = c && drafts[c.code]; return !!(d && (String(d.text || '').trim() || (d.q != null && d.q.trim() && d.q !== defaultQ()))); };
   const newToken = () => { const a = new Uint8Array(18); crypto.getRandomValues(a); return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
   const draw = () => {
@@ -359,6 +362,7 @@ export async function playPage(ctx, code) {
       <h1 class="x-h x-center">${esc(reply ? (other && forName(other) ? tt(`Карта для ${forName(other)}`, `A card for ${other}`) : tt('Отправь новую карту', 'Send a new card')) : tt('Вопрос другу', 'Question to a friend'))}</h1>
       <p class="x-intro"><span>${esc(tt('Задай другу вопрос', 'Ask your friend a question'))}</span> <span>${esc(tt('и запиши свою версию ответа', 'and write your own answer'))}</span></p>
       ${withInfo(card, 'md')}
+      ${prev && prev.code !== card.code && hasDraft(prev) ? `<p class="x-restore" role="status"><button class="link-btn" type="button" data-restore>${esc(tt('Вернуть предыдущую карту и ответ', 'Bring back the previous card and answer'))}</button></p>` : ''}
       <form class="form" id="pf">
         ${reply ? '' : `<div class="seg x-who" role="radiogroup" aria-label="${esc(tt('Кому', 'To whom'))}"><button type="button" role="radio" data-who="one" aria-checked="${!multi}">${esc(tt('Одному другу', 'One friend'))}</button><button type="button" role="radio" data-who="many" aria-checked="${multi}">${esc(tt('Нескольким людям', 'Several people'))}</button></div>`}
         <label class="field" for="pq">${esc(tt('Твой вопрос', 'Your question'))}</label>
@@ -381,7 +385,9 @@ export async function playPage(ctx, code) {
     f.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { const m = b.dataset.who === 'many'; if (m === multi) return; multi = m; const d = drafts[card.code]; if (d) { delete d.tok; delete d.key; keep(); } ui.cancelled = false; draw(); }; });
     ctx.main.querySelector('[data-zoom]').onclick = () => openViewer({ cards: [card], index: 0, mode: 'admin', simple: true });
     if (!card.author) api(`/api/cards/${encodeURIComponent(card.code)}`).then((d) => { if (d.author) { card.author = d.author; const al = ctx.main.querySelector('.x-page .card-info'); if (al) al.outerHTML = authorLine(card); } }).catch(() => {});
-    ctx.main.querySelector('[data-other]').onclick = () => { card = pick(card.code); ui.cancelled = false; draw(); }; // черновик остаётся у своей карты
+    ctx.main.querySelector('[data-other]').onclick = () => { prev = hasDraft(card) ? card : prev; card = pick(card.code); ui.cancelled = false; ui.err = ''; draw(); }; // черновик остаётся у своей карты
+    const rb = ctx.main.querySelector('[data-restore]');
+    if (rb) rb.onclick = () => { const back = prev; prev = hasDraft(card) ? card : null; card = back; ui.cancelled = false; ui.err = ''; draw(); const t = ctx.main.querySelector('#pt'); if (t) t.focus({ preventScroll: true }); };
     const cl = ctx.main.querySelector('[data-copy-link]'); if (cl) cl.onclick = () => copyInvite(shareLink('/x/' + drafts[card.code].tok));
     // одно нажатие: ссылка готова заранее, системное меню открывается сразу, обмен сохраняется параллельно
     f.onsubmit = async (e) => {
