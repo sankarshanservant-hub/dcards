@@ -114,7 +114,13 @@ export async function page(ctx) {
   let d;
   try { d = await fetchKind(kind); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
-  const segHtml = () => `<div class="seg st-kinds" role="radiogroup" aria-label="${esc(tt('Какие истории показать', 'Which stories to show'))}">${KINDS.map(([k, ru, en]) => `<button type="button" role="radio" data-kind="${k}" aria-checked="${kind === k}">${esc(tt(ru, en))}${k && d.totals ? ` <span class="st-n">${k === 'author' ? d.totals.author : d.totals.participants}</span>` : ''}</button>`).join('')}</div>`;
+  // 09.12.2026: фильтр с нулевым счётчиком не показываем (выбранный по адресу — оставляем); остался один «Все» — без переключателя
+  const kindCount = (k) => (d.totals ? (k === 'author' ? d.totals.author : d.totals.participants) : 1);
+  const segHtml = () => {
+    const shown = KINDS.filter(([k]) => !k || k === kind || kindCount(k) > 0);
+    if (shown.length < 2) return '';
+    return `<div class="seg st-kinds" role="radiogroup" aria-label="${esc(tt('Какие истории показать', 'Which stories to show'))}">${shown.map(([k, ru, en]) => `<button type="button" role="radio" data-kind="${k}" aria-checked="${kind === k}">${esc(tt(ru, en))}${k && d.totals ? ` <span class="st-n">${kindCount(k)}</span>` : ''}</button>`).join('')}</div>`;
+  };
   const listHtml = () => {
     if (!kind) {
       return d.cards.length ? `<div class="grid st-list">${d.cards.map((c) => `<a class="tile st-tile" href="${u('/stories/' + c.code)}" aria-label="${esc(tt('Карта', 'Card') + ' ' + c.code + ', ' + countText(c.count))}">

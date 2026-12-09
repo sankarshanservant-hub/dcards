@@ -688,6 +688,7 @@ export function openViewer(opts) {
           ${info && info.publishedAt ? `<div><dt>${esc(t('viewer.published'))}</dt><dd>${esc(dateLabel(info.publishedAt))}</dd></div>` : ''}
         </dl>
         ${countLine}
+        ${opts.mode !== 'admin' ? `<p class="sheet-story"><a class="link-btn" href="${u('/stories/' + code + '?write=1')}" data-xopen>${esc(tt('Написать историю', 'Write a story'))}</a> <span class="small muted">${esc(tt('— что вам напомнила эта карта', '— what this card reminds you of'))}</span></p>` : ''}
 `;
     };
     draw(d || c);
@@ -718,6 +719,8 @@ export function openViewer(opts) {
   $('[data-close]').addEventListener('click', () => (mode.full && !opts.simple ? setFull(false) : closeViewer()));
   if (!opts.simple) { $('[data-full]').addEventListener('click', () => setFull(true)); $('[data-unfull]').addEventListener('click', () => setFull(false)); }
   const topInfo = el.querySelector('.viewer-top [data-info]'); if (topInfo) topInfo.addEventListener('click', () => toggleSheet());
+  // 09.12.2026: «Написать историю» из сведений о карте — редактор историй с этой картой; «Назад» вернёт к открытой карте
+  sheet.addEventListener('click', (e) => { const xo = e.target.closest('a[data-xopen]'); if (!xo) return; e.preventDefault(); const href = xo.getAttribute('href'); teardown(); if (window.dcNavigate) window.dcNavigate(href.slice(u('').length) || '/'); else location.href = href; });
   el.addEventListener('click', (e) => { if (e.target.closest('[data-prev]')) go(-1); else if (e.target.closest('[data-next]')) go(1); });
   sheet.addEventListener('click', (e) => {
     const a = e.target.closest('a[href]');
