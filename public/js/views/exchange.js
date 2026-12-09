@@ -346,6 +346,11 @@ export async function playPage(ctx, code) {
   const keep = () => { try { sessionStorage.setItem(PKEY, JSON.stringify(drafts)); } catch { /* */ } };
   const pick = (avoid) => { const pool = cards.filter((c) => c.code !== avoid); return pool[Math.floor(Math.random() * pool.length)]; };
   let card = (code && cards.find((c) => c.code === code)) || pick();
+  // 09.12.2026: «кому» — часть черновика карты, как вопрос и ответ: вернулся к карте через «Все карты» — тот же выбор
+  // (явный ?multi= в адресе важнее); при смене карты — выбор её черновика, у новой карты — текущий
+  const whoOf = (c) => { const d = c && drafts[c.code]; return d && (d.who === 'many' || d.who === 'one') ? d.who === 'many' : null; };
+  if (!reply && !ctx.query.has('multi') && whoOf(card) !== null) multi = whoOf(card);
+  const useWho = () => { if (!reply && whoOf(card) !== null) multi = whoOf(card); };
   if (!card) { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p></div>`; return; }
   const other = parent && parent.otherName && parent.otherName !== 'Друг' ? parent.otherName : '';
   const ui = { sending: false, err: '', cancelled: false };
@@ -377,17 +382,17 @@ export async function playPage(ctx, code) {
         <button class="btn yellow big send-btn" type="submit" aria-label="${esc(reply ? tt('Отправить карту', 'Send the card') : multi ? tt('Отправить нескольким людям', 'Send to several people') : tt('Отправить другу', 'Send to a friend'))}" ${ui.sending || !String(dr.text || '').trim() ? 'disabled' : ''}>${PLANE}<span>${esc(reply ? tt('Отправить карту', 'Send the card') : tt('Отправить', 'Send'))}</span></button></form>
       <div class="x-quiet"><button class="link-btn" type="button" data-other>${esc(tt('Другая карта', 'Another card'))}</button><a class="link-btn" href="${u('/library?play=friend' + (reply ? '&reply=' + encodeURIComponent(reply) : ''))}">${esc(tt('Все карты', 'All cards'))}</a></div></div>`;
     const f = ctx.main.querySelector('#pf');
-    const upd = (k, v) => { drafts[card.code] = { ...(drafts[card.code] || {}), [k]: v }; keep(); };
+    const upd = (k, v) => { drafts[card.code] = { ...(drafts[card.code] || {}), [k]: v, who: multi ? 'many' : 'one' }; keep(); };
     f.pt.addEventListener('input', () => { upd('text', f.pt.value); f.querySelector('[type=submit]').disabled = ui.sending || !f.pt.value.trim(); });
     f.querySelectorAll('.autogrow').forEach(autogrow);
     f.pq.addEventListener('input', () => upd('q', f.pq.value));
     f.pt.addEventListener('focus', () => setTimeout(() => f.pt.scrollIntoView({ block: 'center', behavior: 'smooth' }), 250)); // клавиатура не закрывает поле
-    f.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { const m = b.dataset.who === 'many'; if (m === multi) return; multi = m; const d = drafts[card.code]; if (d) { delete d.tok; delete d.key; keep(); } ui.cancelled = false; draw(); }; });
+    f.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { const m = b.dataset.who === 'many'; if (m === multi) return; multi = m; const d = drafts[card.code]; if (d) { delete d.tok; delete d.key; d.who = m ? 'many' : 'one'; keep(); } ui.cancelled = false; draw(); }; });
     ctx.main.querySelector('[data-zoom]').onclick = () => openViewer({ cards: [card], index: 0, mode: 'admin', simple: true });
     if (!card.author) api(`/api/cards/${encodeURIComponent(card.code)}`).then((d) => { if (d.author) { card.author = d.author; const al = ctx.main.querySelector('.x-page .card-info'); if (al) al.outerHTML = authorLine(card); } }).catch(() => {});
-    ctx.main.querySelector('[data-other]').onclick = () => { prev = hasDraft(card) ? card : prev; card = pick(card.code); ui.cancelled = false; ui.err = ''; draw(); }; // черновик остаётся у своей карты
+    ctx.main.querySelector('[data-other]').onclick = () => { prev = hasDraft(card) ? card : prev; card = pick(card.code); useWho(); ui.cancelled = false; ui.err = ''; draw(); }; // черновик остаётся у своей карты
     const rb = ctx.main.querySelector('[data-restore]');
-    if (rb) rb.onclick = () => { const back = prev; prev = hasDraft(card) ? card : null; card = back; ui.cancelled = false; ui.err = ''; draw(); const t = ctx.main.querySelector('#pt'); if (t) t.focus({ preventScroll: true }); };
+    if (rb) rb.onclick = () => { const back = prev; prev = hasDraft(card) ? card : null; card = back; useWho(); ui.cancelled = false; ui.err = ''; draw(); const t = ctx.main.querySelector('#pt'); if (t) t.focus({ preventScroll: true }); };
     const cl = ctx.main.querySelector('[data-copy-link]'); if (cl) cl.onclick = () => copyInvite(shareLink('/x/' + drafts[card.code].tok));
     // одно нажатие: ссылка готова заранее, системное меню открывается сразу, обмен сохраняется параллельно
     f.onsubmit = async (e) => {

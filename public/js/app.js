@@ -31,6 +31,11 @@ import * as ag from './views/author-guide.js';
 const main = document.getElementById('app');
 let renderToken = 0;
 let renderedPath = null;
+let renderedSearch = '';
+// Экраны, которые строятся по параметрам адреса (выбор игры в каталоге: /group?f=…, /group/online?g=…): «Назад» и «Вперёд»
+// браузера меняют только параметры — экран перерисовывается по адресу (аудит 09.12.2026). Другие экраны с параметрами
+// (вкладки встреч и т. п.) обрабатывают «Назад» сами.
+const SEARCH_DRIVEN = /^\/group(\/online)?\/?$/;
 
 // ---------- маршруты ----------
 const routes = [
@@ -189,7 +194,7 @@ async function render() {
   routeAbort.abort(); routeAbort = new AbortController(); backBar.innerHTML = '';
   const token = ++renderToken; route.token = token;
   if (appPath() !== curPath) { prevPath = curPath; curPath = appPath(); }
-  renderedPath = location.pathname;
+  renderedPath = location.pathname; renderedSearch = location.search;
   document.body.classList.remove('has-choice-bar');
   renderChrome();
   const path = appPath();
@@ -240,7 +245,7 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', () => {
   handleViewerPopState();
-  if (location.pathname !== renderedPath) {
+  if (location.pathname !== renderedPath || (location.search !== renderedSearch && SEARCH_DRIVEN.test(appPath()))) {
     const sy = history.state && history.state.scroll;
     render().then(() => { if (typeof sy === 'number') requestAnimationFrame(() => window.scrollTo(0, sy)); });
   }

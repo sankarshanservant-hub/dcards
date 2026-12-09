@@ -143,10 +143,11 @@ export async function search(ctx, pathCountry, pathCity) {
     <p class="sub meet-intro" style="margin:0"><span class="mi-l">${esc(tt('Dialogue Flow — встречи для общения.', 'Dialogue Flow — meetings for conversation.'))}</span> <span class="mi-l">${esc(tt('Карта помогает начать диалог, дальше он развивается в живом потоке.', 'A card helps start a dialogue, and then it develops in a living flow.'))}</span></p>
     <details class="about-df card-ui flat accent-line"><summary><span class="grow">${esc(tt('Как проходит Dialogue Flow?', 'How does Dialogue Flow work?'))}</span><span class="chev" aria-hidden="true">▾</span></summary>
       <div class="about-body">
-        ${(lang === 'en' ? ABOUT_FLOW.en : ABOUT_FLOW.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('')}
         <h3>${esc(tt('Как проходит встреча', 'How a meeting goes'))}</h3>
         <ol class="steps">${ABOUT_STEPS().map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
-        <p>${esc(tt('Можно прийти одному: пары складываются на самой встрече, заранее договариваться ни с кем не нужно.', 'You can come on your own: pairs are formed at the meeting itself, there is no need to arrange anything in advance.'))}</p></div></details>
+        <p class="df-alone">${esc(tt('Можно прийти одному: пары складываются на самой встрече, заранее договариваться ни с кем не нужно.', 'You can come on your own: pairs are formed at the meeting itself, there is no need to arrange anything in advance.'))}</p>
+        <!-- 09.12.2026 (аудит): сначала — как проходит встреча и «можно прийти одному», ниже — о смысле встреч -->
+        <div class="df-meaning">${(lang === 'en' ? ABOUT_FLOW.en : ABOUT_FLOW.ru).map((p) => `<p>${p.map((l) => esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')).join('<br>')}</p>`).join('')}</div></div></details>
     <nav class="seg mode-seg" role="tablist" aria-label="${esc(tt('Формат встреч', 'Meeting format'))}">${[['', 'Все', 'All'], ['live', 'Живые встречи', 'Live'], ['online', 'Онлайн', 'Online']].map(([k, ru, en]) => `<a role="tab" data-mode="${k}" href="${u(urlFor({ ...st, mode: k }))}">${esc(tt(ru, en))}</a>`).join('')}</nav>
     <div id="mfilters" class="mfilters"></div>
     <div id="mresults" class="mresults" aria-live="polite"></div>
