@@ -2178,3 +2178,20 @@ html.crp-open { overflow: hidden; }
 .dm-head .dm-del { margin-left: auto; min-height: 32px; margin-block: -8px; padding: 0 2px 0 10px; font-size: .82rem; color: var(--text-2); }
 .dm-head .dm-del:hover { color: var(--text); }
 .dm-msg { padding: 10px 14px 12px; }
+
+/* 09.12 аудит B · редактор открытки: закреплённый предпросмотр не перекрывает настройки.
+   Узкий экран — отступ прокрутки под высоту предпросмотра (--pc-stick ставит postcard.js), элемент в фокусе виден целиком;
+   широкий — предпросмотр слева в своей колонке, настройки и кнопки справа. */
+html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(var(--head-h, 64px) + 8px)); scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } /* снизу — место под кнопкой «?» */
+.pc-page.editing :is(button, input, textarea, label, a) { scroll-margin-top: 8px; scroll-margin-bottom: 8px; }
+@media (min-width: 900px) {
+  .pc-page.editing { max-width: 1120px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 460px); grid-template-areas: "title title" "stick panel" "stick send"; grid-template-rows: auto auto 1fr; column-gap: 40px; row-gap: 22px; align-items: start; }
+  .pc-page.editing > .pc-title { grid-area: title; }
+  .pc-page.editing > .pc-sticky { grid-area: stick; align-self: start; padding-bottom: 0; }
+  .pc-page.editing > .pc-panel { grid-area: panel; }
+  .pc-page.editing > .pc-send { grid-area: send; align-self: start; }
+  .pc-page.editing .pc-stage canvas, .pc-page.editing.typing .pc-stage canvas { height: min(calc(100vh - var(--head-h) - 130px), 640px); max-width: 100%; }
+}
+
+.sheet-story { margin: 6px 0 0; }
+.sheet-story .link-btn { font-weight: 600; }

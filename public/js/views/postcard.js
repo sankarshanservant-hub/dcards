@@ -105,7 +105,7 @@ export async function postcard(ctx, code) {
     if (ctx.main.querySelector('.pc-page')) morph(ctx.main, html); else ctx.main.innerHTML = html;
     if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
     const cv = ctx.main.querySelector('#pc'); paint(cv);
-    wire(cv);
+    wire(cv); stick();
     // вкладку сменили, прокрутив вниз: панель уже под закреплённым предпросмотром — показываем её начало, а не середину
     if (ui.toPanel) { ui.toPanel = false; const sk = ctx.main.querySelector('.pc-sticky'); const pn = ctx.main.querySelector('.pc-panel');
       if (sk && pn && getComputedStyle(sk).position === 'sticky') { const gap = pn.getBoundingClientRect().top - sk.getBoundingClientRect().bottom; if (gap < 0) window.scrollBy({ top: gap - 8, behavior: 'instant' }); } }
@@ -197,7 +197,20 @@ export async function postcard(ctx, code) {
     $('[data-keep]').onclick = () => keep(false);
     const an = $('[data-asnew]'); if (an) an.onclick = () => keep(true);
   }
-  const onResize = () => { const cv = ctx.main.querySelector('#pc'); if (cv && ctx.alive()) paint(cv); else removeEventListener('resize', onResize); };
+  // 09.12.2026: высота закреплённого предпросмотра — отступ прокрутки страницы (html:has(.pc-page.editing) в app.css), чтобы
+  // элемент, получивший фокус с клавиатуры, не оказывался под предпросмотром. На широком экране предпросмотр — в своей колонке
+  // и настройки не перекрывает: отступ 0.
+  function stick() {
+    const sk = ctx.main.querySelector('.pc-sticky'); const pn = ctx.main.querySelector('.pc-panel'); let v = 0;
+    if (sk && pn && getComputedStyle(sk).position === 'sticky') {
+      const a = sk.getBoundingClientRect(); const b = pn.getBoundingClientRect();
+      if (a.right > b.left && a.left < b.right) v = Math.ceil((parseFloat(getComputedStyle(sk).top) || 0) + a.height + 8);
+    }
+    document.documentElement.style.setProperty('--pc-stick', v + 'px');
+    // высота закреплённой части меняется и без перерисовки (поле надписи в фокусе — предпросмотр ниже): следим за ней
+    if (sk && !sk.__ro && window.ResizeObserver) { sk.__ro = new ResizeObserver(() => { if (ctx.alive()) stick(); else sk.__ro.disconnect(); }); sk.__ro.observe(sk); }
+  }
+  const onResize = () => { const cv = ctx.main.querySelector('#pc'); if (cv && ctx.alive()) { paint(cv); stick(); } else { removeEventListener('resize', onResize); document.documentElement.style.removeProperty('--pc-stick'); } };
   addEventListener('resize', onResize);
   render();
 }
