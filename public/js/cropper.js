@@ -7,6 +7,7 @@
 // растягивания. Именно он уходит на сервер, поэтому кураторы и галерея видят то же, что подтвердил автор.
 // Исходный файл остаётся у вызывающего — кадр можно выбрать заново («Изменить кадр»).
 import { esc, tt } from './util.js';
+import { lang } from './i18n.js';
 import { checkImageFile, kindOf, MAX_BYTES, RATIO, tooLargeMessage, withKindType } from './author-image.js';
 
 const ZMAX = 4;
@@ -28,6 +29,11 @@ const toBlob = (canvas, type, q) => new Promise((res) => canvas.toBlob(res, type
  *   { another: File } — автор выбрал другой файл прямо в окне;
  *   null — «Отмена».
  */
+// пропорции исходника словами (11.12.2026): «4 : 3», «16 : 9»; если простой пары нет — «1,33 : 1»
+function ratioLabel(w, h) {
+  for (let b = 1; b <= 20; b++) { const a = Math.round((w / h) * b); if (a >= 1 && a <= 40 && Math.abs(a / b - w / h) / (w / h) < 0.01) return `${a} : ${b}`; }
+  return `${(w / h).toFixed(2).replace('.', lang === 'en' ? '.' : ',')} : 1`;
+}
 export async function openCropper(file, { rect = null } = {}) {
   const loaded = await loadImage(file);
   if (!loaded) return { error: tt(`«${file.name}»: не получилось открыть изображение.`, `“${file.name}”: the image could not be opened.`) };
@@ -38,11 +44,10 @@ export async function openCropper(file, { rect = null } = {}) {
     const dlg = document.createElement('div');
     dlg.className = 'crp'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-labelledby', 'crp-h');
     dlg.innerHTML = `<div class="crp-box">
-      <h2 id="crp-h">${esc(tt('Выберите фрагмент для карты', 'Choose the part for the card'))}</h2>
-      <p class="small muted crp-note">${esc(tt(`У изображения другие пропорции (${iw} × ${ih}). Карта — вертикальная, 7 : 12. Передвиньте изображение и измените масштаб, чтобы в рамке остались важные детали.`, `The image has other proportions (${iw} × ${ih}). The card is vertical, 7 : 12. Move the image and change the zoom so the important details stay in the frame.`))}</p>
-      <div class="crp-stage" tabindex="0" role="application" aria-roledescription="${esc(tt('кадрирование', 'crop area'))}" aria-label="${esc(tt('Кадр карты. Стрелки — сдвинуть, плюс и минус — масштаб.', 'Card frame. Arrow keys move, plus and minus zoom.'))}" aria-describedby="crp-hint">
+      <h2 id="crp-h">${esc(tt('У изображения другие пропорции', 'The image has other proportions'))}</h2>
+      <p class="small muted crp-note">${esc(tt(`Сейчас: ${ratioLabel(iw, ih)} (${iw} × ${ih}). Выберите фрагмент, чтобы в рамке остались важные детали.`, `Now: ${ratioLabel(iw, ih)} (${iw} × ${ih}). Choose a part so the important details stay in the frame.`))}</p>
+      <div class="crp-stage" tabindex="0" role="application" aria-roledescription="${esc(tt('кадрирование', 'crop area'))}" aria-label="${esc(tt('Кадр карты. Стрелки — сдвинуть, плюс и минус — масштаб.', 'Card frame. Arrow keys move, plus and minus zoom.'))}">
         <img class="crp-img" src="${url}" alt="" draggable="false"><div class="crp-frame" aria-hidden="true"></div></div>
-      <p class="small muted crp-hint" id="crp-hint">${esc(tt('Двумя пальцами — масштаб, одним — сдвиг. На компьютере — колёсико мыши и перетаскивание, на клавиатуре — стрелки и + / −.', 'Two fingers zoom, one finger moves. On a computer — mouse wheel and dragging; on a keyboard — arrow keys and + / −.'))}</p>
       <p class="form-error" role="alert" data-err></p>
       <div class="crp-actions"><button class="btn yellow" type="button" data-apply>${esc(tt('Применить', 'Apply'))}</button>
         <button class="btn light" type="button" data-cancel>${esc(tt('Отмена', 'Cancel'))}</button>
