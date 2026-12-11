@@ -21,6 +21,7 @@ const push = require('./push');
 const bell = require('./bell');
 const events = require('./events');
 const exchanges = require('./exchanges');
+const xhide = require('./xhide');
 const xgroups = require('./xgroups');
 const personal = require('./personal');
 const pcshare = require('./pcshare');
@@ -1304,7 +1305,18 @@ r.post('/api/exchanges', exchangeQuota, (req, res) => {
 r.get('/api/exchanges', (req, res) => {
   const list = exchanges.mine(req.user, req.visitor, req.query.card ? String(req.query.card) : null);
   const groups = req.query.card ? [] : xgroups.mine(req.user, req.visitor);
-  res.json({ exchanges: [...list, ...groups].sort((p, q) => String(q.createdAt).localeCompare(String(p.createdAt))) });
+  const shown = (x) => !xhide.isHidden(x.kind === 'group' ? 'g' : 'x', x.id, req.user, req.visitor); // удалённые человеком из своего списка
+  res.json({ exchanges: [...list, ...groups].filter(shown).sort((p, q) => String(q.createdAt).localeCompare(String(p.createdAt))) });
+});
+// «Удалить» в «Моих обменах» (11.12.2026): только из своего списка; адрес — личная ссылка участника. Чужой или
+// неизвестный обмен — not_found.
+r.post('/api/x/:token/hide', (req, res) => {
+  const t = String(req.params.token);
+  const { x, role } = exchanges.resolve(t, req.user, req.visitor);
+  if (x) return ['a', 'b'].includes(role) ? out(res, xhide.hide('x', x.id, req.user, req.visitor)) : bad(res, 'not_found', 404);
+  const G = xgroups.resolve(t, req.user, req.visitor);
+  if (G.g && ['owner', 'member'].includes(G.role)) return out(res, xhide.hide('g', G.g.id, req.user, req.visitor));
+  bad(res, 'not_found', 404);
 });
 r.get('/api/x/:token', (req, res) => {
   const { x, role } = exchanges.resolve(String(req.params.token), req.user, req.visitor);
@@ -1348,7 +1360,7 @@ r.patch('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, pers
 r.delete('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, personal.deleteCollection(req.user.id, req.params.id)));
 r.post('/api/me/collections/:id/cards', auth.requireUser, (req, res) => out(res, personal.toggle(req.user.id, req.params.id === 'favorites' ? 'favorites' : req.params.id, (req.body || {}).code, (req.body || {}).on !== false)));
 // после входа: обмены и колокольчик этого браузера — в аккаунт; личные данные гостя — по согласию (merge)
-r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id), meetingSubs: msubs.claim(req.visitor, req.user.id) }));
+r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), hidden: xhide.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id), meetingSubs: msubs.claim(req.visitor, req.user.id) }));
 r.put('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.saveImage(req.user.id, { ...(req.body || {}), id: req.params.id })));
 r.delete('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.deleteImage(req.user.id, req.params.id)));
 r.put('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, personal.savePostcard(req.user.id, { ...(req.body || {}), id: req.params.id })));

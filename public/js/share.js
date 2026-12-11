@@ -71,7 +71,13 @@ export async function send(url, text) {
 export async function sendInvite(url) {
   const full = inviteMessage(url);
   const touch = matchMedia('(pointer: coarse)').matches;
-  if (navigator.share && touch) { try { await navigator.share({ text: full }); return 'sys'; } catch { return null; } }
+  // 11.12.2026: отмена (AbortError) — null, экран не меняется; другая ошибка системного меню (нет разрешения, не поддерживается)
+  // — не «отмена», а короткий выбор Telegram / WhatsApp / скопировать. Закрытое меню не считается отправкой.
+  if (navigator.share && touch) {
+    const r = await sysShare({ text: full });
+    if (r === 'ok') return 'sys';
+    if (r === 'cancel') return null;
+  }
   const kind = await chooser();
   if (!kind) return null;
   if (kind === 'tg') window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`${friendText()}\n\n${INVITE_SIGN()}`)}`, '_blank', 'noopener');
@@ -92,6 +98,11 @@ export async function sendRoomInvite(url, game) {
   else if (kind === 'sys' && navigator.share) { try { await navigator.share({ text: full }); } catch { return null; } }
   else { try { await navigator.clipboard.writeText(full); toast(tt('Приглашение скопировано', 'Invitation copied')); } catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), full); } }
   return kind;
+}
+/** Системное меню «Поделиться»: 'ok' — человек выбрал, куда отправить; 'cancel' — закрыл меню; 'error' — меню не сработало. */
+export async function sysShare(data) {
+  try { await navigator.share(data); return 'ok'; }
+  catch (e) { return e && e.name === 'AbortError' ? 'cancel' : 'error'; }
 }
 export async function copyInvite(url) {
   const full = inviteMessage(url);

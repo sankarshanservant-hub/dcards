@@ -77,6 +77,14 @@ export async function page(ctx, token) {
         <div class="locked">${ic.lock} ${esc(tt('Ответ друга откроется, когда ответишь ты', 'Your friend’s answer opens once you answer'))}</div>
         ${answerForm('')}
         <p class="vb-note">${esc(SLOGAN())}. ${esc(tt('Регистрация не нужна.', 'No sign-up needed.'))}</p>`;
+    } else if (!v.answered && v.sent === false) {
+      // 11.12.2026: приглашением ещё не поделились (системное меню закрыли без выбора) — нейтральное «вопрос готов»,
+      // без слов об отправке: карта, вопрос и ответ сохранены, «Поделиться» доступно
+      body = `<h1 class="x-h x-center">${esc(tt('Вопрос готов', 'Your question is ready'))}</h1>${withInfo(c)}
+        <div class="pair one"><div><b>${esc(tt('Твой вопрос', 'Your question'))}</b>${esc(questionText(v.question))}</div><div><b>${esc(tt('Твой ответ', 'Your answer'))}</b>${esc(v.myText)}</div></div>
+        <p class="vb-note x-center">${esc(tt('Поделись ссылкой с другом: он ответит и увидит твой ответ после своего.', 'Share the link with your friend: they answer and see yours after theirs.'))}</p>
+        ${sendButton('data-sinv-send', tt('Поделиться', 'Share'))}
+        ${navRow()}`;
     } else if (!v.answered) {
       body = `<h1 class="x-h x-center">${esc(tt('Ждём ответа друга', 'Waiting for your friend'))}</h1>${withInfo(c)}
         <div class="pair one"><div><b>${esc(tt('Твой вопрос', 'Your question'))}</b>${esc(questionText(v.question))}</div><div><b>${esc(tt('Твой ответ', 'Your answer'))}</b>${esc(v.myText)}</div></div>
@@ -132,7 +140,12 @@ export async function page(ctx, token) {
         ui.busy = false; draw(); window.scrollTo(0, 0);
       };
     }
-    const si = $('[data-sinv-send]'); if (si) si.onclick = async () => { const k = await sendInvite(shareLink('/x/' + v.invite)); if (k && !isGroup) markSent(v.secret, k); };
+    const si = $('[data-sinv-send]'); if (si) si.onclick = async () => {
+      const k = await sendInvite(shareLink('/x/' + v.invite));
+      if (!k || isGroup) return; // отмена меню — экран не меняется
+      await markSent(v.secret, k);
+      if (v.sent === false) { v.sent = true; draw(); }
+    };
     const ci = $('[data-copy-invite]'); if (ci) ci.onclick = () => copyInvite(shareLink('/x/' + v.invite));
     wireNotify(ctx.main);
   }
@@ -378,8 +391,8 @@ export async function playPage(ctx, code) {
           : tt('Напиши свою версию, чтобы отправить карту. Друг увидит её после своего ответа', 'Write your own answer to send the card. Your friend will see it after giving theirs'))}</p>
         ${session.user || reply ? '' : `<label class="field small">${esc(tt('Твоё имя для друга', 'Your name for your friend'))}<input id="pn" maxlength="40" value="${esc(storage.get('dc_live_name') || '')}" autocomplete="given-name"></label>`}
         ${ui.err ? `<p class="field-error" role="alert">${esc(ui.err)}</p>` : ''}
-        ${ui.cancelled && dr.tok ? `<p class="vb-note x-cancelled" role="status">${esc(tt('Отправка отменена. Текст и ссылка сохранены — можно отправить ещё раз или скопировать ссылку.', 'Sending was cancelled. Your text and link are kept — send again or copy the link.'))} <button class="link-btn" type="button" data-copy-link>${esc(tt('Скопировать приглашение', 'Copy the invitation'))}</button></p>` : ''}
-        <button class="btn yellow big send-btn" type="submit" aria-label="${esc(reply ? tt('Отправить карту', 'Send the card') : multi ? tt('Отправить нескольким людям', 'Send to several people') : tt('Отправить другу', 'Send to a friend'))}" ${ui.sending || !String(dr.text || '').trim() ? 'disabled' : ''}>${PLANE}<span>${esc(reply ? tt('Отправить карту', 'Send the card') : tt('Отправить', 'Send'))}</span></button></form>
+        ${ui.cancelled && dr.tok ? `<p class="vb-note x-cancelled" role="status">${esc(tt('Вопрос готов. Карта, вопрос и ответ сохранены — поделитесь, когда будете готовы, или скопируйте приглашение.', 'Your question is ready. The card, question and answer are kept — share when you are ready, or copy the invitation.'))} <button class="link-btn" type="button" data-copy-link>${esc(tt('Скопировать приглашение', 'Copy the invitation'))}</button></p>` : ''}
+        <button class="btn yellow big send-btn" type="submit" aria-label="${esc(reply ? tt('Отправить карту', 'Send the card') : multi ? tt('Отправить нескольким людям', 'Send to several people') : tt('Отправить другу', 'Send to a friend'))}" ${ui.sending || !String(dr.text || '').trim() ? 'disabled' : ''}>${PLANE}<span>${esc(ui.cancelled && dr.tok ? tt('Поделиться', 'Share') : reply ? tt('Отправить карту', 'Send the card') : tt('Отправить', 'Send'))}</span></button></form>
       <div class="x-quiet"><button class="link-btn" type="button" data-other>${esc(tt('Другая карта', 'Another card'))}</button><a class="link-btn" href="${u('/library?play=friend' + (reply ? '&reply=' + encodeURIComponent(reply) : ''))}">${esc(tt('Все карты', 'All cards'))}</a></div></div>`;
     const f = ctx.main.querySelector('#pf');
     const upd = (k, v) => { drafts[card.code] = { ...(drafts[card.code] || {}), [k]: v, who: multi ? 'many' : 'one' }; keep(); };
@@ -413,7 +426,7 @@ export async function playPage(ctx, code) {
       ui.sending = false;
       if (!r) { ui.cancelled = false; draw(); return; }
       if (!k) { ui.cancelled = true; draw(); return; } // отмена меню: тот же экран, тот же обмен
-      if (!r.group) markSent(r.secret, k);
+      if (!r.group) await markSent(r.secret, k); // до перехода: экран обмена знает, что приглашением поделились
       delete drafts[card.code]; keep();
       ctx.navigate('/x/' + r.secret, { replace: true }); window.scrollTo(0, 0);
     };
@@ -475,13 +488,25 @@ export async function myExchanges(ctx) {
   if (!ctx.alive()) return;
   ctx.main.innerHTML = `<div class="wrap page narrow stack"><h1 style="margin:0">${esc(tt('Мои обмены', 'My exchanges'))}</h1>
     ${session.user ? '' : `<p class="vb-note">${esc(tt('Обмены этого браузера. Если очистить данные браузера, они пропадут отсюда; войдите, чтобы видеть их на других устройствах.', 'Exchanges of this browser. Clearing browser data removes them from here; sign in to see them on other devices.'))}</p>`}
-    ${d.exchanges.length ? `<div class="list">${d.exchanges.map((x) => `<a class="item" href="${u('/x/' + x.secret)}"><img src="${esc(x.thumb)}" alt="" width="44" height="75" style="border-radius:8px;flex:none">
+    ${d.exchanges.length ? `<div class="list xch-list">${d.exchanges.map((x) => `<div class="item xch-row" data-row="${esc(x.secret)}"><a class="xch-open" href="${u('/x/' + x.secret)}"><img src="${esc(x.thumb)}" alt="" width="44" height="75" style="border-radius:8px;flex:none">
       <span class="body"><b>${esc(x.kind === 'group' ? (x.count ? tt(`Разные взгляды · ответов: ${x.count}`, `Different views · answers: ${x.count}`) : tt('Общий обмен · ждём ответов', 'Shared exchange · waiting for answers')) : x.answered ? (x.storyAsk ? tt('Предложили сторис', 'Stories invitation') : tt('Два взгляда', 'Two views')) : tt('Ждём ответа', 'Waiting for an answer'))}</b>
-      <span class="small">${esc(x.code)}${x.otherName ? ` · ${esc(x.otherName)}` : ''} · ${esc(when(x.createdAt))}${x.role === 'b' || x.role === 'member' ? ` · ${esc(tt('вас пригласили', 'you were invited'))}` : ''}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>`
-      // 07.12.2026: пустое состояние — заголовок и кнопка по ширине текста; ведёт в галерею без параметров
-      //   (там, открыв карту, человек выберет «Отправить как открытку» или «Отправить другу с вопросом»)
-      : `<div class="empty stack xch-empty"><b>${esc(tt('Обменов пока нет', 'No exchanges yet'))}</b><div><a class="btn y-outline xch-empty-btn" href="${u('/library')}">${esc(tt('Отправить карту другу', 'Send a card to a friend'))}</a></div></div>`}</div>`;
+      <span class="small">${esc(x.code)}${x.otherName ? ` · ${esc(x.otherName)}` : ''} · ${esc(when(x.createdAt))}${x.role === 'b' || x.role === 'member' ? ` · ${esc(tt('вас пригласили', 'you were invited'))}` : ''}</span></span></a>
+      <button class="link-btn xch-del" type="button" data-del="${esc(x.secret)}">${esc(tt('Удалить', 'Delete'))}</button></div>`).join('')}</div>`
+      : EMPTY_X()}</div>`;
+  // «Удалить» (11.12.2026): обмен исчезает только из своего списка; у второго участника он остаётся
+  ctx.main.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!confirm(tt('Удалить обмен из вашего списка? У друга он останется.', 'Delete the exchange from your list? Your friend will still have it.'))) return;
+    b.disabled = true;
+    try { await api(`/api/x/${encodeURIComponent(b.dataset.del)}/hide`, { method: 'POST' }); }
+    catch (x) { b.disabled = false; toast(errorText(x)); return; }
+    const row = b.closest('[data-row]'); const list = row.parentElement; row.remove();
+    if (!list.querySelector('[data-row]')) list.outerHTML = EMPTY_X();
+    toast(tt('Обмен удалён из списка', 'Exchange removed from the list'));
+  }));
 }
+// 07.12.2026: пустое состояние — заголовок и кнопка по ширине текста; ведёт в галерею без параметров
+const EMPTY_X = () => `<div class="empty stack xch-empty"><b>${esc(tt('Обменов пока нет', 'No exchanges yet'))}</b><div><a class="btn y-outline xch-empty-btn" href="${u('/library')}">${esc(tt('Отправить карту другу', 'Send a card to a friend'))}</a></div></div>`;
 
 // ---------- мои подборки ----------
 export async function myCollections(ctx) {
