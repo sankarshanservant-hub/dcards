@@ -209,12 +209,12 @@ export async function cardPage(ctx, code) {
 // Входы: /start — с начала, /start#join — сразу у «Как принять участие», /start#flow — открыт блок о Dialogue Flow.
 // Прежние адреса /about и /about/flow ведут сюда же.
 export async function start(ctx) {
-  // «Как принять участие» (05.12.2026): подача иллюстрации, фасилитация и онлайн-занятия обязательны; кураторство сохранено.
+  // «Как принять участие» (05.12.2026; порядок — 11.12.2026): иллюстрация, фасилитатор, куратор, онлайн-занятия.
   const more = [
     ['/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration', 'Отправьте свою работу кураторам', 'Send your work to the curators'],
     ['/facilitator/about', ic.people, 'Стать фасилитатором', 'Become a facilitator', 'Узнайте, как проводить встречи Dialogue Flow', 'Find out how to host Dialogue Flow meetings'],
-    ['/workshops', ic.book || ic.cards, 'Онлайн-занятия', 'Online workshops', 'Метафорическое мышление и создание карт', 'Metaphorical thinking and card making'],
     ['/curator/apply', ic.picCheck, 'Стать куратором', 'Become a curator', 'Подайте заявку, чтобы помогать отбирать работы для галереи', 'Apply to help choose works for the gallery'],
+    ['/workshops', ic.book || ic.cards, 'Онлайн-занятия', 'Online workshops', 'Метафорическое мышление и создание карт', 'Metaphorical thinking and card making'],
   ];
   const hash = location.hash.slice(1);
   let assets = { pdf: false };

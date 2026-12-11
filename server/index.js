@@ -21,6 +21,7 @@ const push = require('./push');
 const bell = require('./bell');
 const events = require('./events');
 const exchanges = require('./exchanges');
+const xhide = require('./xhide');
 const xgroups = require('./xgroups');
 const personal = require('./personal');
 const pcshare = require('./pcshare');
@@ -28,6 +29,7 @@ const safe = (fn) => { try { fn(); } catch (e) { console.error('event:', e.messa
 const demo = require('./demo');
 const choices = require('./choices');
 const places = require('./places');
+const curatorInvites = require('./curator-invites');
 const guideTexts = require('./guide-texts');
 const guide = require('./guide');
 const { cityKey } = require('./places-key');
@@ -606,7 +608,7 @@ r.get('/api/chats', auth.requireUser, (req, res) => res.json({ rooms: community.
 r.get('/api/messages', auth.requireUser, (req, res) => res.json({ room: 'dm-' + req.user.id, messages: community.dmForOwner(req.user.id, req.showDemo), unread: community.dmUnread(req.user.id) }));
 r.get('/api/chats/:room', auth.requireUser, roomGuard, (req, res) => res.json({
   messages: community.chat(req.params.room, req.showDemo, { id: req.user.id, isAdmin: req.has('admin') }),
-  members: community.members(req.params.room), people: community.people(req.params.room, req.showDemo),
+  people: community.people(req.params.room, req.showDemo),
   notify: push.roomMode(req.user.id, req.params.room), rooms: community.rooms(req.has, req.user.id, req.showDemo),
 }));
 r.post('/api/chats/:room/read', auth.requireUser, roomGuard, (req, res) => res.json(community.markRead(req.user.id, req.params.room, (req.body || {}).lastId)));
@@ -1151,6 +1153,25 @@ admin.get('/print-requests', (req, res) => res.json({ requests: printRequests.li
 admin.post('/print-requests/:id/done', (req, res) => { db.prepare(`UPDATE print_requests SET status = 'done' WHERE id = ?`).run(Number(req.params.id)); res.json({ ok: true }); });
 admin.get('/curator-applications', (req, res) => res.json({ applications: community.curatorApplications(demoScope(req)) }));
 admin.post('/curator-applications/:userId/decide', (req, res) => { const r0 = community.decideCuratorApplication(req.user.id, Number(req.params.userId), !!req.body.approve, req.body.note); if (r0.ok) safe(() => events.applicationDecided('curator', Number(req.params.userId), !!req.body.approve)); out(res, r0); });
+// ---------- приглашение кураторов по email (11.12.2026, server/curator-invites.js) ----------
+// Ссылка — от адреса входа администратора; токен — после «#», в журналы сервера не попадает.
+const inviteLink = (req) => (t) => `${baseUrl(req)}${req.site.base}/invite/curator#t=${t}`;
+const INV = { adminH: limits.win(HOUR, 30), adminD: limits.win(DAY, 100), emailM: limits.win(MIN, 1), emailD: limits.win(DAY, 5), ipH: limits.win(HOUR, 60), whoH: limits.win(HOUR, 20) };
+const inviteQuota = (req, email) => limits.take([[INV.adminH, 'a' + req.user.id], [INV.adminD, 'a' + req.user.id], [INV.emailM, email], [INV.emailD, email]]);
+const inviteLang = (req) => (req.get('x-dc-lang') === 'en' ? 'en' : 'ru');
+admin.get('/curator-invites', (req, res) => res.json(req.user.is_demo ? { invites: [], curators: [] } : curatorInvites.list()));
+admin.post('/curator-invites', wrap(async (req, res) => {
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const wait = inviteQuota(req, email); if (wait) return limits.tooMany(res, wait);
+  out(res, await curatorInvites.invite(email, req.user, inviteLink(req), inviteLang(req)), 201);
+}));
+admin.post('/curator-invites/:id(\\d+)/resend', wrap(async (req, res) => {
+  const row = db.prepare('SELECT email FROM curator_invites WHERE id = ?').get(Number(req.params.id));
+  if (!row) return bad(res, 'not_found', 404);
+  const wait = inviteQuota(req, row.email); if (wait) return limits.tooMany(res, wait);
+  out(res, await curatorInvites.resend(req.params.id, inviteLink(req), inviteLang(req)));
+}));
+admin.post('/curator-invites/:id(\\d+)/cancel', (req, res) => out(res, curatorInvites.cancel(req.params.id)));
 admin.get('/applications', (req, res) => res.json({ applications: community.applications(demoScope(req)) }));
 admin.post('/applications/:userId/decide', (req, res) => { const r0 = community.decideApplication(req.user.id, Number(req.params.userId), !!req.body.approve, req.body.note); if (r0.ok) safe(() => events.applicationDecided('facilitator', Number(req.params.userId), !!req.body.approve)); out(res, r0); });
 admin.get('/meetings', (req, res) => res.json({ meetings: meetings.allForAdmin(demoScope(req)) }));
@@ -1284,7 +1305,18 @@ r.post('/api/exchanges', exchangeQuota, (req, res) => {
 r.get('/api/exchanges', (req, res) => {
   const list = exchanges.mine(req.user, req.visitor, req.query.card ? String(req.query.card) : null);
   const groups = req.query.card ? [] : xgroups.mine(req.user, req.visitor);
-  res.json({ exchanges: [...list, ...groups].sort((p, q) => String(q.createdAt).localeCompare(String(p.createdAt))) });
+  const shown = (x) => !xhide.isHidden(x.kind === 'group' ? 'g' : 'x', x.id, req.user, req.visitor); // удалённые человеком из своего списка
+  res.json({ exchanges: [...list, ...groups].filter(shown).sort((p, q) => String(q.createdAt).localeCompare(String(p.createdAt))) });
+});
+// «Удалить» в «Моих обменах» (11.12.2026): только из своего списка; адрес — личная ссылка участника. Чужой или
+// неизвестный обмен — not_found.
+r.post('/api/x/:token/hide', (req, res) => {
+  const t = String(req.params.token);
+  const { x, role } = exchanges.resolve(t, req.user, req.visitor);
+  if (x) return ['a', 'b'].includes(role) ? out(res, xhide.hide('x', x.id, req.user, req.visitor)) : bad(res, 'not_found', 404);
+  const G = xgroups.resolve(t, req.user, req.visitor);
+  if (G.g && ['owner', 'member'].includes(G.role)) return out(res, xhide.hide('g', G.g.id, req.user, req.visitor));
+  bad(res, 'not_found', 404);
 });
 r.get('/api/x/:token', (req, res) => {
   const { x, role } = exchanges.resolve(String(req.params.token), req.user, req.visitor);
@@ -1328,7 +1360,7 @@ r.patch('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, pers
 r.delete('/api/me/collections/:id', auth.requireUser, (req, res) => out(res, personal.deleteCollection(req.user.id, req.params.id)));
 r.post('/api/me/collections/:id/cards', auth.requireUser, (req, res) => out(res, personal.toggle(req.user.id, req.params.id === 'favorites' ? 'favorites' : req.params.id, (req.body || {}).code, (req.body || {}).on !== false)));
 // после входа: обмены и колокольчик этого браузера — в аккаунт; личные данные гостя — по согласию (merge)
-r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id), meetingSubs: msubs.claim(req.visitor, req.user.id) }));
+r.post('/api/me/claim', auth.requireUser, (req, res) => res.json({ ok: true, exchanges: exchanges.claim(req.visitor, req.user.id) + xgroups.claim(req.visitor, req.user.id), hidden: xhide.claim(req.visitor, req.user.id), notifications: bell.claim(req.visitor, req.user.id), meetingSubs: msubs.claim(req.visitor, req.user.id) }));
 r.put('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.saveImage(req.user.id, { ...(req.body || {}), id: req.params.id })));
 r.delete('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.deleteImage(req.user.id, req.params.id)));
 r.put('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, personal.savePostcard(req.user.id, { ...(req.body || {}), id: req.params.id })));
@@ -1336,6 +1368,10 @@ r.delete('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, perso
 r.post('/api/me/merge', auth.requireUser, (req, res) => out(res, personal.merge(req.user.id, req.body || {})));
 r.post('/api/cards-by-codes', (req, res) => res.json({ cards: personal.cardsOf((Array.isArray((req.body || {}).codes) ? req.body.codes : []).slice(0, 200).map(String)) }));
 
+// Страница приглашения куратора: токен — в теле запроса, не в адресе.
+const inviteGuard = limits.guard((req) => [[INV.ipH, req.ip], [INV.whoH, req.user ? 'u' + req.user.id : '']]);
+r.post('/api/curator-invite/info', inviteGuard, (req, res) => out(res, curatorInvites.info((req.body || {}).token)));
+r.post('/api/curator-invite/accept', inviteGuard, auth.requireUser, (req, res) => out(res, curatorInvites.accept((req.body || {}).token, req.user)));
 r.use('/api/admin', admin);
 r.use('/api', (req, res) => bad(res, 'not_found', 404));
 
