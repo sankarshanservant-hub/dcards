@@ -192,7 +192,7 @@ function markRead(userId, room, lastId) {
 function members(room) {
   if (!ROOMS[room] || !ROOMS[room].length) return null; // общий чат: все участники
   return db.prepare(`SELECT DISTINCT u.id, COALESCE(NULLIF(u.public_name,''), u.name) AS name, r.role FROM users u JOIN user_roles r ON r.user_id = u.id
-    WHERE r.role IN (?, 'admin') ORDER BY r.role, name`).all(ROOMS[room][0]);
+    WHERE r.role IN (?, 'admin') AND u.is_demo = 0 ORDER BY r.role, name`).all(ROOMS[room][0]); // демо-аккаунты, оставшиеся в базе, — не участники
 }
 
 // ---------- заявка на роль фасилитатора ----------
