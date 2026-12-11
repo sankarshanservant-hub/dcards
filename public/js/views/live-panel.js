@@ -38,11 +38,16 @@ export async function panel(ctx, id) {
   };
 
   function controls() {
-    const n = p.members.length; const odd = n % 2 === 1;
+    const n = p.members.length; const odd = n % 2 === 1; const third = p.oddMode === 'third';
+    // Нечётная группа: ведущий участвует сам или лишний собеседник идёт третьим в пару (онлайн второе удобнее — ведущий свободен).
+    const oddChoice = () => `<fieldset class="odd-mode small"><legend>${esc(tt('Если участников нечётное число', 'If the number of participants is odd'))}</legend>
+        <label><input type="radio" name="odd" value="fac" ${third ? '' : 'checked'} ${busy ? 'disabled' : ''}> ${esc(tt('я участвую сам', 'I take part myself'))}</label>
+        <label><input type="radio" name="odd" value="third" ${third ? 'checked' : ''} ${busy ? 'disabled' : ''}> ${esc(tt('один собеседник — третьим в пару', 'one partner joins a pair as a third'))}</label></fieldset>`;
     const b = (a, label, cls = 'yellow big', extra = '') => `<button class="btn ${cls}" type="button" data-act="${a}" ${busy ? 'disabled' : ''} ${extra}>${esc(label)}</button>`;
     switch (p.status) {
       case 'lobby': return `<p class="lead" style="margin:0">${esc(tt(`В группе: ${n}. Участники входят по QR — он справа.`, `In the group: ${n}. Participants join with the QR code.`))}</p>
-        ${odd ? `<div class="notice">${esc(tt('Участников нечётное число — в этом раунде вы тоже участвуете: карта или собеседник появятся на вкладке «Я участник».', 'An odd number of participants — you take part in this round too: your card or partner will appear on the “Me as participant” tab.'))}</div>` : ''}
+        ${odd ? `<div class="notice">${esc(third ? tt('Участников нечётное число — один собеседник войдёт третьим в одну из пар.', 'An odd number of participants — one partner joins a pair as a third.') : tt('Участников нечётное число — в этом раунде вы тоже участвуете: карта или собеседник появятся на вкладке «Я участник».', 'An odd number of participants — you take part in this round too: your card or partner will appear on the “Me as participant” tab.'))}</div>` : ''}
+        ${oddChoice()}
         ${b('start_round', tt('Группа собрана — начать раунд 1', 'Group is ready — start round 1'), 'yellow big', n < 2 ? 'disabled' : '')}`;
       case 'holders': return `<p class="lead" style="margin:0">${esc(tt(`Выбрали карты: ${p.progress.holdersDone} из ${p.progress.holders}`, `Cards chosen: ${p.progress.holdersDone} of ${p.progress.holders}`))}</p>
         ${b('advance', tt('Дальше, не дожидаясь остальных', 'Continue without waiting'), 'light', p.progress.holdersDone ? '' : 'disabled')}<p class="small muted" style="margin:0">${esc(tt('Кто не успел выбрать, станет собеседником.', 'Those who have not chosen become partners.'))}</p>`;
@@ -56,7 +61,8 @@ export async function panel(ctx, id) {
         <div class="row">${b('add_time', tt('+5 минут', '+5 minutes'), 'light')}${b('end_round', tt('Завершить раунд сейчас', 'End the round now'), 'light')}</div>`;
       case 'break': return `<p class="lead" style="margin:0">${esc(tt(`Раунд ${p.round} закончен. Перерыв — сколько нужно.`, `Round ${p.round} is over. Take as long a break as you need.`))}</p>
         ${p.recallAt ? `<p class="small muted" style="margin:0">${esc(tt('Напоминание отправлено', 'Reminder sent'))} ${esc(fmtDate(p.recallAt, { hour: '2-digit', minute: '2-digit' }))}</p>` : ''}
-        <p class="small muted" style="margin:0">${esc(tt(`Сейчас в группе: ${p.members.length}. Опоздавшие могут войти по QR, ушедших можно убрать из списка — перед раундом группа распределится заново.${p.members.length % 2 ? ' Число нечётное — в следующем раунде вы участвуете.' : ''}`, `In the group now: ${p.members.length}. Latecomers can join with the QR code; remove those who left — the group is redistributed before the round.${p.members.length % 2 ? ' Odd number — you take part in the next round.' : ''}`))}</p>
+        <p class="small muted" style="margin:0">${esc(tt(`Сейчас в группе: ${p.members.length}. Опоздавшие могут войти по QR, ушедших можно убрать из списка — перед раундом группа распределится заново.${odd ? (third ? ' Число нечётное — один собеседник войдёт третьим в пару.' : ' Число нечётное — в следующем раунде вы участвуете.') : ''}`, `In the group now: ${p.members.length}. Latecomers can join with the QR code; remove those who left — the group is redistributed before the round.${odd ? (third ? ' Odd number — one partner joins a pair as a third.' : ' Odd number — you take part in the next round.') : ''}`))}</p>
+        ${oddChoice()}
         <div class="row">${b('recall', tt('Позвать всех: «через минуту начинаем»', 'Call everyone: “starting in a minute”'), 'light')}
         ${b('start_round', tt(`Начать раунд ${p.round + 1}`, `Start round ${p.round + 1}`))}</div>
         <p class="small muted" style="margin:0">${esc(tt('В новом раунде роли меняются: собеседники выбирают карты первыми.', 'In the next round roles swap: partners choose cards first.'))}</p>`;
@@ -110,7 +116,7 @@ export async function panel(ctx, id) {
           <section class="card-ui flat stack"><h2 style="margin:0;font-size:1.1rem">${esc(tt(`Участники · ${p.members.length}`, `Participants · ${p.members.length}`))}</h2>
             ${p.members.length ? `<ul class="live-members">${p.members.map((m) => `<li><span>${esc(m.name)}${m.role ? ` <span class="small muted">· ${esc(m.role === 'holder' ? tt('держатель карты', 'card holder') : tt('собеседник', 'partner'))}</span>` : ''}</span>
               ${ended ? '' : `<button class="linkbtn" type="button" data-remove="${m.id}" aria-label="${esc(tt('Убрать из группы', 'Remove from the group'))}: ${esc(m.name)}">${esc(tt('Убрать', 'Remove'))}</button>`}</li>`).join('')}</ul>` : `<p class="muted small">${esc(tt('Пока никого. Покажите QR — люди сканируют его телефоном.', 'Nobody yet. Show the QR code — people scan it with their phones.'))}</p>`}
-            ${ended ? '' : p.facRole ? `<p class="small" style="margin:0">${esc(tt('Вы тоже участвуете в этом раунде — см. вкладку «Я участник».', 'You take part in this round too — see the “Me as participant” tab.'))}</p>` : `<p class="small muted" style="margin:0">${esc(tt('Если участников нечётное число, вы войдёте в раунд сами — на этом телефоне.', 'If the number is odd, you join the round yourself — on this phone.'))}</p>`}</section>
+            ${ended ? '' : p.facRole ? `<p class="small" style="margin:0">${esc(tt('Вы тоже участвуете в этом раунде — см. вкладку «Я участник».', 'You take part in this round too — see the “Me as participant” tab.'))}</p>` : p.oddMode === 'third' ? '' : `<p class="small muted" style="margin:0">${esc(tt('Если участников нечётное число, вы войдёте в раунд сами — на этом телефоне.', 'If the number is odd, you join the round yourself — on this phone.'))}</p>`}</section>
           ${ended ? '' : `<button class="btn danger" type="button" data-act="end">${esc(tt('Завершить встречу', 'End the meeting'))}</button>`}
         </div></div></div>`;
     wire(); runTimer();
@@ -130,6 +136,7 @@ export async function panel(ctx, id) {
       if (a === 'end_round') return act('end_round', {}, tt('Завершить раунд сейчас?', 'End the round now?'));
       act(a);
     }));
+    pb.querySelectorAll('input[name="odd"]').forEach((r) => r.addEventListener('change', () => { if (r.checked) act('odd', { mode: r.value }); }));
     pb.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => act('remove', { memberId: Number(b.dataset.remove) }, tt('Убрать участника из группы?', 'Remove this participant from the group?'))));
     const qr = pb.querySelector('[data-qr]'); if (qr) qr.addEventListener('click', () => showQr(p.slug, p.title, url));
     const lu = pb.querySelector('#lurl'); if (lu) lu.addEventListener('focus', () => lu.select());

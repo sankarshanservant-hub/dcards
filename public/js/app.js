@@ -57,6 +57,7 @@ const routes = [
   [/^\/start\/?$/, pub.start],
   [/^\/join\/?$/, (ctx) => ctx.navigate('/start#join', { replace: true })],
   [/^\/facilitator\/about\/?$/, pub.facilitatorAbout],
+  [/^\/facilitator\/with-app\/?$/, pub.facilitatorWithApp],
   [/^\/curator\/apply\/?$/, pub.curatorApply],
   [/^\/demo\/?$/, acc.demoRoles],
   [/^\/terms\/authors\/?$/, pub.termsAuthors],
@@ -148,6 +149,7 @@ const PARENTS = [
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
+  [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
 ];
 // Панель «домик / Назад» живёт рядом с <main>, а не внутри (23.11.2026): страницы игр перерисовывают свою область целиком,

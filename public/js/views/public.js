@@ -5,6 +5,7 @@ import { SLOGAN, TAGLINE } from '../share.js';
 import { ABOUT_CARDS, ABOUT_FLOW, ABOUT_CLOSING } from '../content.js';
 import { loadTerms, fullHtml } from '../author-terms.js';
 import { session, ic, tileHtml, loading, failed, diceButtonHtml, wireDice } from '../ui.js';
+import { renderBlocks } from '../guide-blocks.js';
 
 const openFromQuery = (cards, openAt) => {
   const sp = new URL(location.href).searchParams;
@@ -249,6 +250,24 @@ export function about(ctx) { ctx.navigate('/start', { replace: true }); }
 export function aboutFlow(ctx) { ctx.navigate('/start#flow', { replace: true }); }
 
 // ---------- «Провести встречу»: что нужно будущему фасилитатору ----------
+// «Dialogue Flow с приложением — вживую и онлайн» (11.12.2026): открытый текст docs/guide/with-app.<язык>.md, для всех.
+export async function facilitatorWithApp(ctx) {
+  loading(ctx.main);
+  let g;
+  try { g = await api(`/api/guides/text/with-app?lang=${lang}`); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  const cta = session.user?.roles.includes('facilitator')
+    ? `<a class="btn yellow" href="${u('/facilitator')}">${esc(tt('В кабинет фасилитатора', 'To the facilitator space'))}</a>`
+    : `<a class="btn yellow" href="${u('/facilitator/about')}">${esc(tt('Как стать фасилитатором', 'How to become a facilitator'))}</a>`;
+  ctx.main.innerHTML = `<article class="wrap page narrow stack guide-page">
+    <div class="page-head"><h1>${esc(g.title)}</h1></div>
+    ${renderBlocks(g.intro)}
+    <nav class="toc small" aria-label="${esc(tt('Оглавление', 'Contents'))}"><ol>${g.chapters.map((c, i) => `<li><a href="#wa-${i + 1}" data-toc="${i + 1}">${esc(c.title.replace(/^\d+\.\s*/, ''))}</a></li>`).join('')}</ol></nav>
+    ${g.chapters.map((c, i) => `<section aria-labelledby="wa-${i + 1}"><h2 id="wa-${i + 1}">${esc(c.title)}</h2>${renderBlocks(c.blocks)}</section>`).join('')}
+    <div>${cta}</div></article>`;
+  ctx.main.querySelectorAll('[data-toc]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const h = ctx.main.querySelector(`#wa-${a.dataset.toc}`); if (h) h.scrollIntoView({ block: 'start' }); }));
+}
+
 export async function facilitatorAbout(ctx) {
   // Этап пути (05.12.2026): кнопка ведёт к подготовке, продолжает её или показывает статус заявки; вход — только при начале.
   let stage = null; let isFac = false;
@@ -288,7 +307,7 @@ export async function facilitatorAbout(ctx) {
   ];
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <div class="page-head"><h1>${esc(tt('Как провести встречу Dialogue Flow', 'How to host a Dialogue Flow meeting'))}</h1>
-      <p class="sub fa-sub" style="margin:0">${esc(tt('В руководстве описан формат живых встреч. Однако те же принципы можно применять онлайн.', 'The guide describes the format of live meetings. However, the same principles can be applied online.'))}</p></div>
+      <p class="sub fa-sub" style="margin:0">${esc(tt('В руководстве описан формат живых встреч. Однако те же принципы можно применять онлайн.', 'The guide describes the format of live meetings. However, the same principles can be applied online.'))} <a href="${u('/facilitator/with-app')}">${esc(tt('Как провести встречу с приложением — вживую и онлайн', 'How to host a meeting with the app — in person and online'))}</a></p></div>
     <p class="lead" style="margin:0">${esc(tt('Соберите людей для живого диалога. Участники выбирают карты и беседуют в парах. Карты помогают начать разговор, а дальше он развивается свободно.', 'Bring people together for a living dialogue. Participants choose cards and talk in pairs. The cards help start the conversation, and then it develops freely.'))}</p>
     <p class="callout">${esc(tt('Опыт проведения встреч не нужен', 'No experience of hosting meetings is needed'))}</p>
     ${extra}
