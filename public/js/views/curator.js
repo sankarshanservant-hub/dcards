@@ -4,7 +4,7 @@ import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, WORK_STATUS, statusPill, demoPill, ic } from '../ui.js';
 import { historyRow } from './artist.js';
 import * as rui from '../reasons-ui.js';
-import { downloadHtml } from './author-guide.js';
+import { downloadHtml, wireGuideActions } from './author-guide.js';
 
 export async function queue(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Раздел кураторов.', 'Curators’ section.'));
@@ -43,6 +43,7 @@ export async function queue(ctx) {
           <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? tt('решение', 'decided') : tt('обновлено', 'updated'))} ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
       : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
   </div>`;
+  wireGuideActions(ctx.main); // «Скачать PDF» гайда: на iPhone в приложении — меню «Поделиться»
   // «Истории»: новых на проверку + историй с жалобами (общий серверный счёт)
   api('/api/curation/stories/counts').then((c) => { const b = ctx.main.querySelector('[data-st-count]'); const n = (c.new || 0) + (c.complaints || 0); if (b && n) { b.hidden = false; b.textContent = String(n); } }).catch(() => {});
 }

@@ -6,6 +6,7 @@ import { QUESTION_FORMATS } from '../content.js';
 import { openViewer, icons } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timeline, stepsBar, ic, showQr, refreshSession } from '../ui.js';
 import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
+import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
 const tzCity = (tz) => String(tz).split('/').pop().replace(/_/g, ' ');
@@ -100,22 +101,24 @@ const QUESTIONS_PDF = {
   white: { url: '/guide/questions-white.pdf', file: 'Вопросы для встречи — белый фон.pdf' },
   black: { url: '/guide/questions-black.pdf', file: 'Вопросы для встречи — чёрный фон.pdf' },
 };
+const qdl = (q) => pdfDownloadHtml(u(q.url), q.file, tt('Скачать PDF', 'Download PDF'), 'btn yellow');
 function questionsBox() {
   const bg = ['white', 'black'].includes(storage.get('dc_q_bg')) ? storage.get('dc_q_bg') : 'white';
   const q = QUESTIONS_PDF[bg];
-  // Скачивание — обычной ссылкой; при слиянии сюда подключается общий помощник PDF для iPhone (public/js/pdf-download.js).
+  // Скачивание — общий помощник PDF (на iPhone в установленном приложении — меню «Поделиться» → «Сохранить в Файлы»).
   return `<section class="card-ui flat stack fac-q" aria-labelledby="fq-h"><h2 id="fq-h" style="margin:0">${esc(tt('Вопросы для встречи', 'Questions for the meeting'))}</h2>
       <div class="guide-view" role="group" aria-label="${esc(tt('Фон', 'Background'))}">
         <button type="button" data-qbg="white" aria-pressed="${bg === 'white'}">${esc(tt('Белый фон', 'White background'))}</button><button type="button" data-qbg="black" aria-pressed="${bg === 'black'}">${esc(tt('Чёрный фон', 'Black background'))}</button></div>
-      <div><a class="btn yellow" data-qdl href="${u(q.url)}" download="${esc(q.file)}">${esc(tt('Скачать PDF', 'Download PDF'))}</a></div></section>`;
+      <div data-qdl-wrap>${qdl(q)}</div></section>`;
 }
 function wireQuestionsBox(root) {
   const box = root.querySelector('.fac-q'); if (!box) return;
-  const dl = box.querySelector('[data-qdl]');
+  const wrap = box.querySelector('[data-qdl-wrap]');
+  wirePdfDownloads(wrap);
   box.querySelectorAll('[data-qbg]').forEach((b) => b.addEventListener('click', () => {
     const bg = b.dataset.qbg; storage.set('dc_q_bg', bg);
     box.querySelectorAll('[data-qbg]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.qbg === bg)));
-    dl.href = u(QUESTIONS_PDF[bg].url); dl.setAttribute('download', QUESTIONS_PDF[bg].file);
+    wrap.innerHTML = qdl(QUESTIONS_PDF[bg]); wirePdfDownloads(wrap); // помощник запоминает адрес — ссылку создаём заново
   }));
 }
 
