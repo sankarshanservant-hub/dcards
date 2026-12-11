@@ -130,6 +130,13 @@ function bind(consent, links) {
       .run(consent.user_id, consent.edition_id, consent.lang, consent.accepted_at, consent.text_hash, consent.purpose, consent.target, l.submissionId || null, l.workId || null, l.versionId || null, l.cardId || null, now);
   });
 }
+/** Следующая работа той же подачи (отправка по одному файлу): запись согласия — копия согласия этой подачи. */
+function bindMore(submissionId, l) {
+  const c = db.prepare('SELECT * FROM terms_consents WHERE submission_id = ? AND used_at IS NOT NULL ORDER BY id LIMIT 1').get(submissionId);
+  if (!c) return; // подача по прежним условиям — отдельной записи согласия нет
+  db.prepare('INSERT INTO terms_consents (user_id, edition_id, lang, accepted_at, text_hash, purpose, target, submission_id, work_id, work_version_id, card_id, used_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(c.user_id, c.edition_id, c.lang, c.accepted_at, c.text_hash, c.purpose, c.target, submissionId, l.workId || null, l.versionId || null, null, new Date().toISOString());
+}
 /** Согласия автора — для кабинета: какая редакция, когда, к какой работе. */
 function mine(userId) {
   return db.prepare(`SELECT c.*, e.version, e.title, e.published_at FROM terms_consents c JOIN terms_editions e ON e.id = c.edition_id
@@ -143,4 +150,4 @@ function editionText(id, user, isAdmin) {
   return null;
 }
 
-module.exports = { DOC, VERSION, SHORT, active, current, forReader, publish, accept, check, bind, mine, editionText, drafts, byId };
+module.exports = { DOC, VERSION, SHORT, active, current, forReader, publish, accept, check, bind, bindMore, mine, editionText, drafts, byId };

@@ -413,7 +413,7 @@ r.post('/api/registrations/:token/cancel', (req, res) => { const r0 = meetings.c
 r.get('/api/artist/works', auth.requireUser, (req, res) => res.json({ works: works.myWorks(req.user.id), cards: works.myCards(req.user.id), criteria: works.criteriaList() }));
 r.post('/api/artist/works', auth.requireUser, artistUpload.array('images', 20), wrap(async (req, res) => {
   const notes = [].concat(req.body.notes || []);
-  const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, consentId: req.body.consentId });
+  const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, part: req.body.part, consentId: req.body.consentId });
   if (!result.error) auth.grant(req.user.id, 'artist');
   // необязательная история создания к каждой карте (по порядку файлов) — хранится у работы, публична только после публикации карты
   if (!result.error && !result.repeated && !(result.failed && result.failed.length)) { const st = [].concat(req.body.stories || []); if (st.some((x) => String(x || '').trim())) safe(() => stories.attachToWorks(req.user, result.ids, st)); }

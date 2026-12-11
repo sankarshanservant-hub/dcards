@@ -6,6 +6,8 @@
 // (recommended_at; статус для показа — recommended). В галерею работа попадает только по решению администратора.
 // Возврат и отклонение куратор делает сам, без подтверждения администратора.
 const { demoWhere } = require('./demo-scope');
+const fs = require('fs');
+const path = require('path');
 const db = require('./db');
 const terms = require('./terms');
 const config = require('./config');
@@ -107,18 +109,78 @@ function workOut(w, { full = false } = {}) {
 }
 
 // ---------- автор ----------
-/** Отправка: одна или несколько работ, у каждой — свой статус. */
-async function submit(artist, files, { termsAccepted, termsVersion, notes = [], clientKey = '', consentId = null }) {
+// Отправка по частям (11.12.2026). Раньше все файлы уходили одним запросом, и сервер отвечал только после обработки всех:
+// на медленной связи или с несколькими большими PNG ответ приходил поздно или не приходил вовсе, автор нажимал «Повторить»,
+// и повтор, пришедший, пока первый запрос ещё обрабатывался, не находил подачу по ключу (она записывалась в конце) — снова
+// обрабатывал все файлы и падал на уникальном ключе. Теперь форма отправляет файлы по одному: ключ подачи + номер части.
+// Первая часть создаёт подачу (и использует согласие), следующие добавляют в неё работы; повтор части возвращает уже
+// созданную работу; одновременный повтор той же части ждёт первый запрос, а не обрабатывает файл второй раз.
+const inflight = new Map(); // `${artistId}:${key}:${part}` → Promise результата
+const removeFiles = (img) => { for (const [d, f] of [['full', img.full], ['thumb', img.thumb], ['originals', img.original]]) { try { fs.unlinkSync(path.join(config.mediaDir, 'works', d, f)); } catch { /* уже нет */ } } };
+const subByKey = (artistId, key) => db.prepare('SELECT * FROM submissions WHERE artist_id = ? AND client_key = ?').get(artistId, key);
+const workOfPart = (subId, part) => db.prepare('SELECT id FROM works WHERE submission_id = ? AND client_part = ?').get(subId, part);
+
+/** Отправка: одна или несколько работ, у каждой — свой статус. part (0…999) — номер файла в подаче при отправке по одному. */
+async function submit(artist, files, opts) {
+  const key = String(opts.clientKey || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || null;
+  const part = opts.part === undefined || opts.part === null || opts.part === '' ? null : (/^\d{1,3}$/.test(String(opts.part)) ? Number(opts.part) : NaN);
+  if (Number.isNaN(part) || (part !== null && (!key || files.length !== 1))) return { error: 'bad_request' };
+  if (part === null) return submitBatch(artist, files, { ...opts, key });
+  const id = `${artist.id}:${key}:${part}`;
+  if (inflight.has(id)) { const r = await inflight.get(id); return r.error ? r : { ...r, repeated: true }; }
+  const p = submitPart(artist, files[0], { ...opts, key, part });
+  inflight.set(id, p);
+  try { return await p; } finally { inflight.delete(id); }
+}
+
+async function submitPart(artist, file, { termsAccepted, termsVersion, notes = [], consentId = null, key, part }) {
+  let sub = subByKey(artist.id, key);
+  if (sub) { const w = workOfPart(sub.id, part); if (w) return { ids: [w.id], failed: [], repeated: true }; }
+  let consent = null;
+  if (!sub) {
+    if (terms.active()) { const c = terms.check(artist, consentId, 'submit'); if (c.error) return c; consent = c.consent; }
+    else if (!termsAccepted || termsVersion !== config.termsVersion) return { error: 'terms_required' };
+    if (!authorGuide.canSubmit(artist.id)) return { error: 'criteria_required', progress: authorGuide.progress(artist.id) };
+  }
+  const bad = await authorImage.checkAll([file]);
+  if (bad.length) return { error: bad[0].error, file: bad[0].name, width: bad[0].width, height: bad[0].height, bad };
+  let img;
+  try { img = await cards.processImage(file.buffer, file.originalname, 'works'); } catch { return { error: 'bad_images', failed: [file.originalname] }; }
+  // запись — одной транзакцией: подачу и работу могли создать за время обработки (повтор с другого запроса)
+  const r = db.transaction(() => {
+    sub = subByKey(artist.id, key);
+    let first = false;
+    if (!sub) {
+      if (consent) { const c = terms.check(artist, consent.id, 'submit'); if (c.error) return c; }
+      const ed = consent ? terms.byId(consent.edition_id) : null;
+      const ins = db.prepare('INSERT INTO submissions (artist_id, terms_version, terms_accepted_at, is_demo, client_key) VALUES (?, ?, ?, ?, ?)')
+        .run(artist.id, ed ? `${ed.doc}-${ed.version}-${ed.lang}` : termsVersion, consent ? consent.accepted_at : new Date().toISOString(), artist.is_demo ? 1 : 0, key);
+      sub = db.prepare('SELECT * FROM submissions WHERE id = ?').get(ins.lastInsertRowid); first = true;
+    } else {
+      const w = workOfPart(sub.id, part); if (w) return { ids: [w.id], failed: [], repeated: true, dup: true };
+    }
+    const w = db.prepare('INSERT INTO works (submission_id, artist_id, is_demo, client_part) VALUES (?, ?, ?, ?)').run(sub.id, artist.id, artist.is_demo ? 1 : 0, part);
+    const v = db.prepare('INSERT INTO work_versions (work_id, n, image_full, image_thumb, image_original, width, height, note) VALUES (?, 1, ?, ?, ?, ?, ?, ?)')
+      .run(w.lastInsertRowid, img.full, img.thumb, img.original, img.width, img.height, String(notes[0] || '').slice(0, 500));
+    q.log.run(w.lastInsertRowid, 1, artist.id, 'submitted', '[]', '', null, null);
+    const link = { submissionId: Number(sub.id), workId: Number(w.lastInsertRowid), versionId: Number(v.lastInsertRowid) };
+    // согласие — одна галочка на подачу, запись на каждую работу (как при отправке одним запросом)
+    if (first && consent) terms.bind(consent, [link]);
+    else if (!first) terms.bindMore(sub.id, link);
+    return { ids: [Number(w.lastInsertRowid)], failed: [] };
+  })();
+  if (r.error || r.dup) { removeFiles(img); if (r.dup) delete r.dup; }
+  return r;
+}
+
+async function submitBatch(artist, files, { termsAccepted, termsVersion, notes = [], consentId = null, key }) {
   // новая редакция соглашения (опубликована администрацией) — согласие по отдельной записи; иначе — прежние условия
   let consent = null;
-  if (terms.active()) { const c = terms.check(artist, consentId, 'submit'); if (c.error && !clientKey) return c; consent = c.consent || null; }
+  if (terms.active()) { const c = terms.check(artist, consentId, 'submit'); if (c.error && !key) return c; consent = c.consent || null; }
   else if (!termsAccepted || termsVersion !== config.termsVersion) return { error: 'terms_required' };
-  const key = String(clientKey || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || null;
+  const repeat = () => { const prev = key && subByKey(artist.id, key); return prev ? { ids: db.prepare('SELECT id FROM works WHERE submission_id = ? ORDER BY id').all(prev.id).map((x) => x.id), failed: [], repeated: true } : null; };
   // повтор той же отправки (связь оборвалась после того, как сервер её принял) — возвращаем уже созданные работы
-  if (key) {
-    const prev = db.prepare('SELECT id FROM submissions WHERE artist_id = ? AND client_key = ?').get(artist.id, key);
-    if (prev) return { ids: db.prepare('SELECT id FROM works WHERE submission_id = ? ORDER BY id').all(prev.id).map((x) => x.id), failed: [], repeated: true };
-  }
+  const prev = repeat(); if (prev) return prev;
   if (terms.active() && !consent) return { error: 'terms_required' };
   if (!files.length) return { error: 'no_images' };
   // первая подача — после прочтения всех разделов «Кратких критериев»; дальше ознакомление не сбрасывается
@@ -135,6 +197,8 @@ async function submit(artist, files, { termsAccepted, termsVersion, notes = [], 
   }
   if (!processed.length) return { error: 'bad_images', failed };
   const ids = db.transaction(() => {
+    // тот же ключ мог записать параллельный запрос, пока шла обработка
+    const again = repeat(); if (again) return again;
     const ed = consent ? terms.byId(consent.edition_id) : null;
     const sub = db.prepare('INSERT INTO submissions (artist_id, terms_version, terms_accepted_at, is_demo, client_key) VALUES (?, ?, ?, ?, ?)')
       .run(artist.id, ed ? `${ed.doc}-${ed.version}-${ed.lang}` : termsVersion, consent ? consent.accepted_at : new Date().toISOString(), artist.is_demo ? 1 : 0, key);
@@ -149,6 +213,7 @@ async function submit(artist, files, { termsAccepted, termsVersion, notes = [], 
     if (consent) terms.bind(consent, links); // согласие — к фактически отправленным файлам
     return out;
   })();
+  if (!Array.isArray(ids)) { processed.forEach(({ img }) => removeFiles(img)); return ids; }
   return { ids, failed };
 }
 
