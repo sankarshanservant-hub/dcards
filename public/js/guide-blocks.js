@@ -1,7 +1,9 @@
-// Блоки открытых текстов для фасилитаторов (server/guide-texts.js) → HTML. Текст сначала экранируется, потом **жирное** → <b>.
-import { esc } from './util.js';
+// Блоки открытых текстов для фасилитаторов (server/guide-texts.js) → HTML. Текст сначала экранируется, потом **жирное** → <b>,
+// [текст](/путь) → ссылка внутри приложения (только свой путь: латиница, цифры, «/», «-», «_», «#»; адрес — через u()).
+import { esc, u } from './util.js';
 
-const inline = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+const inline = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+  .replace(/\[([^\]]+)\]\((\/[a-z0-9/_#-]*)\)/g, (_, text, href) => `<a href="${u(href)}">${text}</a>`);
 
 export function renderBlocks(blocks) {
   let html = ''; let list = null;

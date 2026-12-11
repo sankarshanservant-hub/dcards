@@ -12,17 +12,17 @@ happen by themselves.
 
 - An ordinary talk with a stranger stops at facts: name, city, job. There is no reason to go deeper. Dialogue Flow gives one.
 - It is not a game, a training or therapy. The goal is the conditions for a real conversation, not a result known in advance.
-- A card is not a topic. It helps to start, and within a few minutes the conversation usually moves to what matters to the
+- A card is not the only topic. It helps to start, and within a few minutes the conversation usually moves to what matters to the
   people. That is the point.
-- Flow is the moment when a conversation stops needing effort. You cannot make it appear; you can avoid getting in its way.
-- People take away not conclusions but an experience: they can be heard, and it is safe to talk about what matters.
+- Flow is the moment when a conversation stops needing effort. You cannot make it appear; you can only avoid getting in its way.
+- People take away not conclusions but an experience: they were heard, and it is safe to talk about what matters.
 
 ## 2. Principles
 
-1. **A card is a mirror.** It has no correct meaning: what a person sees in it is what it means.
+1. **A card is a mirror.** It has no correct meaning: what a person sees in it is what is true right now.
 2. **A card is a start, not a topic.** If the conversation has moved away from the card, do not bring it back.
 3. **Flow matters more than the script.** Questions help to begin; they do not set the route.
-4. **Questions are beacons.** When the conversation goes by itself, they are not needed; at a pause, open the next one.
+4. **Questions are beacons.** If the conversation goes by itself, they are not needed; if a pause comes, you can ask a question from the list.
 5. **There are no right answers.** No grades, no winners, no one who is "bad at talking".
 6. **A pause is part of the conversation.** Do not rescue the silence: the important thing is often said after it.
 7. **Sincerity matters more than eloquence.**
@@ -33,7 +33,7 @@ happen by themselves.
 ## 3. The facilitator's role
 
 - You are not the main person at the meeting. Your job is to hold the space, not to lead people to a result.
-- People read safety from your behaviour, not from the words "it is safe here": whether you interrupt, hurry or judge.
+- People read safety not from the words "it is safe here" but from your behaviour: whether you interrupt, hurry or judge.
 - Do not be the most interesting person in the room: no stories of your own, no advice, no conclusions for the participants.
 - Presence is the quality of your attention, not the number of your words.
 - Trust the process: people need less help than it seems. Do not step in too early.
@@ -52,11 +52,13 @@ happen by themselves.
 - The chosen card is taken where the other half of the group cannot see it. If it cannot be fully hidden, that is fine: ease
   matters more.
 - Prepare yourself: put your phone away, take a few calm breaths, turn your attention to people.
+- If you use the app instead of a physical deck, it has everything you need — the deck, questions, timer, signal.
+  There is a separate guide for this format: [Dialogue Flow with the app](/facilitator/with-app).
 
 ## 5. The meeting script
 
-**Welcoming guests.** Come early. Greet people, help them settle in, do not rush to instructions. A separate round of
-introductions is not needed.
+**Welcoming guests.** Come early. Greet people, help them settle in, do not rush with instructions. A separate round of
+introductions is optional (especially when there are many people).
 
 **Welcome — short, not a lecture.** First why, then how. For example: "The cards here do not predict or explain — they help a
 conversation begin. The most valuable thing today is not the right interpretation but a real meeting of two people."
@@ -74,7 +76,7 @@ Structure: two rounds of 30 minutes with a break.
    place. There is no right way to choose. Impressions stay private for now.
 3. The second half, one by one, chooses from the cards already chosen, without knowing whose they are.
 
-**Pairs.** Hold up a card: "Who chose this card first?" — the partners meet each other's eyes. Do not rush this moment. Pairs
+**Pairs.** Hold up a card: "Who chose this card?" — the partners meet each other's eyes. Do not rush this moment. Pairs
 choose where to sit. Each person has a question card.
 
 **Conversation (30 minutes).**
@@ -115,7 +117,7 @@ First check whether you need to step in at all. Usually you do not.
 | The conversation moved away from the card | That is the idea. Do not bring it back |
 | A long pause | Do not step in because of silence. Your discomfort is not necessarily theirs |
 | The conversation ended quickly | Ask whether it is finished. Yes — respect it; lost — the next question or a detail of the card |
-| Disagreement | Disagreement is normal. If safety is gone, come over without judging: "It's got harder to hear each other. Shall we go back to curiosity?" |
+| Disagreement | Disagreement is normal. If safety is gone, come over without judging: "If it has got harder to hear each other, you can go back to the card or change the subject." |
 | Uncomfortable with the partner | That is normal; in 30 minutes there is a new pair. Disrespect or threat — step in at once |
 | Tears | Not "don't cry". Bring tissues and water, stay nearby. The person decides whether to go on or pause |
 | Does not want to answer | It is their right. Remind everyone that it is voluntary |
