@@ -11,13 +11,14 @@ if (config.smtpUrl) {
 
 const insert = db.prepare('INSERT INTO outbox (to_email, subject, body, status, error) VALUES (?, ?, ?, ?, ?)');
 
-async function send(to, subject, body) {
+/** html — необязательная HTML-версия письма (кнопка); текстовая версия уходит всегда. */
+async function send(to, subject, body, html) {
   if (!transport) {
     insert.run(to, subject, body, 'demo', null);
     return { sent: false, demo: true, subject, body };
   }
   try {
-    await transport.sendMail({ from: config.mailFrom, to, subject, text: body });
+    await transport.sendMail({ from: config.mailFrom, to, subject, text: body, ...(html ? { html } : {}) });
     insert.run(to, subject, body, 'sent', null);
     return { sent: true, demo: false, subject };
   } catch (e) {

@@ -26,6 +26,7 @@ import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
 import * as ag from './views/author-guide.js';
+import { inviteCurator } from './views/invite.js';
 
 const main = document.getElementById('app');
 let renderToken = 0;
@@ -58,6 +59,7 @@ const routes = [
   [/^\/facilitator\/about\/?$/, pub.facilitatorAbout],
   [/^\/facilitator\/with-app\/?$/, pub.facilitatorWithApp],
   [/^\/curator\/apply\/?$/, pub.curatorApply],
+  [/^\/invite\/curator\/?$/, inviteCurator],
   [/^\/demo\/?$/, acc.demoRoles],
   [/^\/terms\/authors\/?$/, pub.termsAuthors],
   [/^\/terms\/authors\/(\d+)\/?$/, pub.termsAuthors],
@@ -108,7 +110,7 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
+  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
