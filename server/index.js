@@ -648,6 +648,19 @@ r.get('/api/chats/:room/media/:kind(full|thumb)/:file', auth.requireUser, roomGu
 
 // ---------- фасилитатор: подборки ----------
 const fac = auth.requireRole('facilitator');
+// «Вопросы для встречи» (11.12.2026): два PDF — на белом и на чёрном фоне; только фасилитаторам (и администрации).
+// Вариант — из закрытого списка, путь к файлу из адреса не собирается.
+const QUESTIONS_PDF = {
+  white: { file: path.join(__dirname, 'data', 'questions-white.pdf'), ascii: 'Dialogue_Flow_Questions_white.pdf', name: 'Вопросы для встречи — белый фон.pdf' },
+  black: { file: path.join(__dirname, 'data', 'questions-black.pdf'), ascii: 'Dialogue_Flow_Questions_black.pdf', name: 'Вопросы для встречи — чёрный фон.pdf' },
+};
+r.get('/guide/questions-:bg(white|black).pdf', fac, (req, res) => {
+  const q = QUESTIONS_PDF[req.params.bg];
+  res.set('Cache-Control', 'private, no-cache');
+  res.set('Content-Disposition', `attachment; filename="${q.ascii}"; filename*=UTF-8''${encodeURIComponent(q.name)}`);
+  res.type('application/pdf');
+  res.sendFile(q.file);
+});
 const ownsCollection = (req, id) => collections.ownerOf(id) === req.user.id || (req.has('admin') && (!req.user.is_demo || isDemoRow('collections', 'id', id)));
 r.get('/api/collections', fac, (req, res) => res.json({
   collections: collections.listAll(req.has('admin') ? null : req.user.id).filter((c) => (req.user.is_demo ? c.isDemo : !c.isDemo || req.showDemo)), baseUrl: site.shareUrl(),

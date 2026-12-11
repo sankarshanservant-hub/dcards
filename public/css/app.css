@@ -656,8 +656,12 @@ body.has-choice-bar .demo-pill { bottom: calc(96px + var(--safe-b)); }
 .fs legend { font: 700 1rem var(--font-head); padding: 0 6px; }
 .date-pick { display: grid; gap: 8px; }
 .date-btn { justify-content: flex-start; min-width: 220px; }
-.date-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.date-native.shown { position: static; width: auto; height: auto; opacity: 1; pointer-events: auto; }
+/* F3 11.12: поле даты — прозрачным слоем поверх кнопки, касание открывает системный календарь (iPhone тоже) */
+.date-btn-wrap { position: relative; display: inline-flex; align-self: flex-start; }
+.date-native { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 16px; z-index: 1; -webkit-appearance: none; appearance: none; background: transparent; color: transparent; }
+.date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.date-btn-wrap:has(.date-native:focus-visible) .date-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .date-btn-wrap:hover .date-btn { border-color: var(--accent); } }
 .map-box { flex: 1; min-height: 320px; margin: 0 16px 8px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-3); }
 .more-menu { position: relative; }
 .more-menu > summary { list-style: none; } .more-menu > summary::-webkit-details-marker { display: none; }
@@ -2216,3 +2220,12 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .guide-view button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .guide-page h2 { margin: 28px 0 8px; }
 .guide-page h4 { margin: 18px 0 6px; }
+
+/* ===== F3 11.12: кабинет фасилитатора и встречи ===== */
+.fac-noprint { white-space: normal; text-align: left; height: auto; min-height: 36px; }
+.fac-q .guide-view { align-self: flex-start; }
+.pr-count .stepper { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
+.pr-count .stepper .btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; font-size: 1.3rem; line-height: 1; }
+.pr-count .stepper input { width: 5.5em; text-align: center; font-size: 16px; }
+#print-box { scroll-margin-top: 80px; }
+.pr-count > span { font-weight: 600; }
