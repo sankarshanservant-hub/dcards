@@ -25,7 +25,6 @@ import * as msgs from './views/messages.js';
 import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
-import * as rsn from './reasons-ui.js';
 import * as ag from './views/author-guide.js';
 
 const main = document.getElementById('app');
@@ -74,7 +73,7 @@ const routes = [
   [/^\/me\/?$/, acc.profile],
   [/^\/artist\/?$/, artist.cabinet],
   [/^\/artist\/about\/?$/, artist.about],
-  [/^\/artist\/reasons\/?$/, rsn.page],
+  [/^\/artist\/reasons\/?$/, (ctx) => ctx.navigate('/artist/guide/criteria' + location.hash, { replace: true })], // справочник причин перенесён в список выбора (11.12.2026)
   [/^\/artist\/criteria\/?$/, ag.criteria],
   [/^\/artist\/guide\/?$/, ag.guide],
   [/^\/artist\/submit\/?$/, artist.submit],
