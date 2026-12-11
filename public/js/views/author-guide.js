@@ -7,6 +7,7 @@ import { lang } from '../i18n.js';
 import { session, loading, failed } from '../ui.js';
 import { icons } from '../viewer.js';
 import { resumeHtml } from '../submit-state.js';
+import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 
 export const DOCX_URL = '/guide/authors.docx'; // адрес работает, кнопкой не предлагается (07.12.2026)
 export const PDF_URL = '/guide/authors.pdf';
@@ -16,10 +17,15 @@ const para = (p) => (p.startsWith('• ') ? `<li>${esc(p.slice(2))}</li>` : p.st
 const bodyHtml = (ps) => { let h = ''; let list = []; const flush = () => { if (list.length) { h += `<ul>${list.join('')}</ul>`; list = []; } };
   for (const p of ps) { if (p.startsWith('• ')) list.push(para(p)); else { flush(); h += para(p); } } flush(); return h; };
 
-/** «Скачать гайд» — утверждённый PDF (07.12.2026); жёлтый контур. */
-const dlButton = () => `<a class="btn y-line sm" href="${u(PDF_URL)}" download="Dialogue_Cards_Author_Guide_RU.pdf" data-dl-guide>${esc(tt('Скачать гайд', 'Download the guide'))}</a>`;
-/** Верх раздела (шаг 2 подачи и краткие критерии): «Открыть гайд» (веб-версия) и «Скачать гайд» в ряд, под ними — пояснение. */
-export const downloadHtml = () => `<div class="ag-dl"><div class="ag-btns"><a class="btn yellow sm" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Открыть гайд', 'Open the guide'))}</a>${dlButton()}</div>
+const PDF_NAME = 'Dialogue_Cards_Author_Guide_RU.pdf';
+/** «Скачать PDF» — утверждённый PDF (11.12.2026: на iPhone в установленном приложении — через «Поделиться» → «Сохранить в Файлы»). */
+const dlButton = () => pdfDownloadHtml(u(PDF_URL), PDF_NAME, tt('Скачать PDF', 'Download PDF'));
+/** Два действия с гайдом (11.12.2026): «Открыть гайд» — наша страница чтения (стрелка назад и домик), «Скачать PDF». */
+export const guideActionsHtml = () => `<div class="ag-btns"><a class="btn yellow sm" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Открыть гайд', 'Open the guide'))}</a>${dlButton()}</div>`;
+/** Подключить скачивание PDF (iPhone) в контейнере root. */
+export const wireGuideActions = (root) => wirePdfDownloads(root);
+/** Верх раздела (шаг 2 подачи и краткие критерии): «Открыть гайд» и «Скачать PDF» в ряд, под ними — пояснение. */
+export const downloadHtml = () => `<div class="ag-dl">${guideActionsHtml()}
   <p class="small" style="margin:0">${esc(tt('Рекомендуем прочитать полный гайд. В нём есть подробные объяснения и примеры.', 'We recommend reading the full guide. It has detailed explanations and examples.'))}${lang === 'en' ? ' <span class="muted">(in Russian)</span>' : ''}</p></div>`;
 /** В самом полном гайде — возврат к подаче (если она начата), скачивание и переход к кратким критериям. */
 const guideTopHtml = () => `<div class="ag-dl"><div class="ag-btns">${resumeHtml()}${dlButton()}<a class="btn light sm" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div></div>`;
@@ -90,43 +96,85 @@ export async function criteria(ctx) {
       <p class="muted" style="margin:0">${esc(tt('Можно предлагать работу в коллекцию. Разделы остаются здесь — к ним можно вернуться в любой момент.', 'You can now suggest a work for the collection. The sections stay here — come back to them any time.'))}</p>
       <div><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить работу', 'Suggest a work'))}</a></div></section>` : '';
   };
+  wireGuideActions(ctx.main);
   mountSections(ctx.main.querySelector('#secs'), d, { onChange: drawAfter });
   drawAfter(p);
   const h = /^#c-([a-z]+)$/.exec(location.hash); if (h) { const det = ctx.main.querySelector(`#c-${h[1]}`); if (det) { det.open = true; requestAnimationFrame(() => det.scrollIntoView({ block: 'start' })); } }
 }
 
 // ---------- полный гайд ----------
-export async function guide(ctx) {
-  loading(ctx.main);
-  let g;
-  try { g = await api('/api/author/guide'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
-  if (!ctx.alive()) return;
-  const parts = g.blocks.filter((b) => b.t === 'h2');
+// Якоря частей (11.12.2026): #part-1 … #part-3 — то же, что #g-1 … #g-3; критерии — #g-2-1 … #g-2-9 (на них ведут причины решений).
+const PART_ALIAS = /^part-([1-3])$/;
+function blocksHtml(blocks, parts) {
   let html = ''; let list = [];
   const flush = () => { if (list.length) { html += `<ul class="ag-list">${list.join('')}</ul>`; list = []; } };
   const idAttr = (b) => (b.id ? ` id="${esc(b.id)}" tabindex="-1"` : '');
-  for (const b of g.blocks) {
+  for (const b of blocks) {
     if (b.t === 'li') { list.push(`<li>${esc(b.text)}</li>`); continue; }
     flush();
     if (b.t === 'title') html += `<h1 class="ag-title">${esc(b.text)}</h1>`;
     else if (b.t === 'toc') html += `<nav class="toc ag-toc" aria-label="${esc(tt('Содержание', 'Contents'))}"><b>${esc(tt('Содержание', 'Contents'))}</b><ol>${parts.map((x) => `<li><a href="#${esc(x.id)}" data-anchor="${esc(x.id)}">${esc(x.text)}</a></li>`).join('')}</ol></nav>`;
-    else if (b.t === 'h2') html += `<h2 class="ag-part"${idAttr(b)}>${esc(b.text)}</h2>`;
+    else if (b.t === 'h2') { const m = /^g-([1-3])$/.exec(b.id || ''); html += `${m ? `<span class="ag-alias" id="part-${m[1]}"></span>` : ''}<h2 class="ag-part"${idAttr(b)}>${esc(b.text)}</h2>`; }
     else if (b.t === 'h3') html += `<h3${idAttr(b)}>${esc(b.text)}</h3>`;
     else if (b.t === 'h4') html += `<h4${idAttr(b)}>${esc(b.text)}</h4>`;
     else if (b.t === 'h5') html += `<h5>${esc(b.text)}</h5>`;
     else if (b.t === 'img') html += `<figure class="ag-fig"><img src="${u('/guide/authors/ship.jpg')}" alt="${esc(tt('Карта «Корабль в офисе»', 'The card “A ship in the office”'))}" loading="lazy"></figure>`;
     else if (b.t === 'workshops') html += `<p class="ag-cta"><a class="btn yellow" href="${u('/workshops')}">${esc(tt('Хочу на онлайн занятие', 'I want to join an online workshop'))}</a></p>`;
     else if (b.t === 'submit') html += `<div class="ag-cta"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Предложить работу', 'Suggest a work'))}</a>
-      <p class="small muted" style="margin:0">${esc(tt('Решение кураторов появится в кабинете автора, в «Моих работах». Если включены уведомления, о решении придёт сообщение.', 'The curators’ decision will appear in the author space, under “My works”. If notifications are on, you will get a message about it.'))}</p></div>`;
+      <p class="small muted" style="margin:0">${esc(tt('Статус работы появится в кабинете автора.', 'The status of the work will appear in the author space.'))}</p></div>`;
     else html += `<p>${esc(b.text)}</p>`;
   }
   flush();
+  return html;
+}
+/** Переход по якорю после отрисовки (в том числе из причины решения куратора), с учётом закреплённой шапки. */
+function wireAnchors(ctx) {
+  const go = (id, smooth) => {
+    const m = PART_ALIAS.exec(id || ''); if (m) id = `g-${m[1]}`;
+    const el = id && ctx.main.querySelector('#' + CSS.escape(id));
+    if (el) { el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }); el.focus({ preventScroll: true }); }
+  };
+  ctx.main.querySelectorAll('[data-anchor]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); history.replaceState(history.state, '', '#' + a.dataset.anchor); go(a.dataset.anchor, true); }));
+  if (location.hash.length > 1) {
+    let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* испорченный якорь */ }
+    requestAnimationFrame(() => go(id, false));
+    const img = ctx.main.querySelector('.ag-fig img'); if (img && !img.complete) img.addEventListener('load', () => go(id, false), { once: true });
+  }
+}
+
+export async function guide(ctx) {
+  loading(ctx.main);
+  let g;
+  try { g = await api('/api/author/guide'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  const parts = g.blocks.filter((b) => b.t === 'h2');
   ctx.main.innerHTML = `<div class="wrap page narrow stack ag-page ag-guide">
     ${guideTopHtml()}
     ${lang === 'en' ? `<p class="notice small">${esc('The full guide is available in Russian.')}</p>` : ''}
-    <article class="ag-doc">${html}</article></div>`;
-  // переход по якорю (в том числе из причины решения куратора): после отрисовки, с учётом закреплённой шапки
-  const go = (id, smooth) => { const el = id && ctx.main.querySelector('#' + CSS.escape(id)); if (el) { el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' }); el.focus({ preventScroll: true }); } };
-  ctx.main.querySelectorAll('[data-anchor]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); history.replaceState(history.state, '', '#' + a.dataset.anchor); go(a.dataset.anchor, true); }));
-  if (location.hash.length > 1) { const id = decodeURIComponent(location.hash.slice(1)); requestAnimationFrame(() => go(id, false)); const img = ctx.main.querySelector('.ag-fig img'); if (img && !img.complete) img.addEventListener('load', () => go(id, false), { once: true }); }
+    <article class="ag-doc">${blocksHtml(g.blocks, parts)}</article></div>`;
+  wireGuideActions(ctx.main);
+  wireAnchors(ctx);
+}
+
+// ---------- «Критерии отбора»: часть 2 гайда «Какие работы мы ищем?» (11.12.2026) ----------
+// Все 9 критериев с пояснениями и примерами; полный гайд — отдельным действием. Якоря — те же, что в полном гайде.
+export async function criteriaPart(ctx) {
+  loading(ctx.main);
+  let g;
+  try { g = await api('/api/author/guide'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  const i0 = g.blocks.findIndex((b) => b.t === 'h2' && b.id === 'g-2');
+  const i1 = g.blocks.findIndex((b, i) => i > i0 && b.t === 'h2');
+  const part = i0 < 0 ? [] : g.blocks.slice(i0 + 1, i1 < 0 ? undefined : i1);
+  const items = part.filter((b) => b.t === 'h3' && /^g-2-\d$/.test(b.id || ''));
+  ctx.main.innerHTML = `<div class="wrap page narrow stack ag-page ag-guide ag-crit">
+    <div class="page-head"><p class="eyebrow">${esc(tt('Критерии отбора · Гайд для авторов, часть 2', 'Selection criteria · Author guide, part 2'))}</p>
+      <h1 id="g-2" tabindex="-1"><span class="ag-alias" id="part-2"></span>${esc(tt('Какие работы мы ищем?', 'What works are we looking for?'))}</h1></div>
+    <div class="ag-dl">${guideActionsHtml()}</div>
+    ${lang === 'en' ? `<p class="notice small">${esc('The guide is available in Russian.')}</p>` : ''}
+    <nav class="toc ag-toc" aria-label="${esc(tt('Критерии', 'Criteria'))}"><b>${esc(tt('Критерии', 'Criteria'))}</b><ol class="ag-toc-plain">${items.map((x) => `<li><a href="#${esc(x.id)}" data-anchor="${esc(x.id)}">${esc(x.text)}</a></li>`).join('')}</ol></nav>
+    <article class="ag-doc">${blocksHtml(part, [])}</article>
+    <div class="ag-dl">${guideActionsHtml()}</div></div>`;
+  wireGuideActions(ctx.main);
+  wireAnchors(ctx);
 }

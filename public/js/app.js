@@ -75,6 +75,7 @@ const routes = [
   [/^\/artist\/about\/?$/, artist.about],
   [/^\/artist\/reasons\/?$/, (ctx) => ctx.navigate('/artist/guide/criteria' + location.hash, { replace: true })], // справочник причин перенесён в список выбора (11.12.2026)
   [/^\/artist\/criteria\/?$/, ag.criteria],
+  [/^\/artist\/guide\/criteria\/?$/, ag.criteriaPart],
   [/^\/artist\/guide\/?$/, ag.guide],
   [/^\/artist\/submit\/?$/, artist.submit],
   [/^\/artist\/works\/(\d+)\/?$/, artist.work],
@@ -146,6 +147,7 @@ const PARENTS = [
   [/^\/stories\/DC-/, '/stories', 'Карты с историями', 'Cards with stories'],
   [/^\/curator\/stories/, '/curator', 'Кабинет куратора', 'Curator space'],
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
+  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Гайд для авторов', 'Author guide'],
   [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
