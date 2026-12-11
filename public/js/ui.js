@@ -76,7 +76,7 @@ export const demoPill = (on) => (on ? `<span class="pill demo">${esc(tt('дем�
 export function timeline(items) {
   const note = (i) => (i.href ? `<a href="${esc(i.href)}">${esc(i.note)}</a>` : esc(i.note));
   return `<ol class="timeline">${items.map((i) => `<li class="${esc(i.state || 'todo')}"><span class="dot">${i.state === 'done' ? ic.check : i.state === 'now' ? ic.sun : ''}</span>
-    <b>${esc(i.title)}</b>${i.note ? `<div class="small">${note(i)}</div>` : ''}</li>`).join('')}</ol>`;
+    <b>${esc(i.title)}</b>${Array.isArray(i.note) ? `<ul class="small tl-list">${i.note.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : i.note ? `<div class="small">${note(i)}</div>` : ''}</li>`).join('')}</ol>`;
 }
 export const stepsBar = (n, of) => `<div class="steps-bar" aria-label="${n} / ${of}">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
 

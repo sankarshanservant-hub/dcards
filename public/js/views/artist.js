@@ -7,8 +7,9 @@ import { session, needLogin, loading, failed, WORK_STATUS, statusPill, demoPill,
 import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullHtml } from '../author-terms.js';
 import { inviteHtml } from './workshops.js';
 import * as rui from '../reasons-ui.js';
-import { mountSections, downloadHtml } from './author-guide.js';
-import { UPLOAD_HINT, MAX_BATCH_BYTES, withKindType } from '../author-image.js';
+import { mountSections, downloadHtml, guideActionsHtml, wireGuideActions } from './author-guide.js';
+import { UPLOAD_HINT, withKindType } from '../author-image.js';
+import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 import { prepareImage, recrop } from '../cropper.js';
 import { loadSubmit, saveSubmit, clearSubmit } from '../submit-state.js';
 import { mountCreation } from './stories.js';
@@ -39,11 +40,10 @@ function workCard(w) {
 export async function cabinet(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Кабинет автора доступен после входа по email.', 'Sign in with email to open the author space.'));
   loading(ctx.main);
-  let data; let consents = [];
+  let data;
   try {
-    data = await api('/api/artist/works');
-    termsEd = session.config.authorTerms && session.config.authorTerms.active ? (await loadTerms()).edition : null;
-    consents = (await api('/api/artist/consents')).consents;
+    // согласия хранятся на сервере (/api/artist/consents), в кабинете их список не показывается (11.12.2026)
+    [data, termsEd] = await Promise.all([api('/api/artist/works'), session.config.authorTerms && session.config.authorTerms.active ? loadTerms().then((x) => x.edition) : null]);
   } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   // Порядок по полезности: «Нужно доработать» → «На рассмотрении» (и на обсуждении) → «В галерее» (карточки карт); отклонённые — ниже, свёрнуто.
@@ -53,16 +53,19 @@ export async function cabinet(ctx) {
   const other = data.works.filter((w) => !['needs_changes', 'submitted', 'discussion', 'recommended', 'approved'].includes(w.status));
   const showAll = ctx.query.get('all') === '1';
   const group = (title, list, open = true) => (list.length ? `<section class="stack" style="gap:8px"><h2 style="margin:10px 0 0">${esc(title)} <span class="muted" style="font-size:1rem">· ${list.length}</span></h2>${list.map(workCard).join('')}</section>` : '');
-  ctx.main.innerHTML = `<div class="wrap page stack">
-    <div class="page-head"><h1>${esc(tt('Мои работы', 'My works'))}</h1><p class="sub">${esc(session.user.publicName)} · ${esc(tt('кабинет автора', 'author space'))}</p></div>
-    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a>
-      <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a>
-      <span class="small muted" style="max-width:34em">${esc(tt('При возврате на доработку вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</span></div>
-    ${inviteHtml()}
-    <span id="works"></span>
-    ${!data.works.length && !data.cards.length ? `<p class="empty">${esc(tt('Вы ещё не предлагали иллюстраций.', 'You have not suggested any illustrations yet.'))}</p>` : ''}
-    ${group(tt('Нужно доработать', 'Needs changes'), need)}
-    ${group(tt('На рассмотрении', 'Under review'), review)}
+  // Порядок (11.12.2026): «Кабинет автора» → «Предложить иллюстрацию» → гайд и краткие критерии в одну строку → приглашение
+  // на занятия → «На рассмотрении» (подсказка о причине возврата, затем работы: сначала возвращённые на доработку).
+  const active = [...need, ...review];
+  ctx.main.innerHTML = `<div class="wrap page stack ac-cab">
+    <div class="page-head"><h1>${esc(tt('Кабинет автора', 'Author space'))}</h1><p class="sub">${esc(session.user.publicName)}</p></div>
+    <div><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a></div>
+    <div class="ac-guide">
+      <div class="ac-guide-main"><a class="btn y-line sm" href="${u('/artist/guide')}">${esc(tt('Гайд для авторов', 'Author guide'))}</a>${pdfDownloadHtml(u('/guide/authors.pdf'), 'Dialogue_Cards_Author_Guide_RU.pdf', tt('Скачать PDF', 'Download PDF'), 'linkbtn small ac-pdf')}</div>
+      <a class="btn light sm" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>
+    <p class="ws-invite small">${esc(tt('Хотите развить творческое мышление и научиться создавать метафорические карты на онлайн-занятиях?', 'Want to develop creative thinking and learn to create metaphorical cards at online workshops?'))} <a href="${u('/workshops')}">${esc(tt('Оставьте заявку.', 'Leave a request.'))}</a></p>
+    <section class="stack" style="gap:8px" id="works"><h2 style="margin:10px 0 0">${esc(tt('На рассмотрении', 'Under review'))}${active.length ? ` <span class="muted" style="font-size:1rem">· ${active.length}</span>` : ''}</h2>
+      <p class="small muted" style="margin:0">${esc(tt('Если работу вернут на доработку, вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</p>
+      ${active.length ? active.map(workCard).join('') : `<p class="empty">${esc(!data.works.length && !data.cards.length ? tt('Вы ещё не предлагали иллюстраций.', 'You have not suggested any illustrations yet.') : tt('Сейчас на рассмотрении работ нет.', 'No works are under review now.'))}</p>`}</section>
       ${data.cards.length ? `<h2 style="margin:10px 0 0">${esc(tt('В галерее', 'In the gallery'))} <span class="muted" style="font-size:1rem">· ${data.cards.filter((c) => c.status === 'published').length}</span></h2>` : ''}
       <div class="my-cards" id="mycards">${data.cards.length ? data.cards.map((c) => `<article class="my-card" data-card="${esc(c.code)}">
           <div class="mc-head"><b>${esc(c.code)}</b> · <span>${c.status === 'published' ? esc(tt('В галерее', 'In the gallery')) : esc(tt('Снята с сайта', 'Removed from the site'))}</span>${c.pendingReplacement ? `<span class="small muted"> · ${esc(tt('новая версия на рассмотрении', 'new version in review'))}</span>` : ''}</div>
@@ -74,11 +77,10 @@ export async function cabinet(ctx) {
             ${c.oldVersions.map((v) => (v.revoked ? `<span class="muted">${esc(v.label)} — ${esc(tt('разрешение отозвано', 'permission withdrawn'))}</span>` : `<button class="linkbtn small" type="button" data-revoke="${esc(c.code)}" data-vid="${v.id}" data-vl="${esc(v.label)}">${esc(tt(`Отозвать разрешение на ${v.label}`, `Withdraw permission for ${v.label}`))}</button>`)).join(' ')}</div>` : ''}
           <div class="mc-ask"></div>
         </article>`).join('') : ''}</div>
-      ${consents.length ? `<section class="stack" style="gap:6px"><h2 style="margin:14px 0 0">${esc(tt('Мои согласия с условиями', 'My consents to the terms'))}</h2>
-        <ul class="at-consents">${consents.map((x) => `<li><a href="${u('/terms/authors/' + x.editionId)}">${esc(tt(`Редакция ${x.version}`, `Version ${x.version}`))}</a> · ${esc(fmtDate(x.acceptedAt, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}${x.workId ? ` · ${esc(tt('работа', 'work'))} №${x.workId}` : ''}</li>`).join('')}</ul></section>` : ''}
       ${showAll ? group(tt('Отклонённые и снятые', 'Declined and withdrawn'), other) : other.length ? `<p class="small" style="margin:6px 0 0"><a href="${u('/artist?all=1')}">${esc(tt('Показать все работы, включая отклонённые', 'Show all works, including declined'))}</a></p>` : ''}
       <div id="ask"></div>
     </div>`;
+  wirePdfDownloads(ctx.main);
   const ask = ctx.main.querySelector('#ask');
   // полный текст соглашения, снятие работы с рассмотрения, отзыв разрешения на прежнюю версию карты
   ctx.main.addEventListener('click', async (e) => {
@@ -154,6 +156,8 @@ export async function cabinet(ctx) {
 // Отправка показывает ход загрузки и обработку; при сбое файлы остаются, «Повторить» безопасен — у отправки свой ключ,
 // и повтор не создаёт вторую подачу.
 const TERMS_KEY = 'dc_terms_ok';
+// куда ведёт «Назад» с шага 1, если подача открыта по прямой ссылке
+const entryPath = () => (hasRole('artist') ? '/artist' : '/artist/about');
 export async function submit(ctx) {
   if (!session.user) { // гостю — вход с возвратом в подачу и ссылка на требования (05.12.2026)
     needLogin(ctx.main, tt('Чтобы подать работу, войдите по email — без пароля.', 'To submit a work, sign in with email — no password.'));
@@ -181,20 +185,27 @@ export async function submit(ctx) {
     } catch (e) { return failed(ctx.main, e, ctx.rerender); }
     if (!ctx.alive()) return;
   }
-  const send = { state: 'idle', progress: 0, error: '', key: null }; // idle | uploading | processing | error
+  // Отправка по одному файлу (11.12.2026): ключ подачи + номер части у каждого файла. Отправленные файлы уходят из списка,
+  // их работы копятся в sent; повтор отправляет только оставшиеся, сервер повтор части не дублирует.
+  const send = { state: 'idle', progress: 0, error: '', key: null, n: 0, total: 0, sent: [] }; // idle | uploading | processing | error
+  const partNo = new WeakMap(); let nextPart = 0; const partOf = (f) => { if (!partNo.has(f)) partNo.set(f, nextPart++); return partNo.get(f); };
+  // ключ подачи меняется только пока ничего не отправлено: после частичной отправки остальные файлы — в ту же подачу
+  const resetKey = () => { if (!send.sent.length) { send.key = null; nextPart = 0; } };
   // «Краткие критерии для авторов» (03.12.2026): шаг 2 — ознакомление с 10 разделами (в аккаунте); засчитано — не сбрасывается
-  let crit = null; const critP = api('/api/author/criteria').then((x) => { crit = x; if (step === 2 && !result) draw(); }).catch(() => {});
+  let crit = null; api('/api/author/criteria').then((x) => { crit = x; if (step === 2 && !result) draw(); }).catch(() => {});
   const critDone = () => !!(crit && crit.progress && crit.progress.done);
   const TITLES = [ed ? ed.short.title : tt('Условия использования работы', 'Terms of use of the work'), tt('Руководство для автора', 'Guide for the author'), tt('Загрузите изображение', 'Upload an image'), tt('Отправка', 'Submission')];
   const urls = new Map(); const urlOf = (f) => { if (!urls.has(f)) urls.set(f, URL.createObjectURL(f)); return urls.get(f); };
   // 07.12.2026: без локальной ссылки «Кабинет» — слева «Шаг N из 4»; в кабинет — обычной навигацией
   // 08.12.2026: вверху каждого шага — значок «На главную» (рядом со строкой «Шаг N из 4»); data-home — общая полоса
   // «Назад / На главную» над страницей не рисуется, чтобы значок не повторялся
-  const homeLink = () => `<a class="nav-ic sb-home" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a>`;
-  const stepLine = () => `<div class="sb-top"><p class="small muted sb-step">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</p>${homeLink()}</div>${stepsBar(step, 4)}`;
+  // 11.12.2026: слева вверху — домик и стрелка «Назад» (как на других страницах), под ними «Шаг N из 4»; второго домика справа нет.
+  // «Назад» — на предыдущий шаг (данные, отметки и файлы остаются), с шага 1 — туда, откуда пришли.
+  const navLine = () => `<div class="back-bar sb-nav"><a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a><a class="nav-ic" data-sb-back href="${u(step > 1 ? '/artist/submit' : entryPath())}" aria-label="${esc(tt('Назад', 'Back'))}" title="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a></div>`;
+  const stepLine = () => `${navLine()}<p class="small muted sb-step">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</p>${stepsBar(step, 4)}`;
   const head = () => `${stepLine()}<h1>${esc(TITLES[step - 1])}</h1>`;
   const thumbs = (rm) => `<div class="cells" id="prev">${files.map((f, i) => `<div class="cell"><div class="tile sb-tile" style="cursor:default"><img src="${urlOf(f)}" alt=""></div><small>${esc(crops[i] ? crops[i].original.name : f.name)}</small>${rm ? `<button class="mini-btn r" type="button" data-rm="${i}" aria-label="${esc(tt('Убрать', 'Remove'))} ${esc(f.name)}">${ic.x}</button>` : ''}
-    ${rm && crops[i] ? `<button class="linkbtn small sb-recrop" type="button" data-recrop="${i}">${esc(tt('Изменить кадр', 'Change the frame'))}</button>` : ''}</div>`).join('')}</div>`;
+    ${rm ? `<button class="linkbtn small sb-recrop" type="button" data-recrop="${i}">${esc(tt('Изменить кадр', 'Change the frame'))}</button>` : ''}</div>`).join('')}</div>`;
   const draw = () => {
     let body;
     if (result) {
@@ -202,12 +213,12 @@ export async function submit(ctx) {
       body = `<h1 style="color:var(--on-navy)">${esc(many ? tt('Изображения отправлены', 'Images sent') : tt('Изображение отправлено', 'Image sent'))}</h1>
         ${result.failed && result.failed.length ? `<div class="notice small">${esc(tt('Не удалось принять:', 'Could not be accepted:'))} ${esc(result.failed.join(', '))}</div>` : ''}
         ${timeline([
-          { title: tt('Согласие с условиями записано', 'Consent to the terms recorded'), state: 'done' },
-          { title: tt('Проверка кураторами', 'Curators’ review'), note: tt('Каждая работа рассматривается отдельно по критериям', 'Each work is reviewed separately by criteria'), state: 'now' },
-          { title: tt('Решение', 'Decision'), note: tt('Возможны три исхода: работа опубликована; отклонена с указанием причины; возвращена на доработку с указанием причины.', 'Three outcomes are possible: the work is published; declined with a reason; returned for changes with a reason.'), state: 'todo' },
+          { title: many ? tt('Работы отправлены', 'Works sent') : tt('Работа отправлена', 'Work sent'), state: 'done' },
+          { title: tt('Проверка кураторами', 'Curators’ review'), state: 'now' },
+          { title: tt('Решение', 'Decision'), note: [tt('Работа опубликована', 'The work is published'), tt('Возвращена на доработку с указанием причины', 'Returned for changes with a reason'), tt('Отклонена с указанием причины', 'Declined with a reason')], state: 'todo' },
         ])}
-        <p class="small" style="margin:0;color:var(--on-navy)">${esc(tt('Статус каждой работы виден в «Моих работах». Если включены уведомления, о решении придёт сообщение на телефон.', 'The status of each work is shown in “My works”. If notifications are on, you will get a message on your phone about the decision.'))}</p>
-        <div class="row"><a class="btn yellow" href="${u('/artist')}">${esc(tt('В кабинет', 'To my space'))}</a><a class="btn light" href="${u('/artist#works')}">${esc(tt('Мои работы', 'My works'))}</a></div>`;
+        <p class="small" style="margin:0;color:var(--on-navy)">${esc(tt('Статус каждой работы виден в кабинете автора. Если включены уведомления, вам придёт оповещение.', 'The status of each work is shown in the author space. If notifications are on, you will get an alert.'))}</p>
+        <div class="row"><a class="btn yellow" href="${u('/artist')}">${esc(tt('В кабинет', 'To the author space'))}</a></div>`;
     } else if (step === 1 && ed) {
       // шаг 1 по новой редакции: тексты — дословно с сервера; галочка не отмечена; кнопка — после галочки
       body = `${stepLine()}
@@ -242,13 +253,14 @@ export async function submit(ctx) {
       const pick = (label, cls) => `<label class="btn ${cls} sb-pick">${ic.plus || ''} ${esc(label)}<input type="file" id="files" accept="image/jpeg,image/png" multiple class="sr-only"></label>`;
       const errs = `<div class="form-error" id="err" role="alert">${fileErrs.length ? `<ul class="up-errs">${fileErrs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`;
       body = `${head()}
-        <p class="small muted" style="margin:0">${esc(UPLOAD_HINT())}</p>
-        ${files.length ? `${thumbs(true)}${note}${errs}
-          <div class="row sb-acts">${pick(tt('Добавить ещё', 'Add more'), 'light')}<button class="btn yellow" type="button" id="next">${esc(tt('Отправка', 'Submission'))} ${ic.arrow}</button></div>`
-          : `${note}${errs}<div class="row sb-acts">${pick(tt('Выбрать изображения', 'Choose images'), 'yellow')}</div>`}`;
+        ${files.length ? `${thumbs(true)}
+          <div class="sb-more">${pick(tt('Добавить ещё', 'Add more'), 'y-line')}</div>
+          <p class="small muted" style="margin:0">${esc(tt('Вертикальный формат 7:12, JPEG или PNG, до 10 МБ на файл. Каждая работа рассматривается отдельно.', 'Vertical format 7:12, JPEG or PNG, up to 10 MB per file. Each work is reviewed separately.'))}</p>${errs}
+          <div class="row sb-acts"><button class="btn yellow" type="button" id="next">${esc(tt('Отправка', 'Submission'))} ${ic.arrow}</button></div>`
+          : `<p class="small muted" style="margin:0">${esc(UPLOAD_HINT())}</p>${note}${errs}<div class="row sb-acts">${pick(tt('Выбрать изображения', 'Choose images'), 'yellow')}</div>`}`;
     } else {
       const busy = send.state === 'uploading' || send.state === 'processing';
-      const pct = Math.round(send.progress * 100);
+      const pct = Math.round(send.progress * 100); // общий ход по всем файлам
       body = `${head()}
         <p style="margin:0">${esc(tt('Отправьте работу и дождитесь решения.', 'Send your work and wait for the decision.'))}</p>
         ${thumbs(false)}
@@ -258,9 +270,10 @@ export async function submit(ctx) {
           <p class="small muted" style="margin:0">${esc(tt('По желанию добавьте историю создания', 'If you like, add the story of how it was made'))}</p>
           ${files.map((f, i) => `<label class="field small" for="sst-${i}">${files.length > 1 ? esc(crops[i] ? crops[i].original.name : f.name) : esc(tt('Рассказ', 'Story'))}</label><textarea id="sst-${i}" data-sst="${i}" rows="4" maxlength="6000" ${busy ? 'disabled' : ''}>${esc(storyTexts[i] || '')}</textarea>`).join('')}
         </div>
-        ${busy ? `<div class="upl" role="status" aria-live="polite"><div class="upl-bar"><i style="width:${send.state === 'processing' ? 100 : pct}%"></i></div>
-          <span class="small">${esc(send.state === 'uploading' ? tt(`Загрузка файлов: ${pct}%`, `Uploading files: ${pct}%`) : tt('Файлы получены, сервер готовит изображения…', 'Files received, the server is preparing the images…'))}</span></div>` : ''}
-        ${send.state === 'error' ? `<div class="notice small" role="alert"><b>${esc(tt('Не отправлено.', 'Not sent.'))}</b> ${esc(send.error)} ${esc(tt('Файлы на месте — можно повторить: вторая подача не создастся.', 'Your files are still here — you can retry: no duplicate submission will be created.'))}</div>` : ''}
+        ${send.sent.length ? `<p class="small sb-sent" style="margin:0">${esc(tt(`Уже отправлено: ${send.sent.length}. Осталось: ${files.length}.`, `Already sent: ${send.sent.length}. Left: ${files.length}.`))}</p>` : ''}
+        ${busy ? `<div class="upl" role="status" aria-live="polite"><div class="upl-bar"><i style="width:${pct}%"></i></div>
+          <span class="small">${esc(send.total > 1 ? tt(`Файл ${send.n} из ${send.total}: `, `File ${send.n} of ${send.total}: `) : '')}${esc(send.state === 'uploading' ? tt(`загрузка ${pct}%`, `uploading ${pct}%`) : tt('сервер сохраняет изображение…', 'the server is saving the image…'))}</span></div>` : ''}
+        ${send.state === 'error' ? `<div class="notice small" role="alert"><b>${esc(send.sent.length ? tt('Отправлено не всё.', 'Not everything was sent.') : tt('Не отправлено.', 'Not sent.'))}</b> ${esc(send.error)} ${esc(send.sent.length ? tt('Отправленные работы уже у кураторов. Повторите — уйдут только оставшиеся файлы.', 'The works already sent are with the curators. Retry — only the remaining files will be sent.') : tt('Файлы на месте — можно повторить: вторая подача не создастся.', 'Your files are still here — you can retry: no duplicate submission will be created.'))}</div>` : ''}
         <div class="sb-send-acts"><button class="btn yellow" type="button" id="send" ${busy || !files.length ? 'disabled' : ''}>${esc(busy ? tt('Отправляем…', 'Sending…') : send.state === 'error' ? tt('Повторить отправку', 'Retry sending') : tt('Отправить на рассмотрение', 'Send for review'))}${!busy && files.length > 1 ? ` (${files.length})` : ''}</button>
           <button class="btn light" type="button" id="back" ${busy ? 'disabled' : ''}>${esc(tt('Назад', 'Back'))}</button></div>`;
     }
@@ -278,7 +291,7 @@ export async function submit(ctx) {
         if (!checked) return;
         if (preview) { step++; draw(); window.scrollTo(0, 0); return; }
         tn.disabled = true;
-        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; await critP; step = critDone() ? 3 : 2; draw(); window.scrollTo(0, 0); }
+        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; step = 2; draw(); window.scrollTo(0, 0); }
         catch (x) { tn.disabled = false; termsMsg = errorText(x); if (x.code === 'terms_changed') { resetTermsCache(); ed = (await loadTerms()).edition; checked = false; } draw(); }
       };
       return;
@@ -286,35 +299,43 @@ export async function submit(ctx) {
     const t = $('#terms');
     if (t) t.onchange = () => { accepted = t.checked; try { if (accepted) localStorage.setItem(TERMS_KEY, session.config.termsVersion); else localStorage.removeItem(TERMS_KEY); } catch { /* */ } $('#next').disabled = !accepted; };
     const cb = $('#crit'); if (cb && crit) mountSections(cb, crit, { compact: true, onChange: (p) => { crit.progress = p; const n = $('#next'); if (n) n.disabled = !p.done; } });
-    // после шага 1: если краткие критерии уже прочитаны (или засчитаны) — сразу к загрузке; «Назад» с шага 3 ведёт к руководству
-    const nx = $('#next'); if (nx) nx.onclick = async () => { if (step === 1) { nx.disabled = true; await critP; step = critDone() ? 3 : 2; } else step++; draw(); window.scrollTo(0, 0); };
-    const bk = $('#back'); if (bk) bk.onclick = () => { step--; draw(); };
+    // шаг 2 показывается всегда, и при повторной подаче (11.12.2026): прежние отметки прочтения остаются
+    const nx = $('#next'); if (nx) nx.onclick = () => { step++; draw(); window.scrollTo(0, 0); };
+    const bk = $('#back'); if (bk) bk.onclick = () => { step--; draw(); window.scrollTo(0, 0); };
+    const sb = $('[data-sb-back]');
+    if (sb) sb.onclick = (e) => {
+      e.preventDefault();
+      if (send.state === 'uploading' || send.state === 'processing') return;
+      if (step > 1) { step--; draw(); window.scrollTo(0, 0); return; }
+      // с шага 1 — туда, откуда пришли; файлы и отметки этой вкладки помнит saveSubmit
+      if (history.state && history.state.depth > 0) history.back(); else ctx.navigate(entryPath());
+    };
+    wireGuideActions(ctx.main);
     const fi = $('#files');
     if (fi) fi.onchange = async () => {
       // проверка до отправки: тип по содержимому, вес, пропорции (те же правила проверяет сервер). Пропорции не 7 : 12 —
       // окно выбора фрагмента по очереди для каждого такого файла; отправляется подтверждённый кадр.
       const picked = [...fi.files]; fi.value = ''; fileErrs = [];
-      let total = files.reduce((n, f) => n + f.size, 0);
       for (const f0 of picked) {
         if (files.length >= 20) { fileErrs.push(tt('За одну отправку — не больше 20 файлов.', 'Up to 20 files per submission.')); break; }
         const r = await prepareImage(f0);
         if (!r) continue; // «Отмена» — файл не добавляется
         if (r.error) { fileErrs.push(r.error); continue; }
-        if (total + r.file.size > MAX_BATCH_BYTES) { fileErrs.push(tt(`«${f0.name}» не поместится в эту отправку: за раз — до 50 МБ. Отправьте её следующей подачей.`, `“${f0.name}” does not fit in this submission: up to 50 MB at a time. Send it in the next submission.`)); continue; }
-        total += r.file.size; files.push(r.file); crops.push(r.original ? { original: r.original, rect: r.rect } : null);
+        files.push(r.file); crops.push(r.original ? { original: r.original, rect: r.rect } : null);
       }
-      send.key = null; draw();
+      resetKey(); draw();
     };
     const pv = $('#prev'); if (pv) pv.onclick = async (e) => {
       const r = e.target.closest('[data-rm]');
-      if (r) { const k = Number(r.dataset.rm); files.splice(k, 1); crops.splice(k, 1); storyTexts.splice(k, 1); fileErrs = []; send.key = null; draw(); return; }
+      if (r) { const k = Number(r.dataset.rm); files.splice(k, 1); crops.splice(k, 1); storyTexts.splice(k, 1); fileErrs = []; resetKey(); draw(); return; }
       const c = e.target.closest('[data-recrop]'); if (!c) return;
-      const k = Number(c.dataset.recrop); const cr = crops[k]; if (!cr) return;
+      // «Изменить кадр» у каждого файла (11.12.2026): у файла 7 : 12 исходник — он сам
+      const k = Number(c.dataset.recrop); const cr = crops[k] || { original: files[k], rect: null };
       const x = await recrop(cr.original, cr.rect);
       if (!x) return; // «Отмена» — прежний кадр остаётся
       if (x.error) { fileErrs = [x.error]; draw(); return; }
       const old = files[k]; if (urls.has(old)) { URL.revokeObjectURL(urls.get(old)); urls.delete(old); }
-      files[k] = x.file; crops[k] = x.original ? { original: x.original, rect: x.rect } : null; fileErrs = []; send.key = null; draw();
+      files[k] = x.file; crops[k] = x.original ? { original: x.original, rect: x.rect } : null; fileErrs = []; resetKey(); draw();
     };
     ctx.main.querySelectorAll('[data-sst]').forEach((t) => t.addEventListener('input', () => { storyTexts[Number(t.dataset.sst)] = t.value; }));
     const stT = $('#storyT');
@@ -324,26 +345,44 @@ export async function submit(ctx) {
     };
     const sd = $('#send');
     if (sd) sd.onclick = async () => {
+      if (send.state === 'uploading' || send.state === 'processing') return;
       if (!send.key) send.key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
-      const fd = new FormData();
-      for (const f of files) fd.append('images', await withKindType(f)); // тип по содержимому, а не по имени файла (08.12.2026)
-      if (storyTexts.some((x) => x && x.trim())) files.forEach((_, i) => fd.append('stories', storyTexts[i] || ''));
-      fd.append('termsAccepted', String(accepted)); fd.append('termsVersion', session.config.termsVersion); fd.append('clientKey', send.key);
-      if (consentId) fd.append('consentId', String(consentId));
-      Object.assign(send, { state: 'uploading', progress: 0, error: '' }); draw();
+      const withStory = storyTexts.some((x) => x && x.trim());
+      const queue = files.map((f, i) => ({ f, part: partOf(f), story: storyTexts[i] || '' }));
+      const totalBytes = queue.reduce((n, x) => n + x.f.size, 0) || 1; let doneBytes = 0;
+      Object.assign(send, { state: 'uploading', progress: 0, error: '', n: 0, total: queue.length }); draw();
       let last = 0;
-      try {
-        result = await upload('/api/artist/works', fd, (p) => {
-          send.progress = p; if (p >= 1 && send.state === 'uploading') { send.state = 'processing'; draw(); }
-          else if (p - last > 0.04) { last = p; draw(); }
-        });
-        files = []; crops = []; storyTexts = []; storyOpen = false; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear(); draw(); window.scrollTo(0, 0);
-      } catch (x) {
-        // редакция изменилась или согласие не принято — вернуть к условиям: прежнее согласие к новой редакции не привязывается
-        if (ed && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
-        const fname = x.data && x.data.file ? `«${x.data.file}»: ` : '';
-        Object.assign(send, { state: 'error', error: fname + errorText(x) }); draw();
+      for (const item of queue) {
+        send.n++;
+        const fd = new FormData();
+        fd.append('images', await withKindType(item.f)); // тип по содержимому, а не по имени файла (08.12.2026)
+        if (withStory) fd.append('stories', item.story);
+        fd.append('termsAccepted', String(accepted)); fd.append('termsVersion', session.config.termsVersion);
+        fd.append('clientKey', send.key); fd.append('part', String(item.part));
+        if (consentId) fd.append('consentId', String(consentId));
+        send.state = 'uploading'; draw();
+        try {
+          const r = await upload('/api/artist/works', fd, (p) => {
+            send.progress = Math.min(1, (doneBytes + p * item.f.size) / totalBytes);
+            if (p >= 1 && send.state === 'uploading') { send.state = 'processing'; draw(); } else if (send.progress - last > 0.04) { last = send.progress; draw(); }
+          });
+          send.sent.push(...((r && r.ids) || []));
+          doneBytes += item.f.size;
+          // отправленный файл уходит из списка: при сбое следующего повтор отправит только оставшиеся
+          const k = files.indexOf(item.f);
+          if (k >= 0) { files.splice(k, 1); crops.splice(k, 1); storyTexts.splice(k, 1); }
+        } catch (x) {
+          // редакция изменилась или согласие не принято — вернуть к условиям (только пока ничего не отправлено:
+          // после первой части подача уже создана и согласие к ней привязано)
+          if (ed && !send.sent.length && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
+          const nm = crops[files.indexOf(item.f)] ? crops[files.indexOf(item.f)].original.name : item.f.name;
+          Object.assign(send, { state: 'error', error: `«${(x.data && x.data.file) || nm}»: ${errorText(x)}` }); draw();
+          return;
+        }
       }
+      result = { ids: send.sent.slice(), failed: [] };
+      files = []; crops = []; storyTexts = []; storyOpen = false; consentId = null; checked = false; urls.forEach((x) => URL.revokeObjectURL(x)); urls.clear();
+      Object.assign(send, { state: 'idle', key: null, sent: [] }); draw(); window.scrollTo(0, 0);
     };
   };
   draw();
@@ -369,13 +408,13 @@ export async function work(ctx, id) {
       state: w.status === 'published' ? 'done' : ['needs_changes', 'rejected'].includes(w.status) ? 'bad' : 'todo' },
   ];
   ctx.main.innerHTML = `<div class="wrap page stack">
-    <a href="${u('/artist')}" class="small">← ${esc(tt('Мои работы', 'My works'))}</a>
+    <a href="${u('/artist')}" class="small">← ${esc(tt('Кабинет автора', 'Author space'))}</a>
     <div class="row" style="gap:8px">${statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill">${esc(tt('Новая версия карты', 'New version of card'))} ${esc(w.targetCard.code)}</span>` : ''}</div>
     <h1>${esc(tt('Работа', 'Work'))} №${w.id}</h1>
     <div class="cols-2">
       <div class="card-ui stack">${timeline(steps)}
         ${['needs_changes', 'rejected', 'review', 'appeal'].includes(w.status) && r ? `<div><b>${esc(tt('Причины решения', 'Reasons'))}</b>${reasonsHtml(r)}
-          <p class="small" style="margin:6px 0 0"><a href="${u('/artist/reasons')}">${esc(tt('Все причины решений', 'All decision reasons'))}</a></p></div>` : ''}
+          <p class="small" style="margin:6px 0 0"><a href="${u('/artist/guide/criteria')}">${esc(tt('Критерии отбора', 'Selection criteria'))}</a></p></div>` : ''}
         ${authorBlock(w)}
         ${['needs_changes', 'submitted'].includes(w.status) && w.artistId === session.user.id ? `<form class="form" id="vf"><b>${esc(w.status === 'needs_changes' ? tt('Отправить исправление в ту же заявку', 'Send a fix in the same submission') : tt('Заменить файл до решения', 'Replace the file before the decision'))}</b>
           <input type="file" name="image" accept="image/jpeg,image/png" required><label class="field">${esc(tt('Что исправлено', 'What was fixed'))}<input type="text" name="note" maxlength="300"></label>

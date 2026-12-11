@@ -8,7 +8,7 @@
 // Исходный файл остаётся у вызывающего — кадр можно выбрать заново («Изменить кадр»).
 import { esc, tt } from './util.js';
 import { lang } from './i18n.js';
-import { checkImageFile, kindOf, MAX_BYTES, RATIO, tooLargeMessage, withKindType } from './author-image.js';
+import { checkImageFile, kindOf, MAX_BYTES, RATIO, ratioOk, tooLargeMessage, withKindType } from './author-image.js';
 
 const ZMAX = 4;
 // Предел холста iOS Safari — около 16,7 млн пикселей; больше — уменьшаем (только уменьшение)
@@ -39,13 +39,14 @@ export async function openCropper(file, { rect = null } = {}) {
   if (!loaded) return { error: tt(`«${file.name}»: не получилось открыть изображение.`, `“${file.name}”: the image could not be opened.`) };
   const { img, url } = loaded; const iw = img.naturalWidth; const ih = img.naturalHeight;
   const type = (await kindOf(file)) === 'png' ? 'image/png' : 'image/jpeg';
+  const off = !ratioOk(iw, ih); // кадр файла, который уже 7 : 12 («Изменить кадр»), — без строки о пропорциях
   const prevFocus = document.activeElement;
   return new Promise((resolve) => {
     const dlg = document.createElement('div');
     dlg.className = 'crp'; dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true'); dlg.setAttribute('aria-labelledby', 'crp-h');
     dlg.innerHTML = `<div class="crp-box">
-      <h2 id="crp-h">${esc(tt('У изображения другие пропорции', 'The image has other proportions'))}</h2>
-      <p class="small muted crp-note">${esc(tt(`Сейчас: ${ratioLabel(iw, ih)} (${iw} × ${ih}). Выберите фрагмент, чтобы в рамке остались важные детали.`, `Now: ${ratioLabel(iw, ih)} (${iw} × ${ih}). Choose a part so the important details stay in the frame.`))}</p>
+      <h2 id="crp-h">${esc(off ? tt('У изображения другие пропорции', 'The image has other proportions') : tt('Изменить кадр', 'Change the frame'))}</h2>
+      <p class="small muted crp-note">${off ? `${esc(tt(`Сейчас: ${ratioLabel(iw, ih)} (${iw} × ${ih}).`, `Now: ${ratioLabel(iw, ih)} (${iw} × ${ih}).`))} ` : ''}${esc(tt('Выберите фрагмент, чтобы в рамке остались важные детали.', 'Choose a part so the important details stay in the frame.'))}</p>
       <div class="crp-stage" tabindex="0" role="application" aria-roledescription="${esc(tt('кадрирование', 'crop area'))}" aria-label="${esc(tt('Кадр карты. Стрелки — сдвинуть, плюс и минус — масштаб.', 'Card frame. Arrow keys move, plus and minus zoom.'))}">
         <img class="crp-img" src="${url}" alt="" draggable="false"><div class="crp-frame" aria-hidden="true"></div></div>
       <p class="form-error" role="alert" data-err></p>
@@ -176,5 +177,6 @@ export async function recrop(original, rect) {
   if (!r) return null;
   if (r.error) return { error: r.error };
   if (r.another) return prepareImage(r.another);
+  if (r.file.size > MAX_BYTES) return { error: tooLargeMessage(r.file.name) };
   return { file: r.file, original, rect: r.rect };
 }
