@@ -28,6 +28,7 @@ const safe = (fn) => { try { fn(); } catch (e) { console.error('event:', e.messa
 const demo = require('./demo');
 const choices = require('./choices');
 const places = require('./places');
+const guideTexts = require('./guide-texts');
 const guide = require('./guide');
 const { cityKey } = require('./places-key');
 const limits = require('./limits');
@@ -836,9 +837,9 @@ r.get('/api/fac/live/:id', fac, (req, res) => { const s = liveFac(req, res); if 
 const LIVE_ACTIONS = {
   start_round: (s) => live.startRound(s), advance: (s) => live.advance(s), talk: (s, b) => live.startTalk(s, b.minutes), add_time: (s, b) => live.addTime(s, b.minutes),
   end_round: (s) => live.endRound(s), recall: (s) => live.recall(s), minutes: (s, b) => live.setMinutes(s, b.minutes), end: (s) => live.end(s),
-  remove: (s, b) => live.removeMember(s, b.memberId),
+  remove: (s, b) => live.removeMember(s, b.memberId), odd: (s, b) => live.setOddMode(s, b.mode),
 };
-r.post('/api/fac/live/:id/:action(start_round|advance|talk|add_time|end_round|recall|minutes|end|remove)', fac, (req, res) => {
+r.post('/api/fac/live/:id/:action(start_round|advance|talk|add_time|end_round|recall|minutes|end|remove|odd)', fac, (req, res) => {
   const s = liveFac(req, res); if (!s) return;
   const x = LIVE_ACTIONS[req.params.action](s, req.body || {});
   if (x.error) return bad(res, x.error);
@@ -1111,6 +1112,12 @@ function guideAssets(g) {
   try { for (const f of fs.readdirSync(assetDir)) { if (f === `${g}.pdf`) out.pdf = true; const m = f.match(new RegExp(`^${g}-ch(\\d+)\\.audio$`)); if (m) out.audio[m[1]] = true; } } catch { /* ещё нет */ }
   return out;
 }
+// Открытые тексты для фасилитаторов (краткое руководство, «с приложением») — docs/guide/*.md, ru/en.
+r.get('/api/guides/text/:name(short|with-app)', (req, res) => {
+  const x = guideTexts.load(req.params.name, String(req.query.lang || 'ru'));
+  if (!x) return bad(res, 'not_found', 404);
+  res.set('Cache-Control', 'public, max-age=300'); res.json(x);
+});
 r.get('/api/guides/:g/assets', (req, res) => res.json(guideAssets(String(req.params.g))));
 r.get('/guides/:g/:file', (req, res) => {
   const g = String(req.params.g); const f = String(req.params.file);

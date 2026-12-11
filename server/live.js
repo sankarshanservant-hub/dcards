@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS live_feedback (
 );`);
 
 try { db.exec('ALTER TABLE live_sessions ADD COLUMN fac_device TEXT'); } catch { /* уже есть */ } // телефон фасилитатора: с него он входит в игру при нечётной группе
+// Нечётная группа: 'fac' — фасилитатор участвует сам (как на встрече с колодой); 'third' — лишний собеседник третьим к одной из пар
+// (решение владельца 11.12.2026: оба варианта, выбирает ведущий; онлайн удобнее третий — ведущий свободен для комнат).
+try { db.exec("ALTER TABLE live_sessions ADD COLUMN odd_mode TEXT NOT NULL DEFAULT 'fac'"); } catch { /* уже есть */ }
 const now = () => new Date().toISOString();
 const ACTIVE = "status != 'ended'";
 const MAX_MEMBERS = 60;
@@ -129,7 +132,7 @@ function panel(s) {
   const col = db.prepare('SELECT slug, title FROM collections WHERE id = ?').get(s.collection_id);
   return {
     id: s.id, slug: col.slug, title: col.title, status: s.status, round: s.round, roundMinutes: s.round_minutes,
-    talkEndsAt: s.talk_ends_at, recallAt: s.recall_at, serverNow: now(), createdAt: s.created_at, endedAt: s.ended_at, isDemo: !!s.is_demo, version: version(s.id),
+    talkEndsAt: s.talk_ends_at, recallAt: s.recall_at, oddMode: s.odd_mode === 'third' ? 'third' : 'fac', serverNow: now(), createdAt: s.created_at, endedAt: s.ended_at, isDemo: !!s.is_demo, version: version(s.id),
     members: members.filter((m) => !m.is_facilitator).map((m) => ({ id: m.id, name: m.name, role: roles.get(m.id) || null, joinedAt: m.joined_at })),
     facRole: (() => { const f = members.find((m) => m.is_facilitator); return f ? roles.get(f.id) || null : null; })(),
     pairs: slots.map((x, i) => ({ slotId: x.id, sign: signOut(x.sign, i + 1), card: x.card_code, holder: name(x.holder_id), listeners: [x.listener_id, x.extra_listener_id].filter(Boolean).map(name) })),
@@ -147,11 +150,12 @@ const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math
 const startRound = db.transaction((s) => {
   if (!['lobby', 'break'].includes(s.status)) return { error: 'live_bad_state' };
   // Перед каждым раундом группа пересчитывается: опоздавшие входят, ушедшие выходят. Нечётное число — фасилитатор
-  // сам становится участником (с самого распределения); чётное — фасилитатор в этом раунде не играет. Пар втроём нет.
+  // сам становится участником (с самого распределения); чётное — фасилитатор в этом раунде не играет. Если ведущий выбрал
+  // «третьим» (odd_mode = 'third'), фасилитатор не играет, а лишний собеседник присоединяется к одной из пар.
   const all = db.prepare('SELECT * FROM live_members WHERE session_id = ?').all(s.id);
   const others = all.filter((m) => !m.is_facilitator && !m.removed_at);
-  let fac = all.find((m) => m.is_facilitator);
-  const needFac = others.length % 2 === 1;
+  const fac = all.find((m) => m.is_facilitator);
+  const needFac = others.length % 2 === 1 && s.odd_mode !== 'third';
   if (needFac && s.fac_device) {
     if (fac) db.prepare('UPDATE live_members SET removed_at = NULL WHERE id = ?').run(fac.id);
     else {
@@ -174,6 +178,13 @@ const startRound = db.transaction((s) => {
   db.prepare("UPDATE live_sessions SET status = 'holders', round = ?, talk_started_at = NULL, talk_ends_at = NULL, recall_at = NULL WHERE id = ?").run(round, s.id);
   return { ok: true, round, facIn: needFac };
 });
+/** Как поступать с нечётной группой: 'fac' — фасилитатор участвует, 'third' — лишний третьим. Действует со следующего раунда. */
+function setOddMode(s, mode) {
+  if (!['fac', 'third'].includes(mode)) return { error: 'bad_request' };
+  if (!['lobby', 'break'].includes(s.status)) return { error: 'live_bad_state' };
+  db.prepare('UPDATE live_sessions SET odd_mode = ? WHERE id = ?').run(mode, s.id);
+  return { ok: true };
+}
 /** Телефон фасилитатора (с которого открыт пульт) — на нём он участвует, если понадобится. */
 function setFacDevice(s, deviceId) { if (deviceId && s.fac_device !== deviceId) db.prepare('UPDATE live_sessions SET fac_device = ? WHERE id = ?').run(deviceId, s.id); }
 
@@ -402,5 +413,5 @@ function mine(userId, isAdmin) {
 
 module.exports = {
   bus, touch, version, signOut, SIGNS, pickSign, start, forFacilitator, panel, startRound, advance, startTalk, addTime, endRound, recall, setMinutes, end,
-  removeMember, selfJoin, setFacDevice, bySlug, join, leave, participantState, holderPick, listenerPick, feedback, feedbackAllowed, feedbackList, feedbackFile, mine,
+  removeMember, selfJoin, setFacDevice, setOddMode, bySlug, join, leave, participantState, holderPick, listenerPick, feedback, feedbackAllowed, feedbackList, feedbackFile, mine,
 };

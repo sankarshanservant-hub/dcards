@@ -1,5 +1,6 @@
 // Фасилитатор: кабинет (подборки, встречи, записи), редактор подборки, редактор встречи, путь получения роли.
-import { esc, tt, u, api, errorText, toast, fmtTz, fmtDate, ruPlural, enterTimeHint, durationText } from '../util.js';
+import { esc, tt, u, api, errorText, toast, fmtTz, fmtDate, ruPlural, enterTimeHint, durationText, storage } from '../util.js';
+import { renderBlocks } from '../guide-blocks.js';
 import { lang } from '../i18n.js';
 import { QUESTION_FORMATS } from '../content.js';
 import { openViewer, icons } from '../viewer.js';
@@ -80,7 +81,8 @@ export async function cabinet(ctx) {
     <div class="row"><a class="btn yellow" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>
       <a class="btn" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a></div>
     ${chg.unreadRemoved ? `<a class="notice red fac-removed" href="${u('/bell')}"><b>${esc(tt(`Карты удалены из коллекции: ${chg.unreadRemoved}`, `Cards removed from the collection: ${chg.unreadRemoved}`))}</b> · ${esc(tt('Пожалуйста, исключите их распечатанные версии из своих материалов', 'Please remove printed copies of them from your materials'))} →</a>` : ''}
-    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a></div>
+    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a>
+      <a class="btn light sm" href="${u('/facilitator/with-app')}">${esc(tt('Встреча с приложением — вживую и онлайн', 'Meeting with the app — in person and online'))}</a></div>
     <a class="fac-changes" href="${u('/facilitator/changes')}">${ic.cards}<span class="fc-t"><b>${esc(tt('Изменения в коллекции', 'Collection changes'))}</b><span class="small muted">${esc(tt('Новые карты, версии и удалённые карты', 'New cards, versions and removed cards'))}</span></span>${chg.unseen ? `<span class="fc-dot" aria-label="${esc(tt(`Непросмотренных: ${chg.unseen}`, `Unseen: ${chg.unseen}`))}">${chg.unseen > 99 ? '99+' : chg.unseen}</span>` : ''}<span aria-hidden="true">→</span></a>
     <div class="kpis three">
       ${kpi('/facilitator/collections', cols.collections.length, tt('Подборки для встреч', 'Selections for meetings'))}
@@ -592,8 +594,8 @@ function facStatusBody(a) {
 export async function apply(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Чтобы стать фасилитатором, войдите по email.', 'Sign in with email to become a facilitator.'));
   loading(ctx.main);
-  let d; let assets = { pdf: false, audio: {} };
-  try { [d, assets] = await Promise.all([loadApplication(ctx), api('/api/guides/facilitator/assets').catch(() => assets)]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  let d; let assets = { pdf: false, audio: {} }; let short = null;
+  try { [d, assets, short] = await Promise.all([loadApplication(ctx), api('/api/guides/facilitator/assets').catch(() => assets), api(`/api/guides/text/short?lang=${lang}`).catch(() => null)]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   // аудиоглава — только если автор прислал запись: стандартный плеер (длительность, пауза, продолжение)
   const audioHtml = (i) => (assets.audio[String(i + 1)] ? `<div class="ch-audio"><b class="small">${esc(tt('Прослушать главу', 'Listen to the chapter'))}</b><audio controls preload="metadata" src="${u(`/guides/facilitator/chapter-${i + 1}`)}"></audio></div>` : '');
@@ -619,16 +621,29 @@ export async function apply(ctx) {
     const done = new Set(a.courseDone);
     const nextUnread = d.course.findIndex((_, i) => !done.has(i));
     const allRead = done.size === N;
+    // «Коротко / Полностью» (11.12.2026): краткая версия — docs/guide/short.<язык>.md, главы по номеру. Полная версия — только
+    // по-русски, поэтому в английском интерфейсе сначала краткая. Выбор вида — на устройстве (это вид экрана, не данные).
+    const shortCh = (i) => (short ? short.chapters.find((c) => c.num === i + 1) : null);
+    const hasShort = !!(short && d.course.every((_, i) => shortCh(i)));
+    const saved = storage.get('dc_guide_view');
+    let view = hasShort ? (['full', 'short'].includes(saved) ? saved : lang === 'en' ? 'short' : 'full') : 'full';
+    if (!d.chapters && hasShort) view = 'short';
+    const fullHtml = (i) => (d.chapters ? d.chapters[i].map(block).join('') : `<p class="muted">${esc(tt('Текст этой главы пока не загружен.', 'This chapter’s text is not uploaded yet.'))}</p>`);
+    const bodyHtml = (i) => (hasShort ? `<div data-v="full" ${view === 'full' ? '' : 'hidden'}>${fullHtml(i)}</div><div data-v="short" ${view === 'short' ? '' : 'hidden'}>${renderBlocks(shortCh(i).blocks)}</div>` : fullHtml(i));
+    const viewSwitch = hasShort ? `<div class="row" style="gap:10px;align-items:center"><span class="small muted">${esc(tt('Читать:', 'Read:'))}</span><div class="guide-view" role="group" aria-label="${esc(tt('Версия руководства', 'Guide version'))}">
+        <button type="button" data-view="full" aria-pressed="${view === 'full'}">${esc(tt('Полностью', 'Full (in Russian)'))}</button><button type="button" data-view="short" aria-pressed="${view === 'short'}">${esc(tt('Коротко', 'Short'))}</button></div></div>
+        <p class="small muted" style="margin:0">${esc(tt('Коротко — главное из каждой главы на одной странице. Для проверки знаний хватает и краткой версии; примеры и объяснения — в полной.', 'Short — the essentials of each chapter on one page. The short version is enough for the quiz; examples and explanations are in the full one.'))}</p>` : '';
     body = `<section class="stack" aria-labelledby="s1"><h2 id="s1" style="margin:0">${esc(tt('Руководство фасилитатора', 'Facilitator guide'))}</h2>
         <p class="small muted" style="margin:0">${esc(tt('Откройте главу и прочитайте её.', 'Open a chapter and read it.'))}</p>
         <p class="small muted" style="margin:0">${esc(tt('Когда дочитаете, нажмите «Я прочитал(а)» в конце главы — само открытие главы отметку не ставит.', 'When you finish, press “I have read it” at the end of the chapter — opening a chapter does not mark it.'))}</p>
         <p class="small muted" style="margin:0">${esc(tt('Отметки сохраняются в вашем аккаунте: можно закрыть страницу и вернуться позже — на этом или другом устройстве, войдя по тому же email.', 'Marks are saved in your account: you can close the page and come back later — on this or another device, signed in with the same email.'))}</p>
         ${assets.pdf ? `<p style="margin:0"><a class="btn sm light" href="${u('/guides/facilitator/guide.pdf')}" download>${esc(tt('Скачать руководство (PDF) — для чтения или печати', 'Download the guide (PDF) — to read or print'))}</a></p>` : ''}
+        ${viewSwitch}
         <nav class="toc small" aria-label="${esc(tt('Оглавление', 'Contents'))}"><b>${esc(tt('Оглавление', 'Contents'))}</b><ol>${d.course.map((t0, i) => `<li><a href="#ch-${i + 1}" data-toc="${i + 1}">${esc(t0)}</a>${done.has(i) ? ' ✓' : ''}</li>`).join('')}</ol></nav>
         ${d.guideMissing ? `<div class="notice">${esc(tt('Тексты глав ещё не загружены администратором — пока видны только названия.', 'Chapter texts have not been uploaded yet — only titles are shown.'))}</div>` : ''}
         <div class="row between"><b id="prog">${esc(tt(`Прочитано ${done.size} из ${N}`, `Read ${done.size} of ${N}`))}</b>${nextUnread >= 0 && done.size ? `<button class="btn sm" type="button" id="cont">${esc(tt(`Продолжить с главы ${nextUnread + 1}`, `Continue with chapter ${nextUnread + 1}`))}</button>` : ''}</div>
         <div class="stack" style="gap:8px">${d.course.map((title, i) => `<details class="chapter ${done.has(i) ? 'read' : ''}" data-chapter="${i}" id="ch-${i + 1}"><summary><span class="state" aria-hidden="true">${done.has(i) ? icons.check : ''}</span><span class="grow"><b>${esc(title)}</b><br><span class="small muted" data-chstate>${esc(done.has(i) ? tt('Прочитано', 'Read') : tt('Не прочитано', 'Not read'))}</span></span></summary>
-          <div class="ch-body">${audioHtml(i)}${d.chapters ? d.chapters[i].map(block).join('') : `<p class="muted">${esc(tt('Текст этой главы пока не загружен.', 'This chapter’s text is not uploaded yet.'))}</p>`}
+          <div class="ch-body">${audioHtml(i)}${bodyHtml(i)}
             <div class="row" style="margin-top:10px"><button class="btn ${done.has(i) ? 'light' : 'yellow'} sm" type="button" data-read="${i}" aria-pressed="${done.has(i)}">${esc(done.has(i) ? tt('Отметить как непрочитанную', 'Mark as unread') : tt('Я прочитал(а)', 'I have read it'))}</button></div></div></details>`).join('')}
           ${d.extra.map((x) => `<details class="chapter optional"><summary><span class="state" aria-hidden="true"></span><span class="grow"><b>${esc(x.title)}</b><br><span class="small muted">${esc(tt('Приложение · необязательно, на проверку не влияет', 'Appendix · optional, not part of the quiz'))}</span></span></summary><div class="ch-body">${x.blocks.map(block).join('')}</div></details>`).join('')}</div></section>
       ${allRead ? `<section class="card-ui stack" aria-labelledby="s2"><h2 id="s2" class="ic-h" style="margin:0">${icons.check}<span>${esc(tt('Всё прочитано', 'All read'))}</span></h2>
@@ -636,6 +651,11 @@ export async function apply(ctx) {
         <div><a class="btn yellow" href="${u('/facilitator/quiz')}">${esc(a.quiz && a.quiz.passed ? tt('К заявке', 'To the application') : tt('Пройти проверку', 'Take the quiz'))}</a></div></section>` : ''}`;
   } else body = facStatusBody(a);
   ctx.main.innerHTML = `<div class="wrap page narrow stack">${facHead(d)}${body}</div>`;
+  ctx.main.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+    const v = b.dataset.view; storage.set('dc_guide_view', v);
+    ctx.main.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.view === v)));
+    ctx.main.querySelectorAll('.ch-body [data-v]').forEach((x) => { x.hidden = x.dataset.v !== v; });
+  }));
   ctx.main.querySelectorAll('[data-toc]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); const det = ctx.main.querySelector(`#ch-${a.dataset.toc}`); if (det) { det.open = true; det.scrollIntoView({ block: 'start' }); det.querySelector('summary').focus({ preventScroll: true }); } }));
   const hashCh = /^#ch-(\d+)$/.exec(location.hash); if (hashCh) { const det = ctx.main.querySelector(`#ch-${hashCh[1]}`); if (det) det.open = true; }
   const cont = ctx.main.querySelector('#cont');

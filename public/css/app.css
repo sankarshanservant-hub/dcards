@@ -2199,3 +2199,20 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 
 .sheet-story { margin: 6px 0 0; }
 .sheet-story .link-btn { font-weight: 600; }
+
+/* Пульт: выбор для нечётной группы */
+.odd-mode { border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 12px; padding: 8px 12px 10px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.odd-mode legend { padding: 0 4px; color: var(--muted, #666); }
+.odd-mode label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+
+/* Открытые тексты для фасилитаторов: таблицы (ситуации, форматы) — прокрутка вбок на узком экране */
+.guide-table { overflow-x: auto; margin: 8px 0 12px; }
+.guide-table table { border-collapse: collapse; width: 100%; font-size: 15px; }
+.guide-table th, .guide-table td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.guide-table th { font-weight: 600; color: var(--muted); }
+.guide-table td:first-child { min-width: 8em; }
+.guide-view { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; }
+.guide-view button { border: 0; background: none; border-radius: 999px; padding: 6px 14px; font: inherit; color: var(--muted); cursor: pointer; min-height: 36px; }
+.guide-view button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.guide-page h2 { margin: 28px 0 8px; }
+.guide-page h4 { margin: 18px 0 6px; }
