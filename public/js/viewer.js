@@ -124,12 +124,21 @@ export function openViewer(opts) {
   history.pushState({ viewer: true }, '', cardUrl(opts.cards[index].code));
 
   // ---------- раскладка и увеличение ----------
+  // 11.12.2026 (карта показывалась наполовину): размеры — от самой загруженной картинки, если у карты их нет или они
+  // расходятся с файлом; сцена ещё не измерена — повтор на следующем кадре (иначе картинка оставалась в натуральную
+  // величину у левого края и на телефоне была видна только её левая часть).
+  let relayout = 0;
   function layout() {
     const c = opts.cards[index];
     const W = stage.clientWidth; const H = stage.clientHeight;
-    if (!W || !H) return;
-    const k = Math.min(W / c.width, H / c.height);
-    z.fitW = Math.round(c.width * k); z.fitH = Math.round(c.height * k);
+    if (!W || !H) { if (relayout < 20) { relayout += 1; requestAnimationFrame(() => { if (current === state) layout(); }); } return; }
+    relayout = 0;
+    const nw = img.naturalWidth; const nh = img.naturalHeight;
+    let cw = Number(c.width) > 0 ? Number(c.width) : 0; let ch = Number(c.height) > 0 ? Number(c.height) : 0;
+    if (nw && nh && (!cw || !ch || Math.abs(cw / ch - nw / nh) > 0.02)) { cw = nw; ch = nh; }
+    if (!cw || !ch) { cw = 910; ch = 1560; } // пропорция карт колоды, пока файл не загрузился
+    const k = Math.min(W / cw, H / ch);
+    z.fitW = Math.round(cw * k); z.fitH = Math.round(ch * k);
     img.style.width = `${z.fitW}px`; img.style.height = `${z.fitH}px`;
     img.style.left = `${Math.round((W - z.fitW) / 2)}px`; img.style.top = `${Math.round((H - z.fitH) / 2)}px`;
     z.s = 1; z.x = 0; z.y = 0; apply(false);
@@ -618,7 +627,13 @@ export function openViewer(opts) {
         } catch (x) { ui.sendErr = `${errorText(x)} ${tt('Текст сохранён — попробуйте ещё раз.', 'Your text is kept — try again.')}`; }
         ui.sending = false; renderBottom(); focusIn('[data-sh]'); return;
       }
-      if (cb0 && cb0.dataset.sh && ui.sent) { (cb0.dataset.sh === 'copy' ? copyInvite : sendInvite)(shareLink('/x/' + ui.sent.invite)); return; }
+      if (cb0 && cb0.dataset.sh && ui.sent) {
+        const sec = ui.sent.secret;
+        const k = cb0.dataset.sh === 'copy' ? (await copyInvite(shareLink('/x/' + ui.sent.invite)) && 'copy') : await sendInvite(shareLink('/x/' + ui.sent.invite));
+        // поделились (меню не отменено) — обмен перестаёт быть «готовым к отправке» (11.12.2026)
+        if (k) api(`/api/x/${encodeURIComponent(sec)}/sent`, { method: 'POST', body: { via: k } }).catch(() => {});
+        return;
+      }
       if (cb0 && cb0.hasAttribute('data-copy-back') && ui.sent) { shareInvite('copy', `${location.origin}${u('/x/' + ui.sent.secret)}`, '', tt('Личная ссылка скопирована — сохраните её', 'Personal link copied — keep it')); return; }
       const ql = e.target.closest('a[data-q-open]');
       if (ql) { e.preventDefault(); openQ(ql.dataset.qOpen); return; }
@@ -760,8 +775,8 @@ export function openViewer(opts) {
   window.addEventListener('resize', onResize);
   // центрирование держится после загрузки картинки, смены высоты нижней панели (шрифты, раскрытые блоки)
   // и изменения видимой области (панели браузера, поворот, клавиатура) — 23.11.2026
-  const ro = 'ResizeObserver' in window && bottom ? new ResizeObserver(() => { if (!el.classList.contains('kb-open')) syncBottom(); }) : null;
-  if (ro) ro.observe(bottom);
+  const ro = 'ResizeObserver' in window ? new ResizeObserver(() => { if (!el.classList.contains('kb-open')) syncBottom(); }) : null;
+  if (ro) { if (bottom) ro.observe(bottom); ro.observe(stage); } // сцена тоже: простой просмотр (игры, обмен) без нижней панели
   if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
   const imgEl = el.querySelector('[data-img]'); if (imgEl) imgEl.addEventListener('load', () => layout());
   state.cleanup = () => {

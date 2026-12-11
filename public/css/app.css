@@ -2216,3 +2216,21 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .guide-view button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .guide-page h2 { margin: 28px 0 8px; }
 .guide-page h4 { margin: 18px 0 6px; }
+
+/* F4 (11.12.2026): «Включить уведомления» — без рамки вокруг, у кнопки своя овальная обводка; без линии перед «Мои обмены» */
+.x-notify { border: 0; padding: 0; border-radius: 0; background: none; }
+.x-notify:empty { display: none; }
+:is(.x-notify, .x-notify-on) + .x-nav { border-top: 0; padding-top: 4px; }
+/* F4: строка «Моих обменов» открывается нажатием (без стрелки), «Удалить» — отдельная кнопка справа */
+.xch-row { padding: 0; gap: 0; }
+.xch-open { display: flex; gap: 14px; align-items: center; flex: 1; min-width: 0; padding: 12px 0 12px 14px; text-decoration: none; color: inherit; border-radius: 20px 0 0 20px; }
+.xch-open:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.xch-del { flex: none; align-self: stretch; padding: 0 14px; min-height: 44px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 0 20px 20px 0; }
+@media (hover: hover) { .xch-row:hover { border-color: var(--border-strong); } .xch-del:hover { color: var(--text); } }
+/* F4: карта в играх — всегда целиком, с пропорциями, по центру (предпросмотр выбора, сетки, открытые карты) */
+.live-tile img { object-fit: contain; background: var(--surface-3); }
+.lp-in { justify-items: center; max-width: 100%; min-width: 0; }
+.lp-in img { display: block; height: auto; max-width: min(420px, 92vw); max-height: calc(100dvh - 140px); object-fit: contain; }
+.lp-acts { width: 100%; }
+.live-card { max-width: 100%; object-fit: contain; }
+.live-card-btn { max-width: 100%; overflow: visible; }
