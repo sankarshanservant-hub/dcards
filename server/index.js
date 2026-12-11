@@ -300,7 +300,7 @@ r.post('/api/cards/:code/comments', auth.requireUser, (req, res) => {
 });
 r.delete('/api/comments/:id', auth.requireUser, (req, res, next) => (demoOnly(req, res, isDemoRow('comments', 'id', Number(req.params.id)) || !req.has('admin')) ? next() : undefined), (req, res) => out(res, community.deleteComment(Number(req.params.id), req.user, req.has('admin'))));
 r.get('/api/criteria', (req, res) => res.json({ criteria: works.criteriaList() }));
-// Справочник причин решения — открытый (страница /artist/reasons, интерфейс куратора, результат для автора).
+// Справочник причин решения — открытый (список выбора у куратора, результат для автора).
 r.get('/api/reasons', (req, res) => res.json({ reasons: reasons.list() }));
 // Прежний адрес условий: после публикации соглашения с авторами — действующая редакция, иначе прежний черновик.
 r.get('/api/terms', (req, res) => { const ed = terms.active() && terms.current('ru'); res.json(ed ? { version: ed.version, draft: false, publishedAt: ed.published_at, url: '/terms/authors' } : { version: config.termsVersion, draft: true }); });

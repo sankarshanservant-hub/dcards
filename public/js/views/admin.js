@@ -447,11 +447,11 @@ const SECTIONS = {
     });
   },
 
-  // Причины решения (03.12.2026): единый справочник из 26 записей — у куратора, у автора и на странице /artist/reasons
+  // Причины решения (03.12.2026): единый справочник из 26 записей — у куратора и у автора
   async criteria(ctx) {
     const R = await rui.loadReasons(); if (!ctx.alive()) return;
     shell(ctx, 'criteria', tt('Причины решений', 'Decision reasons'), `<p class="small muted" style="margin-top:0">${esc(tt('Справочник утверждён авторами проекта. Кураторы выбирают причины при возврате и отказе; автор видит номер, название, пояснение и ссылку на раздел гайда.', 'The list was approved by the project authors. Curators pick reasons when returning or declining; the author sees the number, title, explanation and a link to the guide section.'))}
-      <a href="${u('/artist/reasons')}">${esc(tt('Страница для авторов', 'Page for authors'))}</a></p>
+      <a href="${u('/artist/guide/criteria')}">${esc(tt('Критерии отбора', 'Selection criteria'))}</a></p>
       ${rui.reasonsHtml(R.map((r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide })))}`);
   },
 
