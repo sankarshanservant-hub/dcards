@@ -79,18 +79,44 @@ export async function cabinet(ctx) {
     <div class="page-head"><h1>${esc(tt('Кабинет фасилитатора', 'Facilitator space'))}</h1><p class="sub">${esc(session.user.publicName)}</p></div>
     ${lv.sessions.filter((x) => x.status !== 'ended').map((x) => `<a class="notice live-on" href="${u('/facilitator/live/' + x.id)}">${ic.people} <b>${esc(tt('Идёт встреча по телефонам', 'A phone meeting is on'))}: ${esc(x.title)}</b> · ${esc(tt(`участников: ${x.people}`, `participants: ${x.people}`))} · ${esc(tt('открыть пульт', 'open console'))} →</a>`).join('')}
     <div class="row"><a class="btn yellow" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>
-      <a class="btn" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a></div>
+      <a class="btn y-line" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a></div>
     ${chg.unreadRemoved ? `<a class="notice red fac-removed" href="${u('/bell')}"><b>${esc(tt(`Карты удалены из коллекции: ${chg.unreadRemoved}`, `Cards removed from the collection: ${chg.unreadRemoved}`))}</b> · ${esc(tt('Пожалуйста, исключите их распечатанные версии из своих материалов', 'Please remove printed copies of them from your materials'))} →</a>` : ''}
     <div class="row"><a class="btn light sm chat-btn" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a>
-      <a class="btn light sm" href="${u('/facilitator/with-app')}">${esc(tt('Встреча с приложением — вживую и онлайн', 'Meeting with the app — in person and online'))}</a></div>
-    <a class="fac-changes" href="${u('/facilitator/changes')}">${ic.cards}<span class="fc-t"><b>${esc(tt('Изменения в коллекции', 'Collection changes'))}</b><span class="small muted">${esc(tt('Новые карты, версии и удалённые карты', 'New cards, versions and removed cards'))}</span></span>${chg.unseen ? `<span class="fc-dot" aria-label="${esc(tt(`Непросмотренных: ${chg.unseen}`, `Unseen: ${chg.unseen}`))}">${chg.unseen > 99 ? '99+' : chg.unseen}</span>` : ''}<span aria-hidden="true">→</span></a>
+      <a class="btn light sm fac-noprint" href="${u('/facilitator/with-app')}">${esc(tt('Встречи без печатной колоды', 'Meetings without a printed deck'))}</a></div>
+    <a class="fac-changes" href="${u('/facilitator/changes')}">${ic.cards}<span class="fc-t"><b>${esc(tt('Изменения в коллекции', 'Collection changes'))}</b><span class="small muted">${esc(tt('Новые и удалённые карты', 'New and removed cards'))}</span></span>${chg.unseen ? `<span class="fc-dot" aria-label="${esc(tt(`Непросмотренных: ${chg.unseen}`, `Unseen: ${chg.unseen}`))}">${chg.unseen > 99 ? '99+' : chg.unseen}</span>` : ''}<span aria-hidden="true">→</span></a>
     <div class="kpis three">
       ${kpi('/facilitator/collections', cols.collections.length, tt('Подборки для встреч', 'Selections for meetings'))}
       ${kpi('/facilitator/meetings?when=upcoming', occ.upcoming.length, tt('Предстоящие встречи', 'Upcoming meetings'))}
       ${kpi('/facilitator/meetings?when=past', occ.past.length, tt('Прошедшие встречи', 'Past meetings'))}</div>
+    ${questionsBox()}
     <section class="card-ui flat stack" id="print-box" aria-labelledby="print-h"></section>
   </div>`;
   printBox(ctx, ctx.main.querySelector('#print-box'), pr.request, ctx.query.get('print') === '1');
+  wireQuestionsBox(ctx.main);
+}
+
+// ---------- «Вопросы для встречи» (11.12.2026): PDF на белом или чёрном фоне, только фасилитаторам ----------
+const QUESTIONS_PDF = {
+  white: { url: '/guide/questions-white.pdf', file: 'Вопросы для встречи — белый фон.pdf' },
+  black: { url: '/guide/questions-black.pdf', file: 'Вопросы для встречи — чёрный фон.pdf' },
+};
+function questionsBox() {
+  const bg = ['white', 'black'].includes(storage.get('dc_q_bg')) ? storage.get('dc_q_bg') : 'white';
+  const q = QUESTIONS_PDF[bg];
+  // Скачивание — обычной ссылкой; при слиянии сюда подключается общий помощник PDF для iPhone (public/js/pdf-download.js).
+  return `<section class="card-ui flat stack fac-q" aria-labelledby="fq-h"><h2 id="fq-h" style="margin:0">${esc(tt('Вопросы для встречи', 'Questions for the meeting'))}</h2>
+      <div class="guide-view" role="group" aria-label="${esc(tt('Фон', 'Background'))}">
+        <button type="button" data-qbg="white" aria-pressed="${bg === 'white'}">${esc(tt('Белый фон', 'White background'))}</button><button type="button" data-qbg="black" aria-pressed="${bg === 'black'}">${esc(tt('Чёрный фон', 'Black background'))}</button></div>
+      <div><a class="btn yellow" data-qdl href="${u(q.url)}" download="${esc(q.file)}">${esc(tt('Скачать PDF', 'Download PDF'))}</a></div></section>`;
+}
+function wireQuestionsBox(root) {
+  const box = root.querySelector('.fac-q'); if (!box) return;
+  const dl = box.querySelector('[data-qdl]');
+  box.querySelectorAll('[data-qbg]').forEach((b) => b.addEventListener('click', () => {
+    const bg = b.dataset.qbg; storage.set('dc_q_bg', bg);
+    box.querySelectorAll('[data-qbg]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.qbg === bg)));
+    dl.href = u(QUESTIONS_PDF[bg].url); dl.setAttribute('download', QUESTIONS_PDF[bg].file);
+  }));
 }
 
 // ---------- предварительная заявка на печатные колоды (26.11.2026): колод пока нет, собираем спрос ----------
@@ -115,7 +141,10 @@ function printBox(ctx, box, req, open) {
     box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Заявка на печатные колоды', 'Request for printed decks'))}</h2>
       <p style="margin:0">${esc(PRINT_INTRO())}</p>
       <form class="form" id="pf" novalidate>
-        <label class="field">${esc(tt('Количество колод', 'Number of decks'))}<input name="count" type="number" inputmode="numeric" min="1" step="1" required value="${esc(cur.count != null ? String(cur.count) : '')}"></label>
+        <div class="field pr-count"><span id="pf-count-l">${esc(tt('Количество колод', 'Number of decks'))}</span>
+          <div class="stepper" role="group" aria-labelledby="pf-count-l"><button class="btn light" type="button" data-step="-1" aria-label="${esc(tt('Меньше', 'Fewer'))}">−</button>
+          <input name="count" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" required aria-labelledby="pf-count-l" value="${esc(cur.count != null ? String(cur.count) : '1')}">
+          <button class="btn light" type="button" data-step="1" aria-label="${esc(tt('Больше', 'More'))}">+</button></div></div>
         <label class="field">${esc(tt('Страна доставки', 'Delivery country'))}<input name="country" required autocomplete="country-name" maxlength="100" value="${esc(cur.country || '')}"></label>
         <label class="field">${esc(tt('Город доставки', 'Delivery city'))}<input name="city" required autocomplete="address-level2" maxlength="100" value="${esc(cur.city || '')}"></label>
         <label class="field">${esc(tt('Комментарий', 'Comment'))} <span class="hint">${esc(tt('необязательно: пожелания и вопросы', 'optional: wishes and questions'))}</span><textarea name="comment" rows="3" maxlength="2000">${esc(cur.comment || '')}</textarea></label>
@@ -123,7 +152,11 @@ function printBox(ctx, box, req, open) {
         <div class="row"><button class="btn yellow" type="submit">${esc(tt('Оставить заявку', 'Leave a request'))}</button><button class="linkbtn" type="button" id="pc">${esc(tt('Отмена', 'Cancel'))}</button></div></form>`;
     box.querySelector('#pc').onclick = closed;
     const f = box.querySelector('#pf'); const err = box.querySelector('#pf-err');
-    f.count.focus({ preventScroll: true });
+    // 11.12.2026: без автофокуса — на телефоне он сразу открывал цифровую клавиатуру на пол-экрана и закрывал заголовок заявки.
+    // Количество меняется кнопками «−»/«+»; клавиатура — только если человек сам нажал на число. Заголовок формы — в начале экрана.
+    const clamp = (v) => Math.min(10000, Math.max(1, Number.isFinite(v) ? Math.round(v) : 1));
+    f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { const v = parseInt(f.count.value, 10); f.count.value = String(clamp((Number.isFinite(v) ? v : 0) + Number(b.dataset.step))); }));
+    requestAnimationFrame(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }));
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const n = f.count.value.trim(); const bad = (m, el) => { err.textContent = m; err.hidden = false; el.focus(); };
@@ -548,12 +581,16 @@ function loadLeaflet() {
   return leafletLoading;
 }
 
-/** Выбор даты: заметная кнопка «Выбрать дату» с календарём (системный выбор даты), читаемая дата, время отдельным полем. */
+/** Выбор даты: заметная кнопка «Выбрать дату» с календарём (системный выбор даты), читаемая дата, время отдельным полем.
+ * 11.12.2026: на iPhone (Safari и Chrome — оба на WebKit) нажатие ничего не открывало: кнопка вызывала showPicker() у скрытого
+ * поля даты (1×1 пиксель, без нажатий), а WebKit такой вызов молча пропускает — без ошибки, поэтому запасной путь тоже не
+ * срабатывал. Теперь прозрачное системное поле даты лежит поверх кнопки: касание приходится прямо на него и открывает
+ * системный календарь на любом телефоне; на компьютере клик дополнительно вызывает showPicker(). */
 const datePickerHtml = (p) => `<div class="date-pick"><input type="hidden" name="firstDate">
   <div class="row" style="align-items:flex-end">
-    <div class="stack" style="gap:6px"><span class="field" style="font-weight:600;font-size:.9rem">${esc(tt('Дата', 'Date'))} *</span>
-      <button class="btn date-btn" type="button" data-pick-date>${ic.calendar} <span data-date-label>${esc(tt('Выбрать дату', 'Choose a date'))}</span></button>
-      <input type="date" class="date-native" data-date-input tabindex="-1" aria-hidden="true"></div>
+    <div class="stack" style="gap:6px"><span class="field" style="font-weight:600;font-size:.9rem" id="${p}-date-l">${esc(tt('Дата', 'Date'))} *</span>
+      <span class="date-btn-wrap"><span class="btn date-btn" aria-hidden="true">${ic.calendar} <span data-date-label>${esc(tt('Выбрать дату', 'Choose a date'))}</span></span>
+      <input type="date" class="date-native" data-date-input data-pick-date aria-labelledby="${p}-date-l"></span></div>
     <label class="field">${esc(tt('Время', 'Time'))} *<input type="time" data-time-input step="300" style="min-width:120px"></label></div></div>`;
 function wireDatePicker(f, onChange) {
   const di = f.querySelector('[data-date-input]'); const ti = f.querySelector('[data-time-input]'); const lab = f.querySelector('[data-date-label]');
@@ -562,7 +599,9 @@ function wireDatePicker(f, onChange) {
     if (di.value) { const [y, mo, d] = di.value.split('-').map(Number); const s2 = fmtTz(new Date(Date.UTC(y, mo - 1, d, 12)).toISOString(), 'UTC', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); lab.textContent = s2.charAt(0).toUpperCase() + s2.slice(1); }
     onChange && onChange();
   };
-  f.querySelector('[data-pick-date]').addEventListener('click', () => { try { di.showPicker(); } catch { di.removeAttribute('aria-hidden'); di.classList.add('shown'); di.focus(); } });
+  // На компьютере клик по полю даты открывает календарь не везде (только по значку) — вызываем его сами; на телефоне касание
+  // поля открывает системный выбор и без этого.
+  di.addEventListener('click', () => { try { if (typeof di.showPicker === 'function') di.showPicker(); } catch { /* уже открыт или не поддерживается */ } });
   di.addEventListener('change', sync); di.addEventListener('input', sync); ti.addEventListener('input', sync); ti.addEventListener('change', sync);
 }
 

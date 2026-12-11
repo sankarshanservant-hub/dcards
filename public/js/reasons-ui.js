@@ -1,5 +1,6 @@
-// Причины решения по работе (03.12.2026): единый справочник с сервера (/api/reasons) — у куратора, в результате для автора
-// и на странице /artist/reasons. Текст причин утверждён на русском; ссылки ведут в полный гайд к нужному разделу.
+// Причины решения по работе (03.12.2026): единый справочник с сервера (/api/reasons) — в списке выбора у куратора и в результате
+// для автора. Текст причин утверждён на русском; ссылки «В гайде 2.3, 2.9» ведут к разделу гайда. Отдельной страницы справочника
+// больше нет (11.12.2026): всё — в списке выбора; старый адрес /artist/reasons ведёт на «Критерии отбора».
 import { esc, tt, u, api } from './util.js';
 
 // Английский перевод справочника — по смыслу утверждённого русского текста (показывается только в английском интерфейсе).
@@ -33,13 +34,27 @@ const EN = {
 };
 const LABEL_EN = { 'Скрытые детали и новые смыслы': 'Hidden details and new meanings', 'Текст на карте': 'Text on the card', 'Живая фактура': 'Living texture',
   'Проверка перед отправкой': 'Check before sending', 'Формат карты в цифровом виде': 'Digital card format', 'Технические требования для онлайн-галереи': 'Technical requirements for the online gallery', 'Что отправить для добавления работы в онлайн-галерею': 'What to send to add a work to the online gallery' };
-const enLabel = (l) => (tt('ru', 'en') === 'en' ? String(l).replace(/—\s*(.+)$/, (m, x) => '— ' + (LABEL_EN[x.trim()] || x)) : l);
 const loc = (n, title, text) => (tt('ru', 'en') === 'en' && EN[n] ? { title: EN[n][0], text: EN[n][1] } : { title, text });
 
 let cache = null;
 export async function loadReasons() { if (!cache) cache = (await api('/api/reasons')).reasons; return cache; }
-/** Ссылки «Подробнее в гайде» — по одной на каждый указанный раздел. */
-export const guideLinks = (guide) => (guide && guide.length ? `<span class="rs-guide">${esc(tt('Подробнее в гайде:', 'More in the guide:'))} ${guide.map((g) => `<a href="${u('/artist/guide#' + encodeURIComponent(g.anchor))}">${esc(enLabel(g.label))}</a>`).join(', ')}</span>` : '');
+/** Адрес раздела гайда: часть 2 — на странице «Критерии отбора», остальное — в полном гайде. */
+export const guideHref = (anchor) => u((/^g-2-/.test(anchor) ? '/artist/guide/criteria#' : '/artist/guide#') + encodeURIComponent(anchor));
+// Подпись ссылки: для части 2 — номер раздела («2.2»), для части 3 — название подраздела.
+const guideLabel = (l) => {
+  const m = /^(\d+(?:\.\d+)?)(?:\s*—\s*(.+))?$/.exec(String(l).trim());
+  if (!m) return String(l);
+  if (m[1].includes('.')) return m[1];
+  const name = m[2] ? (tt('ru', 'en') === 'en' ? (LABEL_EN[m[2].trim()] || m[2]) : m[2]) : '';
+  return name ? tt(`часть ${m[1]}, «${name}»`, `part ${m[1]}, “${name}”`) : tt(`часть ${m[1]}`, `part ${m[1]}`);
+};
+/** «В гайде 2.3, 2.9» — по ссылке на каждый раздел; одинаковые подписи не повторяются. */
+export const guideLinks = (guide) => {
+  if (!guide || !guide.length) return '';
+  const seen = new Set();
+  const links = guide.map((g) => [guideLabel(g.label), g.anchor]).filter(([l]) => (seen.has(l) ? false : seen.add(l)));
+  return `<span class="rs-guide">${esc(tt('В гайде', 'In the guide'))} ${links.map(([l, a]) => `<a href="${guideHref(a)}">${esc(l)}</a>`).join(', ')}</span>`;
+};
 /** Причины из решения: номер, название, пояснение, ссылки в гайд. Прежние критерии (до 03.12.2026) — как были, с пометкой. */
 export function reasonsHtml(list) {
   if (!list || !list.length) return '';
@@ -58,9 +73,9 @@ export function detailsHtml(d) {
     ${d.visualNote ? `<p class="small" style="margin:4px 0 0"><b>${esc(tt('Что с визуальной стороной:', 'About the visuals:'))}</b> ${esc(d.visualNote)}</p>` : ''}
     ${d.files && d.files.length ? imgs(d.files) : ''}`;
 }
-/** Выбор причин: список с номерами и пояснениями. */
+/** Выбор причин: чекбокс, номер, название, пояснение и ссылки «В гайде …» — то же, что увидит автор. */
 export function pickerHtml(reasons, name = 'reason') {
-  return `<div class="rs-pick">${reasons.map((r) => { const x = loc(r.n, r.title, r.text); return `<label class="rs-opt"><input type="checkbox" name="${name}" value="${r.n}"><span class="rs-n">${r.n}</span><span class="rs-b"><b>${esc(x.title)}</b><span class="small muted">${esc(x.text)}</span></span></label>`; }).join('')}</div>`;
+  return `<div class="rs-pick">${reasons.map((r) => { const x = loc(r.n, r.title, r.text); return `<div class="rs-opt"><input type="checkbox" name="${name}" value="${r.n}" id="${name}-${r.n}"><label class="rs-n" for="${name}-${r.n}">${r.n}</label><span class="rs-b"><label for="${name}-${r.n}"><b>${esc(x.title)}</b><span class="small muted">${esc(x.text)}</span></label>${guideLinks(r.guide)}</span></div>`; }).join('')}</div>`;
 }
 export const pickedNumbers = (root, name = 'reason') => [...root.querySelectorAll(`input[name=${name}]:checked`)].map((x) => Number(x.value));
 /** Загрузка изображений к работе → id файлов (сервер проверяет тип по содержимому). */
@@ -69,16 +84,4 @@ export async function uploadFiles(workId, fileList) {
   const fd = new FormData(); for (const f of [...fileList].slice(0, 6)) fd.append('images', f, f.name);
   const r = await api(`/api/works/${workId}/files`, { method: 'POST', form: fd });
   return r.files.map((f) => f.id);
-}
-
-/** Страница справочника для авторов: открыта всем. */
-export async function page(ctx) {
-  let list;
-  try { list = await loadReasons(); } catch { ctx.main.innerHTML = `<div class="wrap page narrow"><p class="empty">${esc(tt('Не удалось загрузить справочник.', 'Could not load the list.'))}</p></div>`; return; }
-  if (!ctx.alive()) return;
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><h1>${esc(tt('Причины решений кураторов', 'Reasons for curators’ decisions'))}</h1>
-      <p class="sub">${esc(tt('Возвращая работу на доработку или отклоняя её, куратор выбирает причины из этого списка. Подробности — в полном гайде для авторов.', 'When returning or declining a work, a curator picks reasons from this list. Details are in the full guide for authors.'))}</p></div>
-    ${reasonsHtml(list.map((r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide })))}
-    <p class="small"><a href="${u('/artist/guide')}">${esc(tt('Полный гайд для авторов', 'Full guide for authors'))}</a></p></div>`;
 }

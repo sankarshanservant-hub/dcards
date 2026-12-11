@@ -300,7 +300,7 @@ r.post('/api/cards/:code/comments', auth.requireUser, (req, res) => {
 });
 r.delete('/api/comments/:id', auth.requireUser, (req, res, next) => (demoOnly(req, res, isDemoRow('comments', 'id', Number(req.params.id)) || !req.has('admin')) ? next() : undefined), (req, res) => out(res, community.deleteComment(Number(req.params.id), req.user, req.has('admin'))));
 r.get('/api/criteria', (req, res) => res.json({ criteria: works.criteriaList() }));
-// Справочник причин решения — открытый (страница /artist/reasons, интерфейс куратора, результат для автора).
+// Справочник причин решения — открытый (список выбора у куратора, результат для автора).
 r.get('/api/reasons', (req, res) => res.json({ reasons: reasons.list() }));
 // Прежний адрес условий: после публикации соглашения с авторами — действующая редакция, иначе прежний черновик.
 r.get('/api/terms', (req, res) => { const ed = terms.active() && terms.current('ru'); res.json(ed ? { version: ed.version, draft: false, publishedAt: ed.published_at, url: '/terms/authors' } : { version: config.termsVersion, draft: true }); });
@@ -648,6 +648,19 @@ r.get('/api/chats/:room/media/:kind(full|thumb)/:file', auth.requireUser, roomGu
 
 // ---------- фасилитатор: подборки ----------
 const fac = auth.requireRole('facilitator');
+// «Вопросы для встречи» (11.12.2026): два PDF — на белом и на чёрном фоне; только фасилитаторам (и администрации).
+// Вариант — из закрытого списка, путь к файлу из адреса не собирается.
+const QUESTIONS_PDF = {
+  white: { file: path.join(__dirname, 'data', 'questions-white.pdf'), ascii: 'Dialogue_Flow_Questions_white.pdf', name: 'Вопросы для встречи — белый фон.pdf' },
+  black: { file: path.join(__dirname, 'data', 'questions-black.pdf'), ascii: 'Dialogue_Flow_Questions_black.pdf', name: 'Вопросы для встречи — чёрный фон.pdf' },
+};
+r.get('/guide/questions-:bg(white|black).pdf', fac, (req, res) => {
+  const q = QUESTIONS_PDF[req.params.bg];
+  res.set('Cache-Control', 'private, no-cache');
+  res.set('Content-Disposition', `attachment; filename="${q.ascii}"; filename*=UTF-8''${encodeURIComponent(q.name)}`);
+  res.type('application/pdf');
+  res.sendFile(q.file);
+});
 const ownsCollection = (req, id) => collections.ownerOf(id) === req.user.id || (req.has('admin') && (!req.user.is_demo || isDemoRow('collections', 'id', id)));
 r.get('/api/collections', fac, (req, res) => res.json({
   collections: collections.listAll(req.has('admin') ? null : req.user.id).filter((c) => (req.user.is_demo ? c.isDemo : !c.isDemo || req.showDemo)), baseUrl: site.shareUrl(),
