@@ -713,7 +713,7 @@ async function statsSection(ctx) {
   const sinceTxt = stDay(d.since.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' });
   const row = (ru, en, v, hint) => `<div class="st-row"><span>${esc(tt(ru, en))}${hint ? `<span class="small muted"> · ${esc(hint)}</span>` : ''}</span><b>${stNum(v)}</b></div>`;
   const block = (ru, en, rows, note) => `<section class="st-block"><h3>${esc(tt(ru, en))}</h3>${rows.join('')}${note ? `<p class="small muted st-note">${esc(note)}</p>` : ''}</section>`;
-  const fmtSplit = (sp, ru, en, names) => (sp.total == null ? [row(ru, en, null, tt('нет данных: ещё не записывается', 'no data: not recorded yet'))] : names.map(([k, r2, e2]) => row(r2, e2, sp.byKind[k])));
+  const fmtSplit = (sp, ru, en, names) => (sp.total == null ? [row(ru, en, null, tt('нет данных: ещё не записывается', 'no data: not recorded yet'))] : [...names.map(([k, r2, e2]) => row(r2, e2, sp.byKind[k])), ...(sp.byKind.unknown ? [row('— не указано (запуск до учёта или формат неизвестен)', '— not recorded (before tracking or format unknown)', sp.byKind.unknown)] : [])]);
   const G = S.games; const M = S.meetings;
   const periodTxt = from === to ? stDay(from, { day: 'numeric', month: 'long', year: 'numeric' }) : `${stDay(from, { day: 'numeric', month: 'long' })} — ${stDay(to, { day: 'numeric', month: 'long', year: 'numeric' })}`;
   const chartVals = H[metric].byDay; const chartLbl = tt(...ST_HEAD.find(([k]) => k === metric).slice(1));

@@ -46,7 +46,7 @@ const SQL = {
   meetings: `SELECT unixepoch(created_at) AS t, facilitator_id AS u, COALESCE(mode, 'live') AS k FROM meetings WHERE unixepoch(created_at) >= @a AND unixepoch(created_at) < @b AND (@all = 1 OR is_demo = @demo)`,
   launches: `SELECT unixepoch(created_at) AS t, facilitator_id AS u, collection_id AS c FROM live_sessions WHERE unixepoch(created_at) >= @a AND unixepoch(created_at) < @b AND (@all = 1 OR is_demo = @demo)`,
   launchesFormat: `SELECT unixepoch(created_at) AS t, format AS k FROM live_sessions WHERE unixepoch(created_at) >= @a AND unixepoch(created_at) < @b AND (@all = 1 OR is_demo = @demo)`,
-  launchesMethod: `SELECT unixepoch(created_at) AS t, method AS k FROM live_sessions WHERE unixepoch(created_at) >= @a AND unixepoch(created_at) < @b AND (@all = 1 OR is_demo = @demo)`,
+  launchesMethod: `SELECT unixepoch(created_at) AS t, launch_via AS k FROM live_sessions WHERE unixepoch(created_at) >= @a AND unixepoch(created_at) < @b AND (@all = 1 OR is_demo = @demo)`,
   joined: `SELECT unixepoch(m.joined_at) AS t, m.user_id AS u FROM live_members m JOIN live_sessions s ON s.id = m.session_id
     WHERE m.is_facilitator = 0 AND unixepoch(m.joined_at) >= @a AND unixepoch(m.joined_at) < @b AND (@all = 1 OR s.is_demo = @demo)`,
   chat: `SELECT unixepoch(created_at) AS t, user_id AS u, CASE WHEN room LIKE 'dm-%' THEN 'dm' ELSE 'chat' END AS k FROM chat_messages
@@ -140,7 +140,7 @@ function report({ from, to, tz }, scope, adminId) {
       meetings: {
         published: meet.length, publishedLive: of(meet, 'live').length, publishedOnline: of(meet, 'online').length,
         launches: launches.length, launchFormat: split('format', 'launchesFormat', ['live', 'online']),
-        launchMethod: split('method', 'launchesMethod', ['from_meeting', 'from_collection']), joined: joined.length,
+        launchMethod: split('launch_via', 'launchesMethod', ['from_meeting', 'from_collection']), joined: joined.length,
       },
       talk: {
         messages: messages.length, senders: uniq(messages),
