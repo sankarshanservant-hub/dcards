@@ -23,7 +23,8 @@ export const AUTHOR_INVITE = () => tt('Чем вам хочется подели
 const countText = (n) => tt(`${n} ${n % 10 === 1 && n % 100 !== 11 ? 'история' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'истории' : 'историй'}`, `${n} ${n === 1 ? 'story' : 'stories'}`);
 
 // ---------- форма: выбранная карта + текст ----------
-/** Панель написания истории. Если карта не выбрана — сначала выбор карты внутри раздела. onDone(code) — после публикации. */
+/** Панель написания истории. Если карта не выбрана — сначала выбор карты внутри раздела. onDone(code) — после публикации.
+ *  «Другая карта» есть всегда, кроме «От автора» (creation): там рассказ привязан к своей карте. */
 async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   const prev = lsGet();
   const draft = { code: code || (prev && prev.code) || null, text: prev && (!code || prev.code === code) ? prev.text || '' : '', clientId: prev && prev.clientId && (!code || prev.code === code) ? prev.clientId : newId(), creation: creation || !!(prev && prev.creation && prev.code === code) };
@@ -53,7 +54,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
         <textarea id="st-text" rows="2" maxlength="6000" placeholder="${esc(tt('Ваша история, воспоминания или размышления', 'Your story, memories or reflections'))}">${esc(draft.text)}</textarea>
         <p class="form-error" role="alert" id="st-err">${esc(err)}</p>
         <div><button class="btn yellow" type="submit" ${sending ? 'disabled aria-busy="true"' : ''}>${esc(sending ? tt('Публикуем…', 'Publishing…') : tt('Опубликовать', 'Publish'))}</button></div>
-        ${code ? '' : `<div><button class="linkbtn st-other" type="button" data-change>${esc(tt('Другая карта', 'Another card'))}</button></div>`}
+        ${draft.creation ? '' : `<div><button class="linkbtn st-other" type="button" data-change>${esc(tt('Другая карта', 'Another card'))}</button></div>`}
       </form>`;
   };
   // поле растёт вместе с текстом (до половины экрана, дальше — прокрутка внутри)
@@ -90,7 +91,9 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
       try {
         await api('/api/stories', { method: 'POST', body: { code: draft.code, text: draft.text, clientId: draft.clientId, creation: draft.creation } });
         const done = draft.code; lsSet(null); close(); toast(tt('История опубликована', 'Story published'));
-        if (onDone) onDone(done);
+        // 12.12.2026: открыли со страницы карты, но выбрали другую — ведём на страницу той карты, к которой ушла история
+        if (code && done !== code) ctx.navigate('/stories/' + done);
+        else if (onDone) onDone(done);
       } catch (x) {
         sending = false;
         err = x.code === 'creation_exists' ? tt('У этой карты уже есть рассказ «От автора» — его можно изменить.', 'This card already has a text “From the author” — you can edit it.')
