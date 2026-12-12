@@ -23,6 +23,9 @@
     { "file": "server/index.js", "expr": "table", "reason": "isDemoRow()/byStatus(): имя таблицы — строка в вызове из своего кода" },
     { "file": "server/index.js", "expr": "where", "reason": "isDemoRow(): имя столбца — строка в вызове из своего кода" },
     { "file": "server/push.js", "expr": "cols.join(', ')", "reason": "имена столбцов — константа CATS" },
-    { "file": "server/push.js", "expr": "cols.map((c) => `${c} = excluded.${c}`).join(', ')", "reason": "имена столбцов — константа CATS" }
+    { "file": "server/push.js", "expr": "cols.map((c) => `${c} = excluded.${c}`).join(', ')", "reason": "имена столбцов — константа CATS" },
+    { "file": "server/user-delete.js", "expr": "name", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" },
+    { "file": "server/user-delete.js", "expr": "t", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" },
+    { "file": "server/user-delete.js", "expr": "c", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" }
   ]
 }

@@ -43,6 +43,7 @@ if (config.demoMode) for (const u of auth.DEMO_USERS) auth.demoUser(u.key);
 
 const site = require('./site');
 const feedback = require('./feedback');
+const userDelete = require('./user-delete');
 const app = express();
 // Адрес клиента: nginx на этом же сервере (127.0.0.1) дописывает его в X-Forwarded-For; верим только ему,
 // иначе первый адрес списка мог бы прислать сам клиент. TRUST_PROXY — для другой схемы (например, контейнер за своим прокси).
@@ -1147,6 +1148,14 @@ admin.post('/users/:id/roles', (req, res) => {
   }
   res.json({ ok: true, roles: auth.rolesOf(id) });
 });
+// «Удалить тестовый аккаунт» (12.12.2026): предпросмотр и удаление одной транзакцией — server/user-delete.js.
+const userIdOf = (req) => (/^[1-9]\d{0,15}$/.test(String(req.params.id)) ? Number(req.params.id) : 0);
+admin.get('/users/:id/delete-preview', (req, res) => out(res, userDelete.preview(userIdOf(req), req.user)));
+admin.post('/users/:id/delete', (req, res) => {
+  if (req.user.is_demo) return bad(res, 'demo_readonly', 403);
+  out(res, userDelete.remove(userIdOf(req), req.user, req.body && req.body.confirmName));
+});
+admin.get('/user-deletions', (req, res) => res.json({ deletions: req.user.is_demo ? [] : userDelete.journal() }));
 admin.patch('/users/:id', (req, res) => {
   const id = Number(req.params.id);
   const email = req.body.email ? String(req.body.email).trim().toLowerCase() : null;
