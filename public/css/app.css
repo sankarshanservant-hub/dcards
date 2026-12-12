@@ -2354,3 +2354,8 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .ins-k { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1.5px solid var(--border-strong); border-radius: 7px; text-align: center; font-weight: 700; line-height: 1.35; }
 .ins-acts { justify-content: flex-end; margin-top: 16px; gap: 8px; }
 @media (max-width: 420px) { .ins-body { grid-template-columns: 118px minmax(0, 1fr); gap: 12px; } .ins-body video { width: 118px; } .ins-body ol { font-size: .92rem; } }
+
+/* 12.12.2026 (третий пакет, п.1) — «Стать автором Карт Диалога» */
+.ab-add { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.ab-add svg { width: 20px; height: 20px; flex: none; }
+.ab-ws { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); }

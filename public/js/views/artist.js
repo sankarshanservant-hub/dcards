@@ -524,19 +524,24 @@ export function historyRow(h) {
 const AUTHOR_INTRO = null; // { ru: ['абзац', …], en: [...] } — вставить, когда текст будет готов
 export function about(ctx) {
   const intro = AUTHOR_INTRO ? (lang === 'en' ? AUTHOR_INTRO.en : AUTHOR_INTRO.ru).map((p) => `<p>${esc(p)}</p>`).join('') : '';
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Стать автором карты', 'Become a card author'))}</h1></div>
-    <p class="lead" style="margin:0">${esc(tt('Есть работа, с которой может начаться разговор? Покажите её кураторам.', 'Have a work that could start a conversation? Show it to the curators.'))}</p>
+  // 12.12.2026 (третий пакет, п.1): тексты владельца дословно; порядок рассмотрения и права не меняются (публичный текст —
+  // о решениях кураторов, внутренний шаг публикации администратором не описываем).
+  ctx.main.innerHTML = `<div class="wrap page narrow stack ab-page">
+    <div class="page-head"><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Стать автором Карт Диалога', 'Become an author of Dialogue Cards'))}</h1></div>
+    <p class="lead" style="margin:0">${esc(tt('Есть иллюстрация, с которой может начаться разговор? Покажите её кураторам.', 'Have an illustration that could start a conversation? Show it to the curators.'))}</p>
     ${intro}
-    <h2>${esc(tt('Как это устроено', 'How it works'))}</h2>
+    <h2>${esc(tt('Шаги', 'Steps'))}</h2>
     <ol class="steps">
-      <li>${esc(tt('Вы знакомитесь с условиями использования работы и руководством для автора.', 'You read the terms of use of the work and the guide for authors.'))}</li>
-      <li>${esc(tt('Загружаете иллюстрацию — после входа по email.', 'You upload the illustration — after signing in with email.'))}</li>
-      <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
-      <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
+      <li>${esc(tt('Ознакомьтесь с условиями использования работы и гайдом для автора.', 'Read the terms of use of the work and the guide for authors.'))}</li>
+      <li>${esc(tt('Загрузите иллюстрацию (необходимо войти по email).', 'Upload your illustration (you need to sign in with email).'))}</li>
+      <li>${esc(tt('После рассмотрения работы кураторы опубликуют её в онлайн-галерее, вернут на доработку или отклонят. В случае возврата или отказа вы увидите причину.', 'After reviewing the work, the curators will publish it in the online gallery, return it for revision or decline it. If it is returned or declined, you will see the reason.'))}</li>
+      <li>${esc(tt('Статус каждой работы будет отображён в кабинете автора.', 'The status of each work will be shown in the author space.'))}</li>
     </ol>
-    <div class="ab-acts"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
+    <div class="ab-acts"><a class="btn yellow ab-add" href="${u('/artist/submit')}">${ic.plus}<span>${esc(tt('Добавить работу', 'Add a work'))}</span></a>
       ${materialsRowHtml()}</div>
-    ${inviteHtml()}
+    <div class="ab-ws stack" style="gap:10px">
+      <p style="margin:0">${esc(tt('Хотите узнать больше о метафорическом мышлении и создании карт на онлайн-занятиях? Оставьте заявку.', 'Want to learn more about metaphorical thinking and creating cards at online workshops? Leave a request.'))}</p>
+      <div><a class="btn light" href="${u('/workshops')}">${esc(tt('Хочу на онлайн-занятие', 'I want to join an online workshop'))}</a></div>
+    </div>
   </div>`;
 }
