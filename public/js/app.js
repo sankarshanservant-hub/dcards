@@ -120,7 +120,7 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
+  [/^\/admin\/(stats|users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],

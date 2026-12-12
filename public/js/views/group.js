@@ -8,6 +8,7 @@ import { QUESTION_FORMATS } from '../content.js';
 import * as personal from '../personal.js';
 import { ONLINE_KEYS, room as onlineRoom, offerHtml, declinedHtml, wireOffer, crewBox } from './online.js';
 import { joinButton, wireScan } from '../qr-scan.js';
+import { soloStarted } from './solo.js';
 
 export const GROUP_FORMATS = [
   { key: 'one', ru: 'Одна карта на всех', en: 'One card for everyone', dru: 'Все смотрят на одну карту и по кругу говорят, что заметили и о чём она напоминает. Самый простой формат.', den: 'Everyone looks at one card and takes turns saying what they notice and what it reminds them of. The simplest format.' },
@@ -347,6 +348,7 @@ export async function solo(ctx) { // «История из трёх карт» (
   let cards;
   try { ({ cards } = await api('/api/cards')); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('story');
   const byCode = new Map(cards.map((c) => [c.code, c]));
   let st = null;
   try { st = JSON.parse(sessionStorage.getItem(SOLO_KEY) || 'null'); } catch { st = null; }

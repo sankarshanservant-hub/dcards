@@ -90,7 +90,8 @@ const { MIN, HOUR, DAY } = limits;
 const who = (req) => (req.user ? 'u' + req.user.id : req.visitor || (req.body && typeof req.body.visitorId === 'string' && req.body.visitorId) || (req.body && typeof req.body.deviceId === 'string' && req.body.deviceId) || null);
 const Q = {
   exIpH: limits.win(HOUR, 30), exIpD: limits.win(DAY, 150), exWhoH: limits.win(HOUR, 20), exWhoD: limits.win(DAY, 100),     // обмены
-  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),                                                               // ответы на обмены
+  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),
+  soloIpH: limits.win(HOUR, 120),                                                                                            // «Статистика»: начало одиночной игры                                                               // ответы на обмены
   // комнаты игр: по адресу — с запасом для встречи, где несколько компаний в одной сети и «продолжить компанией» — новая комната
   roomIpH: limits.win(HOUR, 40), roomIpD: limits.win(DAY, 120), roomWhoH: limits.win(HOUR, 10),
   chooseIp: limits.win(HOUR, 120), chooseWho: limits.win(HOUR, 60),                                                         // выбор карты
@@ -373,6 +374,9 @@ r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ count
 const msubs = require('./meeting-subs');
 // Предварительные заявки на онлайн-занятия (28.11.2026): без регистрации; повтор — та же заявка.
 const workshops = require('./workshops');
+const stats = require('./stats');
+// «Статистика»: одиночная игра открыта (на сервере у неё нет записи — только этот счётчик, без текстов и выборов)
+r.post('/api/stats/solo', limits.guard((req) => [[Q.soloIpH, req.ip]]), (req, res) => out(res, stats.soloStarted(req.user, req.visitor, req.body)));
 r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
 r.post('/api/workshops', workshopQuota, (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
 // Отзывы о проекте и о прошедших встречах (12.12.2026): без регистрации, закрытые. С одного адреса — 10 в час и 40 в сутки,
@@ -1235,6 +1239,8 @@ admin.post('/meetings/:id/restore', (req, res) => out(res, meetings.restoreByAdm
 admin.get('/comments', (req, res) => res.json({ comments: community.recentComments(demoScope(req)) }));
 admin.put('/criteria', (req, res) => out(res, works.setCriteria(req.body && req.body.criteria)));
 // Работы: очередь «Одобрено кураторами» (только рекомендации) и обзор всех решений; окончательное решение — администратор.
+// «Статистика» (12.12.2026): период целыми днями в поясе tz; «Требует внимания сейчас» — без периода.
+admin.get('/stats', (req, res) => out(res, stats.report({ from: req.query.from, to: req.query.to, tz: req.query.tz }, demoScope(req), req.user.id)));
 admin.get('/exchange-stats', (req, res) => res.json(exchanges.stats(Math.min(365, Math.max(1, Number(req.query.days) || 30)), demoScope(req))));
 admin.get('/works', (req, res) => res.json({ recommended: works.recommendedQueue(demoScope(req)), decisions: works.decisionsLog(demoScope(req)), criteria: works.criteriaList() }));
 admin.post('/works/:id/decide', (req, res) => {
