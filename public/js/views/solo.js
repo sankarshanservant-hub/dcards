@@ -13,6 +13,13 @@ export const SOLO_GAMES = [
   { key: 'eagle', path: '/group/solo/eagle', ru: 'Глаз-алмаз', en: 'Eagle Eye', dru: 'Рассмотри карту. Когда она скроется, ответь на вопрос и проверь свою наблюдательность.', den: 'Look at the card. When it disappears, answer the question and test how observant you are.' },
   { key: 'imagine', path: '/group/solo/imagine', ru: 'Придумай ассоциации', en: 'Find associations', dru: 'Найди на карте две детали, придумай к ним ассоциации и соедини по одной в новый образ.', den: 'Find two details on the card, come up with associations and combine one from each into a new image.' },
 ];
+// «Статистика» (12.12.2026): игра открыта — один счётчик на игру во вкладке (обновление страницы не считается заново).
+// Без выборов, текстов и карт; ошибка сети не мешает игре.
+export function soloStarted(game) {
+  const k = 'dc_solo_play_' + game; let id = null;
+  try { id = sessionStorage.getItem(k); if (!id) { id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); sessionStorage.setItem(k, id); } } catch { id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
+  api('/api/stats/solo', { method: 'POST', body: { game, play: id } }).catch(() => {});
+}
 const G = (k) => SOLO_GAMES.find((g) => g.key === k);
 const T = (g) => (lang === 'en' ? g.en : g.ru);
 const D = (g) => (lang === 'en' ? g.den : g.dru);
@@ -54,6 +61,7 @@ export async function connect(ctx) {
   loading(ctx.main);
   let cards; try { cards = await loadCards(ctx); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('connect');
   if (cards.length < 2) { ctx.main.innerHTML = frame(G('connect'), `<p class="empty">${esc(tt('Для игры нужно хотя бы две карты.', 'The game needs at least two cards.'))}</p>`); return; }
   const by = (c) => cards.find((x) => x.code === c);
   let st = restore('dc_solo_connect');
@@ -103,6 +111,7 @@ export async function eagle(ctx) {
   let cards; let bank;
   try { [cards, bank] = await Promise.all([loadCards(ctx), api('/api/eagle/bank')]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('eagle');
   cards = cards.filter((c) => Array.isArray(bank.items[c.code]) && bank.items[c.code].length);
   if (!cards.length) { ctx.main.innerHTML = frame(G('eagle'), `<p class="empty">${esc(tt('Заданий пока нет.', 'No tasks yet.'))}</p>`); return; }
   const by = (code) => cards.find((x) => x.code === code);
@@ -238,6 +247,7 @@ export async function imagine(ctx) {
   loading(ctx.main);
   let cards; try { cards = await loadCards(ctx); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('imagine');
   if (!cards.length) { ctx.main.innerHTML = frame(G('imagine'), `<p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p>`); return; }
   const blank = (code) => ({ v: 3, code, roots: ['', ''], nodes: [], adding: null, pair: [null, null], stage: 'build', note: '', saved: '', ex: false });
   let st = restore('dc_solo_imagine');
