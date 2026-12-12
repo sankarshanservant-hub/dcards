@@ -2291,3 +2291,9 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .st-pop-in textarea#st-text { resize: none; overflow-y: hidden; line-height: 1.45; min-height: 0; }
 .st-other { padding-top: 4px; }
 .st-form .form-error:empty { display: none; }
+/* 12.12 F1: «Подборки для встреч» — три строки описания; форма «Новая встреча» — без промежуточных рамок у разделов */
+.col-intro p { margin: 0; }
+.col-intro p + p { margin-top: 2px; }
+.newcol-h { font: 700 1.05rem var(--font-head); }
+.fs.fs-plain { border: 0; border-radius: 0; padding: 0; }
+.fs.fs-plain > legend { padding: 0; margin-bottom: 2px; }
