@@ -2279,3 +2279,44 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .lp-acts { width: 100%; }
 .live-card { max-width: 100%; object-fit: contain; }
 .live-card-btn { max-width: 100%; overflow: visible; }
+
+/* ---------- 12.12 F4: «Мои подборки» (строки с пиктограммой, без стрелок) и «Написать историю» ---------- */
+.my-folder { gap: 14px; }
+.my-folder .body { min-width: 0; }
+.my-folder .body b { overflow-wrap: anywhere; }
+/* крупная карта целиком в своих пропорциях; на телефоне под ней видно начало поля ввода */
+.st-card { display: block; justify-self: center; height: min(44dvh, 440px); max-width: 100%; padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; cursor: zoom-in; }
+.st-card img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.st-form { gap: 8px; }
+.st-pop-in textarea#st-text { resize: none; overflow-y: hidden; line-height: 1.45; min-height: 0; }
+.st-other { padding-top: 4px; }
+.st-form .form-error:empty { display: none; }
+/* 12.12 F1: «Подборки для встреч» — три строки описания; форма «Новая встреча» — без промежуточных рамок у разделов */
+.col-intro p { margin: 0; }
+.col-intro p + p { margin-top: 2px; }
+.newcol-h { font: 700 1.05rem var(--font-head); }
+.fs.fs-plain { border: 0; border-radius: 0; padding: 0; }
+.fs.fs-plain > legend { padding: 0; margin-bottom: 2px; }
+/* ---------- 12.12 F3: материалы для авторов, кабинет куратора ---------- */
+/* «Полный гайд» (жёлтая обводка) и «Краткие критерии» (обычная обводка) одним рядом — «Стать автором карты», кабинеты автора
+   и куратора. Две равные колонки; длинная подпись переносится внутри кнопки, а не обрезается; высота — не меньше пальца. */
+.ag-mat { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 460px; }
+.ag-mat .btn { min-height: max(44px, var(--tap)); padding: 8px 12px; white-space: normal; line-height: 1.2; min-width: 0; }
+.ab-acts { display: grid; gap: 12px; justify-items: start; }
+.ab-acts > .btn.yellow { min-width: min(100%, 260px); }
+.ab-acts .ag-mat { max-width: 460px; }
+/* Кабинет куратора: воздух между вкладками (последняя — «Принятые решения») и заголовком списка («Работы на рассмотрении»). */
+.cur-tabs { margin-bottom: 10px; }
+/* Превью работы на рассмотрении: без подложки и внешней рамки — вертикальная иллюстрация целиком, в своих пропорциях,
+   компактно; увеличение — по нажатию (окно просмотра). Скругление — у самой картинки. */
+.compare.same-scale.cur-cmp figure { background: none; border: 0; padding: 0; border-radius: 0; }
+.compare.same-scale.cur-cmp .frame { display: block; height: auto; background: none; border-radius: 0; overflow: visible; }
+.compare.same-scale.cur-cmp .frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(56vh, 480px); object-fit: contain; border-radius: 10px; cursor: zoom-in; }
+@media (max-width: 979px) { .compare.same-scale.cur-cmp .frame { height: auto; } .compare.same-scale.cur-cmp .frame img { max-height: min(52vh, 420px); } }
+/* 12.12 F2: «Оставить отзыв» — форма, блок фасилитатора на странице встречи, раздел администратора */
+.sf-form textarea { min-height: 150px; resize: vertical; }
+.sf-owner .sf-link { display: grid; gap: 8px; margin-bottom: 12px; }
+.sf-owner .sf-link input { width: 100%; min-width: 0; font-size: 16px; }
+.sf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sf-list li { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 10px; }
+.sf-list p, .sf-admin .sf-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }

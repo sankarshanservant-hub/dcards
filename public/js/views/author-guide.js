@@ -6,7 +6,6 @@ import { esc, tt, u, api, errorText } from '../util.js';
 import { lang } from '../i18n.js';
 import { session, loading, failed } from '../ui.js';
 import { icons } from '../viewer.js';
-import { resumeHtml } from '../submit-state.js';
 import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 
 export const DOCX_URL = '/guide/authors.docx'; // адрес работает, кнопкой не предлагается (07.12.2026)
@@ -20,15 +19,20 @@ const bodyHtml = (ps) => { let h = ''; let list = []; const flush = () => { if (
 const PDF_NAME = 'Dialogue_Cards_Author_Guide_RU.pdf';
 /** «Скачать PDF» — утверждённый PDF (11.12.2026: на iPhone в установленном приложении — через «Поделиться» → «Сохранить в Файлы»). */
 const dlButton = () => pdfDownloadHtml(u(PDF_URL), PDF_NAME, tt('Скачать PDF', 'Download PDF'));
-/** Два действия с гайдом (11.12.2026): «Открыть гайд» — наша страница чтения (стрелка назад и домик), «Скачать PDF». */
-export const guideActionsHtml = () => `<div class="ag-btns"><a class="btn yellow sm" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Открыть гайд', 'Open the guide'))}</a>${dlButton()}</div>`;
+/** Два действия с гайдом (11.12.2026; подпись — 12.12.2026): «Открыть полный гайд» — наша страница чтения (стрелка назад и
+ *  домик), «Скачать PDF». Шаг 2 подачи, краткие критерии, «Критерии отбора». */
+export const guideActionsHtml = () => `<div class="ag-btns"><a class="btn yellow sm" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Открыть полный гайд', 'Open the full guide'))}</a>${dlButton()}</div>`;
+/** Материалы для авторов одним рядом (12.12.2026): «Полный гайд» — жёлтая обводка, «Краткие критерии» — обычная. Одна разметка
+ *  для страницы «Стать автором карты», кабинета автора и кабинета куратора; PDF скачивается внутри полного гайда. */
+export const materialsRowHtml = () => `<div class="ag-mat"><a class="btn y-line" href="${u('/artist/guide')}" data-open-guide>${esc(tt('Полный гайд', 'Full guide'))}</a><a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>`;
 /** Подключить скачивание PDF (iPhone) в контейнере root. */
 export const wireGuideActions = (root) => wirePdfDownloads(root);
 /** Верх раздела (шаг 2 подачи и краткие критерии): «Открыть гайд» и «Скачать PDF» в ряд, под ними — пояснение. */
 export const downloadHtml = () => `<div class="ag-dl">${guideActionsHtml()}
   <p class="small" style="margin:0">${esc(tt('Рекомендуем прочитать полный гайд. В нём есть подробные объяснения и примеры.', 'We recommend reading the full guide. It has detailed explanations and examples.'))}${lang === 'en' ? ' <span class="muted">(in Russian)</span>' : ''}</p></div>`;
-/** В самом полном гайде — возврат к подаче (если она начата), скачивание и переход к кратким критериям. */
-const guideTopHtml = () => `<div class="ag-dl"><div class="ag-btns">${resumeHtml()}${dlButton()}<a class="btn light sm" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div></div>`;
+/** В самом полном гайде — только «Скачать PDF» (12.12.2026): «Краткие критерии» — рядом с входами в гайд, к подаче
+ *  возвращает стрелка «Назад» (кнопки «Вернуться к подаче» больше нет). */
+const guideTopHtml = () => `<div class="ag-dl"><div class="ag-btns">${dlButton()}</div></div>`;
 
 /**
  * Разделы с отметками в контейнере el. d — ответ /api/author/criteria. onChange(progress) — после сохранения отметки.

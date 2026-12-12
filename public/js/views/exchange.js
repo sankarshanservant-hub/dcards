@@ -509,6 +509,8 @@ export async function myExchanges(ctx) {
 const EMPTY_X = () => `<div class="empty stack xch-empty"><b>${esc(tt('Обменов пока нет', 'No exchanges yet'))}</b><div><a class="btn y-outline xch-empty-btn" href="${u('/library')}">${esc(tt('Отправить карту другу', 'Send a card to a friend'))}</a></div></div>`;
 
 // ---------- мои подборки ----------
+// сердечко «Избранного» — в стиле значков ui.js (линия, viewBox 24)
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
 export async function myCollections(ctx) {
   loading(ctx.main);
   let s; let cards;
@@ -517,12 +519,13 @@ export async function myCollections(ctx) {
   const by = new Map(cards.map((c) => [c.code, c]));
   const open = ctx.query.get('c');
   // папки одного уровня (23.11.2026): «Избранное» и подборки, «Мои открытки», «Мои образы»
-  const folder = (href, icon, title, n) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(title)}</b><span class="small">${n}</span></span><span aria-hidden="true">→</span></a>`;
+  // 12.12.2026: у всех строк — пиктограмма одной ширины (названия на одной вертикали), без стрелок и миниатюр; строка целиком — ссылка
+  const folder = (href, icon, title, n) => `<a class="item my-folder" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(title)}</b><span class="small">${esc(String(n))}</span></span></a>`;
   const draw = () => {
     const cur = open && s.collections.find((c) => String(c.id) === open);
     const fav = s.collections.find((c) => c.favorites); const rest = s.collections.filter((c) => !c.favorites);
-    const colItem = (c) => (c ? `<a class="item" href="${u('/me/collections?c=' + encodeURIComponent(c.id))}"><span class="mini-strip">${c.codes.slice(0, 4).map((k) => by.get(k)).filter(Boolean).map((k) => `<img src="${esc(k.thumb)}" alt="">`).join('') || `<span class="muted small">—</span>`}</span>
-        <span class="body"><b>${esc(c.favorites ? tt('Избранное', 'Favourites') : c.title)}</b><span class="small">${esc(tt(`${c.codes.length} ${ruPlural(c.codes.length, 'карта', 'карты', 'карт')}`, `${c.codes.length} ${c.codes.length === 1 ? 'card' : 'cards'}`))}</span></span><span aria-hidden="true">→</span></a>` : '');
+    const colItem = (c) => (c ? folder('/me/collections?c=' + encodeURIComponent(c.id), c.favorites ? HEART : (ic.cards || ''), c.favorites ? tt('Избранное', 'Favourites') : c.title,
+      tt(`${c.codes.length} ${ruPlural(c.codes.length, 'карта', 'карты', 'карт')}`, `${c.codes.length} ${c.codes.length === 1 ? 'card' : 'cards'}`)) : '');
     if (cur) {
       const list = cur.codes.map((k) => by.get(k)).filter(Boolean);
       ctx.main.innerHTML = `<div class="wrap page stack"><a class="small" href="${u('/me/collections')}">← ${esc(tt('Мои подборки', 'My collections'))}</a>

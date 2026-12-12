@@ -308,8 +308,12 @@ test('10: снятая карта исчезает из подборок без 
 test('Сценарий 3: публикация встречи, поиск, запись на последнее место, закрытие, отмена освобождает место', async () => {
   const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const r = await call('POST', '/api/fac/meetings', { title: 'Тестовая встреча', country: 'Россия', city: 'Казань', venue: 'Кафе', language: 'ru',
-    timezone: 'Europe/Moscow', priceType: 'paid', priceAmount: 500, currency: 'RUB', priceNote: 'наличными на месте', capacity: 2, askContact: true, firstDate: `${day}T19:00`, repeatWeekly: 3 }, { cookie: facil.cookie });
+    timezone: 'Europe/Moscow', priceType: 'paid', priceAmount: 500, currency: 'RUB', priceNote: 'наличными на месте', capacity: 2, askContact: true, firstDate: `${day}T19:00`, repeatWeekly: 3,
+    platform: 'Zoom', joinInfo: 'https://zoom.example.org/j/123' }, { cookie: facil.cookie });
   assert.equal(r.status, 201, JSON.stringify(r.json));
+  // 12.12: данные подключения онлайн-встречи не сохраняются у живой встречи, даже если пришли в запросе
+  const saved = (await call('GET', `/api/fac/meetings/${r.json.id}`, null, { cookie: facil.cookie })).json;
+  assert.equal(saved.mode, 'live'); assert.equal(saved.joinInfo, ''); assert.equal(saved.platform, '');
   const places = await call('GET', '/api/meetings/places');
   assert.ok(places.json.places.some((p) => p.country === 'Россия' && p.cities.some((c) => c.city === 'Казань' && c.count === 3)), 'страна → город, три даты');
   const list = await call('GET', '/api/meetings?country=Россия&city=Казань');

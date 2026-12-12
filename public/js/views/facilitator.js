@@ -229,24 +229,25 @@ export async function meetingEditor(ctx, id) {
   let tzList = []; try { tzList = Intl.supportedValuesOf('timeZone'); } catch { tzList = ['UTC', 'Europe/Moscow', 'Europe/Berlin', 'Europe/London', 'Asia/Bangkok', 'Asia/Almaty', 'America/New_York']; }
   const tz0 = online0 && v.timezone ? v.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!tzList.includes(tz0)) tzList = [tz0, ...tzList];
-  const whenBlock = `<fieldset class="fs"><legend>${esc(tt('Когда', 'When'))}</legend>
+  const whenBlock = `<fieldset class="fs fs-plain"><legend>${esc(tt('Когда', 'When'))}</legend>
       ${m ? '' : `${datePickerHtml('mf')}<span class="hint small muted" id="datehint"></span>
       ${repeatBlock('mf')}<p class="small muted" style="margin:0">${esc(tt('Нерегулярные даты можно добавить после публикации.', 'Irregular dates can be added after publishing.'))}</p>`}
       <label class="field">${esc(tt('Продолжительность', 'Duration'))} <span class="hint">${esc(tt('участник увидит время окончания', 'participants will see the end time'))}</span><select name="durationMin">${[['', tt('Не указывать', 'Not set')], ...[60, 90, 120, 150, 180, 240].map((n) => [n, durationText(n)])].map(([val, lab]) => `<option value="${val}" ${String(v.durationMin ?? '') === String(val) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select></label></fieldset>`;
   const form = `<form class="card-ui form" id="mf" novalidate>
     ${m ? `<h2 style="margin:0">${esc(tt('Настройки встречи', 'Meeting settings'))}</h2><p class="small muted" style="margin:0">${esc(tt('Общие для всех дат. Записи и места считаются отдельно на каждой дате.', 'Shared by all dates. Sign-ups and seats are counted per date.'))}</p>` : ''}
-    <fieldset class="fs"><legend>${esc(tt('Как проходит', 'How it takes place'))}</legend>
+    <fieldset class="fs fs-plain"><legend>${esc(tt('Формат встречи', 'Meeting format'))}</legend>
       <div class="radio-list mode-pick">
         <label class="radio"><input type="radio" name="mode" value="live" ${online0 ? '' : 'checked'}><span>${esc(tt('Живая встреча', 'Live meeting'))}</span></label>
         <label class="radio"><input type="radio" name="mode" value="online" ${online0 ? 'checked' : ''}><span>${esc(tt('Онлайн-встреча', 'Online meeting'))}</span></label>
       </div></fieldset>
-    <fieldset class="fs" id="online-where" ${online0 ? '' : 'hidden'}><legend>${esc(tt('Подключение', 'Joining'))}</legend>
-      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(tzCity(z))} · ${esc(tzOffset(z) || 'GMT')}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></label>
-      <span class="small muted">${esc(tt('Время встречи вводится в этом поясе. Участники увидят его и в своём поясе.', 'Enter the time in this zone. Participants will also see it in their own time zone.'))}</span></fieldset>
+    <fieldset class="fs fs-plain" id="online-where" ${online0 ? '' : 'hidden'}><legend>${esc(tt('Подключение', 'Joining'))}</legend>
       <label class="field">${esc(tt('Платформа', 'Platform'))} *<select name="platformPick">${PLATFORMS.map((x) => `<option ${x === v.platform ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other" ${v.platform && !platKnown ? 'selected' : ''}>${esc(tt('Другая', 'Other'))}</option></select></label>
       <label class="field" id="plat-other" ${v.platform && !platKnown ? '' : 'hidden'}>${esc(tt('Название платформы', 'Platform name'))}<input type="text" name="platformOther" maxlength="80" value="${esc(platKnown ? '' : v.platform)}"></label>
       <label class="field">${esc(tt('Данные подключения', 'Joining details'))} <span class="hint">${esc(tt('ссылка, идентификатор, пароль — их увидят только записавшиеся', 'link, ID, password — only registered participants see them'))}</span><textarea name="joinInfo" maxlength="500" rows="3">${esc(v.joinInfo || '')}</textarea></label>
-    <fieldset class="fs" id="live-where" ${online0 ? 'hidden' : ''}><legend>${esc(tt('Где', 'Where'))}</legend>
+      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(tzCity(z))} · ${esc(tzOffset(z) || 'GMT')}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></label>
+      <span class="small muted">${esc(tt('Время встречи вводится в этом поясе. Участники увидят его и в своём поясе.', 'Enter the time in this zone. Participants will also see it in their own time zone.'))}</span></fieldset>
+    ${whenBlock}
+    <fieldset class="fs fs-plain" id="live-where" ${online0 ? 'hidden' : ''}><legend>${esc(tt('Где', 'Where'))}</legend>
       <div class="cols-2"><label class="field">${esc(tt('Город встречи', 'Meeting city'))} *<input type="text" name="city" required maxlength="80" autocomplete="off" value="${esc(v.city)}"></label>
         <label class="field">${esc(tt('Страна', 'Country'))} <span class="hint">${esc(tt('подставится по городу', 'filled in from the city'))}</span><input type="text" name="country" maxlength="80" autocomplete="off" value="${esc(v.country)}"></label></div>
       <div class="place-status" id="place" aria-live="polite"></div>
@@ -255,8 +256,7 @@ export async function meetingEditor(ctx, id) {
       <input type="hidden" name="lat" value="${v.lat ?? ''}"><input type="hidden" name="lng" value="${v.lng ?? ''}">
       <div class="stack" style="gap:6px" id="pt"></div>
       <div id="geo" class="stack" style="gap:6px"></div></fieldset>
-    ${whenBlock}
-    <fieldset class="fs"><legend>${esc(tt('Формат', 'Format'))}</legend>
+    <fieldset class="fs fs-plain" aria-label="${esc(tt('Вид встречи Dialogue Flow', 'Kind of Dialogue Flow meeting'))}">
       <div class="radio-list">
         <label class="radio"><input type="radio" name="format" value="standalone" ${v.format !== 'part' ? 'checked' : ''}><span>${esc(tt('Встреча Dialogue Flow', 'A Dialogue Flow meeting'))}</span></label>
         <label class="radio"><input type="radio" name="format" value="part" ${v.format === 'part' ? 'checked' : ''}><span>${esc(tt('Dialogue Flow — часть другого события', 'Dialogue Flow as part of another event'))} <span class="small muted">${esc(tt('на странице будет пометка «В программе — Dialogue Flow»', 'the page will say “Dialogue Flow is part of the programme”'))}</span></span></label>
@@ -323,7 +323,7 @@ export async function meetingEditor(ctx, id) {
       placeBox.innerHTML = `<span class="warn">${esc(tt('Не удалось определить город. Уточните название и страну или укажите ближайший крупный город.', 'Could not identify the city. Check the name and country, or enter the nearest large city.'))}</span>${options.length ? `<div class="chips">${options.map(optBtn).join('')}</div>` : ''}`;
     } else if (state === 'loading') placeBox.innerHTML = `<span class="muted small">${esc(tt('Определяем город…', 'Looking up the city…'))}</span>`;
     else placeBox.innerHTML = '';
-    if (dateHint) dateHint.textContent = isOnline() ? tt(`Время — ${tzLabel(mf.timezone.value)}`, `Time: ${tzLabel(mf.timezone.value)}`) : place ? enterTimeHint(place.city) : tt('Сначала укажите город выше — время вводится местное', 'Enter the city above first — the time is local to it');
+    if (dateHint) dateHint.textContent = isOnline() ? tt(`Время — ${tzLabel(mf.timezone.value)}`, `Time: ${tzLabel(mf.timezone.value)}`) : place ? enterTimeHint(place.city) : tt('Время — местное для города встречи (укажите его ниже)', 'Local time of the meeting city (enter it below)');
     preview();
   };
   const syncMode = () => {
@@ -441,7 +441,7 @@ export async function meetingEditor(ctx, id) {
     if (!isOnline() && !place) { ctx.main.querySelector('#err').textContent = tt('Уточните город встречи: по нему определяется местное время.', 'Specify the meeting city: the local time depends on it.'); placeBox.scrollIntoView({ block: 'center' }); return; }
     const body = isOnline()
       ? { ...fd, mode: 'online', platform: platform(), joinInfo: mf.joinInfo.value, timezone: mf.timezone.value, city: '', country: '', venue: '', address: '', priceAmount: mf.priceAmount.value, currency: mf.currency.value, sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) }
-      : { ...fd, mode: 'live', priceAmount: mf.priceAmount.value, currency: mf.currency.value, city: place.city, country: place.country, placeId: place.placeId || '', sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) };
+      : { ...fd, mode: 'live', platformPick: undefined, platformOther: undefined, platform: '', joinInfo: '', priceAmount: mf.priceAmount.value, currency: mf.currency.value, city: place.city, country: place.country, placeId: place.placeId || '', sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) };
     try {
       if (m) { await api(`/api/fac/meetings/${id}`, { method: 'PUT', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } toast(tt('Сохранено', 'Saved')); ctx.rerender(); }
       else { const r = await api('/api/fac/meetings', { method: 'POST', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } toast(tt('Встреча опубликована', 'Meeting published')); ctx.navigate('/facilitator/m/' + r.id); }
@@ -654,7 +654,7 @@ export async function apply(ctx) {
   const block = (b) => {
     const t = String(b.text || '').trim();
     if (/^\[Ожидает списка вопросов/.test(t)) return pairQ();
-    if (/^\[Ссылка на группу иллюстраторов/.test(t)) return `<p><a href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a> · <a href="${u('/team/general')}">${esc(tt('Общий чат сообщества', 'Community chat'))}</a></p>`;
+    if (/^\[Ссылка на группу иллюстраторов/.test(t)) return `<p><a href="${u('/artist/about')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a> · <a href="${u('/team/general')}">${esc(tt('Общий чат сообщества', 'Community chat'))}</a></p>`;
     if (/^\[Ожидает/.test(t)) return '';
     return b.t === 'h' ? `<h4>${esc(t)}</h4>` : b.t === 'li' ? `<ul><li>${esc(t)}</li></ul>` : `<p>${esc(t)}</p>`;
   };

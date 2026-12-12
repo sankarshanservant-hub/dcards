@@ -2,7 +2,7 @@
 import { lang } from '../i18n.js';
 import { esc, tt, u, api, errorText, toast } from '../util.js';
 import { session, refreshSession, rolesText, needLogin, stepsBar, ic, siteSession, siteProfileName, loginWithSite, skipSiteAutoLogin } from '../ui.js';
-import { resumeHtml } from '../submit-state.js';
+import { loadSubmit } from '../submit-state.js';
 
 const DEMO_ROLES = [['guest', 'Участник', 'Participant', 'Галерея и встречи', 'Gallery and meetings'], ['facilitator', 'Фасилитатор', 'Facilitator', 'Подборка, QR, встречи', 'Selection, QR, meetings'], ['artist', 'Автор', 'Author', 'Работы и возвраты', 'Works and returns'], ['curator', 'Куратор', 'Curator', 'Работы на рассмотрении', 'Works under review'], ['admin', 'Администратор', 'Admin', 'Люди, заявки, встречи', 'People, applications, meetings']];
 const demoBtn = ([k, ru, en, dru, den], i) => `<button class="btn ${i === 0 ? 'yellow' : 'light'}" type="button" data-demo="${k}"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></button>`;
@@ -152,7 +152,7 @@ export function profile(ctx) {
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <p class="eyebrow">${esc(rolesText(s.roles))}${s.isDemo ? ' · ' + esc(tt('демо-пользователь', 'demo user')) : ''}</p>
     <h1>${esc(s.publicName)}</h1>
-    ${resumeHtml() ? `<div class="notice small sb-resume-box"><span>${esc(tt('Имя автора под картами — «Публичное имя или псевдоним». После сохранения можно продолжить подачу работы.', 'The author name under the cards is the “Public name or pen name”. After saving you can continue the submission.'))}</span>${resumeHtml()}</div>` : ''}
+    ${loadSubmit() ? `<div class="notice small sb-resume-box"><span>${esc(tt('Имя автора под картами — «Публичное имя или псевдоним». После сохранения можно продолжить подачу работы: стрелка «Назад» вернёт к ней.', 'The author name under the cards is the “Public name or pen name”. After saving you can continue the submission: the Back arrow returns to it.'))}</span></div>` : ''}
     <form class="card-ui form" id="pf">
       <label class="field">${esc(tt('Имя', 'Name'))}<input type="text" name="name" required maxlength="100" value="${esc(s.name)}"></label>
       <label class="field">${esc(tt('Публичное имя или псевдоним', 'Public name or pen name'))} <span class="hint">${esc(tt('Показывается в обсуждениях и под картами. Пусто — показывается имя.', 'Shown in discussions and under cards. Empty — your name is shown.'))}</span><input type="text" name="publicName" maxlength="100" value="${esc(s.publicName !== s.name ? s.publicName : '')}"></label>

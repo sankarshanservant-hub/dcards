@@ -374,6 +374,30 @@ const msubs = require('./meeting-subs');
 const workshops = require('./workshops');
 r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
 r.post('/api/workshops', workshopQuota, (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
+// Отзывы о проекте и о прошедших встречах (12.12.2026): без регистрации, закрытые. С одного адреса — 10 в час и 40 в сутки,
+// на одну дату с адреса — 5 в сутки; с браузера — 10 в час.
+const siteReviews = require('./site-reviews');
+Object.assign(Q, { sfIpH: limits.win(HOUR, 10), sfIpD: limits.win(DAY, 40), sfIpDate: limits.win(DAY, 5), sfWhoH: limits.win(HOUR, 10) });
+// id даты — целое число или строка из цифр; пусто — отзыв о проекте; иначе — -1 (не найдено)
+const feedbackDateId = (v) => (v == null || v === '' ? null : (typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1e9) || /^\d{1,9}$/.test(String(v)) ? Number(v) : -1);
+const siteFeedbackQuota = limits.guard((req) => {
+  const d = feedbackDateId((req.body || {}).dateId);
+  return [[Q.sfIpH, req.ip], [Q.sfIpD, req.ip], [Q.sfWhoH, who(req)], ...(d ? [[Q.sfIpDate, `${req.ip}|${d}`]] : [])];
+});
+r.get('/api/site-feedback/meeting/:id', (req, res) => out(res, siteReviews.meetingInfo(idOf(req.params.id), req.showDemo)));
+// QR ссылки на отзыв о встрече — для других людей, поэтому на нейтральный адрес (site.shareUrl).
+r.get('/api/site-feedback/meeting/:id/qr.svg', wrap(async (req, res) => {
+  const d = siteReviews.openDate(idOf(req.params.id), req.showDemo);
+  if (!d) return bad(res, 'not_found', 404);
+  res.type('image/svg+xml').send(await QRCode.toString(`${site.shareUrl()}/feedback/m/${d.id}`, { type: 'svg', errorCorrectionLevel: 'M', margin: 2, color: { dark: '#0f1430', light: '#ffffff' } }));
+}));
+r.post('/api/site-feedback', siteFeedbackQuota, (req, res) => {
+  const b = req.body || {};
+  if (typeof b.text !== 'string' || (b.name != null && typeof b.name !== 'string')) return bad(res, 'site_feedback_empty');
+  const d = feedbackDateId(b.dateId);
+  if (d === -1 || d === 0) return bad(res, 'not_found', 404);
+  out(res, siteReviews.submit({ user: req.user, visitor: req.visitor, showDemo: req.showDemo }, { dateId: d, name: b.name, text: b.text }), 201);
+});
 const subWho = (req, res) => { if (!req.user && !req.visitor) { bad(res, 'bad_visitor'); return false; } return true; };
 r.get('/api/meeting-subs', (req, res) => res.json({ subs: msubs.list(req.user, req.visitor) }));
 r.post('/api/meeting-subs', subQuota, (req, res) => { if (subWho(req, res)) out(res, msubs.create(req.user, req.visitor, req.body || {}), 201); });
@@ -693,6 +717,13 @@ r.delete('/api/collections/:id', fac, (req, res) => {
 // ---------- фасилитатор: встречи ----------
 const ownsMeeting = (req, id) => meetings.facilitatorOf(id) === req.user.id || (req.has('admin') && (!req.user.is_demo || isDemoRow('meetings', 'id', id)));
 r.get('/api/fac/meetings', fac, (req, res) => res.json({ meetings: meetings.mine(req.user.id) }));
+// Отзывы о прошедшей дате встречи — её фасилитатору и администратору; чужая или несуществующая дата — not_found.
+r.get('/api/fac/dates/:id/feedback', fac, (req, res) => {
+  const id = idOf(req.params.id);
+  const row = id && db.prepare('SELECT meeting_id FROM meeting_dates WHERE id = ?').get(id);
+  if (!row || !ownsMeeting(req, row.meeting_id)) return bad(res, 'not_found', 404);
+  res.json({ items: siteReviews.forDate(id) });
+});
 // Поиск места/адреса для точки на карте (через сервер; OpenStreetMap Nominatim). Результат подтверждает фасилитатор.
 // Правила Nominatim: не чаще 1 запроса в секунду со всего сервера, повторы — из памяти. Поэтому: общая очередь с шагом
 // 1,1 с (дольше 10 с ждать — «попробуйте позже»), одинаковые запросы в пути — один запрос, ответы — в памяти на 30 дней
@@ -1043,6 +1074,7 @@ admin.get('/overview', (req, res) => {
     demoScope: sc, mailConnected: mail.connected(), demoMode: config.demoMode,
   });
 });
+admin.get('/site-feedback', (req, res) => res.json(siteReviews.adminList(String(req.query.kind || ''), req.showDemo || !!req.user.is_demo)));
 admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
 admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
 // «Требует внимания»: только то, что ждёт решения администратора, — счётчики для стартового экрана и меню разделов.

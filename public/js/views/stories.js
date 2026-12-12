@@ -4,6 +4,7 @@
 // Тексты людей выводятся только через esc().
 import { esc, tt, u, api, toast, errorText, fmtDate } from '../util.js';
 import { session, ic, loading, failed } from '../ui.js';
+import { openViewer, isViewerOpen } from '../viewer.js';
 
 const DRAFT = 'dc_story_draft';
 // Список карт для окна выбора (05.12.2026): загружается заранее, при открытии раздела, и запоминается — окно открывается
@@ -19,7 +20,6 @@ const num = (code) => String(code || '').replace(/^DC-0*/, '');
 export const SUB = () => tt('Истории, воспоминания и размышления, которыми хочется поделиться, глядя на карту.', 'Stories, memories and reflections you want to share while looking at a card.');
 /** Приглашение автору поделиться рассказом (06.12.2026, дословно). */
 export const AUTHOR_INVITE = () => tt('Чем вам хочется поделиться об этой карте? Это может быть ваше вдохновение, личная история, размышление или рассказ о том, как появился образ.', 'What would you like to share about this card? It can be your inspiration, a personal story, a reflection or how the image came about.');
-const RULE = () => tt('Пишите о своих впечатлениях и опыте. Не объясняйте другим, что их история говорит о них.', 'Write about your own impressions and experience. Don’t explain to others what their story says about them.');
 const countText = (n) => tt(`${n} ${n % 10 === 1 && n % 100 !== 11 ? 'история' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'истории' : 'историй'}`, `${n} ${n === 1 ? 'story' : 'stories'}`);
 
 // ---------- форма: выбранная карта + текст ----------
@@ -31,7 +31,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   const el = document.createElement('div'); el.className = 'st-pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', tt('Написать историю', 'Write a story'));
   const close = () => { el.remove(); document.body.classList.remove('no-scroll'); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const onKey = (e) => { if (e.key === 'Escape' && !isViewerOpen()) close(); }; // Esc в полноэкранном просмотре закрывает только просмотр
   const save = () => lsSet(draft.text.trim() || draft.code ? draft : null);
   const pickHtml = () => {
     const list = (cards || []).filter((c) => !q || c.code.toLowerCase().includes(q) || num(c.code) === q.replace(/^dc-?0*/, '') || String(c.author || '').toLowerCase().includes(q));
@@ -41,19 +41,23 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
       ${cards ? (list.length ? `<div class="grid st-grid">${list.map((c) => `<button class="tile" type="button" data-pick="${esc(c.code)}" aria-label="${esc(tt('Карта', 'Card') + ' ' + c.code)}"><img src="${esc(c.thumb)}" alt="" loading="lazy" width="${c.width}" height="${c.height}"></button>`).join('')}</div>`
         : `<p class="muted">${esc(tt('Ничего не нашлось.', 'Nothing found.'))}</p>`) : `<div class="grid st-grid st-skel" aria-busy="true" aria-label="${esc(tt('Карты загружаются', 'Cards are loading'))}">${'<span class="tile st-ph"></span>'.repeat(12)}</div>`}`;
   };
+  // 12.12.2026: сверху вниз — заголовок, крупная карта целиком (нажатие — полноэкранный просмотр), поле в две строки, растущее
+  // с текстом, «Опубликовать», под ним «Другая карта». Без номера карты и поясняющего текста — приглашение в подсказке поля.
   const formHtml = () => {
     const c = (cards || []).find((x) => x.code === draft.code) || { code: draft.code, thumb: '' };
+    const ratio = c.width && c.height ? `${c.width} / ${c.height}` : '7 / 12';
     return `<div class="st-bar"><b>${esc(draft.creation ? tt('От автора', 'From the author') : tt('Написать историю', 'Write a story'))}</b><button class="icon-btn" type="button" data-x aria-label="${esc(tt('Закрыть', 'Close'))}">${ic.close}</button></div>
-      <div class="st-chosen">${c.thumb ? `<img src="${esc(c.thumb)}" alt="">` : ''}<span class="small muted">${esc(tt('Карта', 'Card'))} №${esc(num(c.code))}</span>
-        ${code ? '' : `<button class="linkbtn small" type="button" data-change>${esc(tt('Другая карта', 'Another card'))}</button>`}</div>
-      <form id="st-f" class="stack" style="gap:8px" novalidate>
+      ${c.thumb ? `<button class="st-card" type="button" data-zoom style="aspect-ratio:${esc(ratio)}" aria-label="${esc(tt('Открыть карту на весь экран', 'Open the card full screen'))}"><img src="${esc(c.thumb)}" alt="" width="${esc(String(c.width || 7))}" height="${esc(String(c.height || 12))}"></button>` : ''}
+      <form id="st-f" class="stack st-form" novalidate>
         <label class="sr-only" for="st-text">${esc(tt('Ваша история', 'Your story'))}</label>
-        <p class="small st-rule" id="st-rule">${esc(RULE())}</p>
-        <textarea id="st-text" rows="7" maxlength="6000" aria-describedby="st-rule" placeholder="${esc(tt('Ваша история, воспоминание или размышление', 'Your story, memory or reflection'))}">${esc(draft.text)}</textarea>
+        <textarea id="st-text" rows="2" maxlength="6000" placeholder="${esc(tt('Ваша история, воспоминания или размышления', 'Your story, memories or reflections'))}">${esc(draft.text)}</textarea>
         <p class="form-error" role="alert" id="st-err">${esc(err)}</p>
         <div><button class="btn yellow" type="submit" ${sending ? 'disabled aria-busy="true"' : ''}>${esc(sending ? tt('Публикуем…', 'Publishing…') : tt('Опубликовать', 'Publish'))}</button></div>
+        ${code ? '' : `<div><button class="linkbtn st-other" type="button" data-change>${esc(tt('Другая карта', 'Another card'))}</button></div>`}
       </form>`;
   };
+  // поле растёт вместе с текстом (до половины экрана, дальше — прокрутка внутри)
+  const grow = (ta) => { ta.style.height = 'auto'; const max = Math.round(window.innerHeight * 0.5); ta.style.height = Math.min(ta.scrollHeight + 2, max) + 'px'; ta.style.overflowY = ta.scrollHeight + 2 > max ? 'auto' : 'hidden'; };
   const draw = () => {
     const keep = document.activeElement && document.activeElement.id; const pos = keep === 'st-q' || keep === 'st-text' ? document.activeElement.selectionStart : null;
     el.innerHTML = `<div class="st-pop-in">${draft.code ? formHtml() : pickHtml()}</div>`;
@@ -65,7 +69,15 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
     const sq = el.querySelector('#st-q'); if (sq) sq.addEventListener('input', () => { q = sq.value.trim().toLowerCase(); draw(); });
     el.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => { draft.code = b.dataset.pick; save(); draw(); const t = el.querySelector('#st-text'); if (t) t.focus(); }));
     const ch = el.querySelector('[data-change]'); if (ch) ch.addEventListener('click', () => { draft.code = null; draw(); });
-    const ta = el.querySelector('#st-text'); if (ta) ta.addEventListener('input', () => { draft.text = ta.value; save(); });
+    const ta = el.querySelector('#st-text'); if (ta) { grow(ta); ta.addEventListener('input', () => { draft.text = ta.value; save(); grow(ta); }); }
+    const zm = el.querySelector('[data-zoom]');
+    if (zm) zm.addEventListener('click', () => {
+      const c = (cards || []).find((x) => x.code === draft.code); if (!c) return;
+      // окно написания прячется на время просмотра и возвращается с тем же текстом (draft.text в памяти и в черновике)
+      el.hidden = true;
+      openViewer({ cards: [{ code: '', thumb: c.thumb, full: c.full || c.thumb, width: c.width, height: c.height }], index: 0, mode: 'admin',
+        onClose: () => { if (!el.isConnected) return; el.hidden = false; document.body.classList.add('no-scroll'); const b = el.querySelector('[data-zoom]'); if (b) b.focus({ preventScroll: true }); } });
+    });
     const f = el.querySelector('#st-f');
     if (f) f.addEventListener('submit', async (e) => {
       e.preventDefault(); if (sending) return;

@@ -25,6 +25,7 @@ import * as msgs from './views/messages.js';
 import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
+import * as sfb from './views/site-feedback.js';
 import * as ag from './views/author-guide.js';
 import { inviteCurator } from './views/invite.js';
 
@@ -101,6 +102,8 @@ const routes = [
   [/^\/group\/solo\/eagle\/?$/, solo.eagle],
   [/^\/e\/([A-Za-z0-9_-]{22,40})\/?$/, solo.eagleX],
   [/^\/group\/solo\/imagine\/?$/, solo.imagine],
+  [/^\/feedback\/?$/, (ctx) => sfb.page(ctx, null)],
+  [/^\/feedback\/m\/(\d{1,9})\/?$/, (ctx, id) => sfb.page(ctx, Number(id))],
   [/^\/about\/?$/, pub.about],
   [/^\/about\/flow\/?$/, pub.aboutFlow],
   [/^\/games\/?$/, pub.games],
@@ -111,7 +114,7 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
+  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
@@ -149,8 +152,8 @@ const PARENTS = [
   [/^\/stories\/DC-/, '/stories', 'Карты с историями', 'Cards with stories'],
   [/^\/curator\/stories/, '/curator', 'Кабинет куратора', 'Curator space'],
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
-  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Гайд для авторов', 'Author guide'],
-  [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
+  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Полный гайд', 'Full guide'],
+  [/^\/artist\/guide/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
@@ -410,7 +413,8 @@ function openMenu() {
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
-    ${mi('/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('/feedback', ic.chat, 'Оставить отзыв', 'Leave feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
