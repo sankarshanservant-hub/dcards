@@ -25,8 +25,8 @@ import * as msgs from './views/messages.js';
 import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
-import * as rsn from './reasons-ui.js';
 import * as ag from './views/author-guide.js';
+import { inviteCurator } from './views/invite.js';
 
 const main = document.getElementById('app');
 let renderToken = 0;
@@ -59,6 +59,7 @@ const routes = [
   [/^\/facilitator\/about\/?$/, pub.facilitatorAbout],
   [/^\/facilitator\/with-app\/?$/, pub.facilitatorWithApp],
   [/^\/curator\/apply\/?$/, pub.curatorApply],
+  [/^\/invite\/curator\/?$/, inviteCurator],
   [/^\/demo\/?$/, acc.demoRoles],
   [/^\/terms\/authors\/?$/, pub.termsAuthors],
   [/^\/terms\/authors\/(\d+)\/?$/, pub.termsAuthors],
@@ -74,8 +75,9 @@ const routes = [
   [/^\/me\/?$/, acc.profile],
   [/^\/artist\/?$/, artist.cabinet],
   [/^\/artist\/about\/?$/, artist.about],
-  [/^\/artist\/reasons\/?$/, rsn.page],
+  [/^\/artist\/reasons\/?$/, (ctx) => ctx.navigate('/artist/guide/criteria' + location.hash, { replace: true })], // справочник причин перенесён в список выбора (11.12.2026)
   [/^\/artist\/criteria\/?$/, ag.criteria],
+  [/^\/artist\/guide\/criteria\/?$/, ag.criteriaPart],
   [/^\/artist\/guide\/?$/, ag.guide],
   [/^\/artist\/submit\/?$/, artist.submit],
   [/^\/artist\/works\/(\d+)\/?$/, artist.work],
@@ -109,7 +111,7 @@ const routes = [
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
+  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
@@ -147,6 +149,7 @@ const PARENTS = [
   [/^\/stories\/DC-/, '/stories', 'Карты с историями', 'Cards with stories'],
   [/^\/curator\/stories/, '/curator', 'Кабинет куратора', 'Curator space'],
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
+  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Гайд для авторов', 'Author guide'],
   [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],

@@ -418,6 +418,9 @@ addColumn('registrations', 'visitor_id', 'TEXT'); // пересланное из
 // ключ отправки с устройства: повтор после обрыва связи не создаёт вторую подачу
 addColumn('submissions', 'client_key', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS submissions_client_key ON submissions (artist_id, client_key) WHERE client_key IS NOT NULL');
+// номер файла в подаче при отправке по одному (11.12.2026): повтор части не создаёт вторую работу
+addColumn('works', 'client_part', 'INTEGER');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS works_client_part ON works (submission_id, client_part) WHERE client_part IS NOT NULL');
 
 // язык интерфейса человека (21.11.2026): нейтральные push-уведомления приходят на нём
 addColumn('users', 'lang', 'TEXT');

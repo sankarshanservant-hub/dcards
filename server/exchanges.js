@@ -120,7 +120,12 @@ function view(x, role) {
   const me = role; const other = role === 'a' ? 'b' : 'a';
   const out = { ...base, myName: me === 'a' ? aName : bName, otherName: me === 'a' ? (x.b_answered_at ? bName : null) : aName,
     myText: x[`${me}_text`], secret: x[`${me}_secret`] };
-  if (me === 'a') out.invite = x.invite_token;
+  if (me === 'a') {
+    out.invite = x.invite_token;
+    // 11.12.2026: отправитель воспользовался «Поделиться» (меню не отменено). Не доказательство доставки — только то, что
+    // человек довёл действие до конца; без этого экран остаётся нейтральным «вопрос готов».
+    out.sent = !!db.prepare("SELECT 1 FROM x_events WHERE exchange_id = ? AND kind = 'sent'").get(x.id);
+  }
   // раунды этого разговора, видимые участнику (только свои ссылки)
   out.rounds = db.prepare('SELECT * FROM exchanges WHERE conv_id = ? ORDER BY round_no, id').all(x.conv_id || x.id).map((y) => {
     const side = sideOf(y, x, me); return side ? { id: y.id, round: y.round_no, answered: !!y.b_answered_at, current: y.id === x.id, secret: y[`${side}_secret`] || null, invite: side === 'a' && !y.b_answered_at ? y.invite_token : null, mine: side === 'a' } : null;

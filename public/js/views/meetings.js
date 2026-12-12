@@ -159,7 +159,7 @@ export async function search(ctx, pathCountry, pathCity) {
 
   const drawTabs = () => ctx.main.querySelectorAll('.mode-seg [data-mode]').forEach((a) => { const on = a.dataset.mode === st.mode; a.classList.toggle('on', on); a.setAttribute('aria-selected', String(on)); a.setAttribute('tabindex', on ? '0' : '-1'); a.href = u(urlFor({ ...st, mode: a.dataset.mode })); });
   const drawCreate = () => {
-    morph($('#mcreate'), fac ? `<a class="btn light sm create-meet" href="${u('/facilitator/m/new' + (st.mode === 'online' ? '?mode=online' : st.city ? `?city=${encodeURIComponent(st.city)}&country=${encodeURIComponent(st.country)}` : ''))}">${ic.plus || ''} ${esc(st.mode === 'online' ? tt('Создать онлайн-встречу', 'Create an online meeting') : tt('Создать встречу', 'Create a meeting'))}</a>` : '');
+    morph($('#mcreate'), fac ? `<a class="btn light sm create-meet" href="${u('/facilitator/m/new' + (st.mode === 'online' ? '?mode=online' : st.city ? `?city=${encodeURIComponent(st.city)}&country=${encodeURIComponent(st.country)}` : ''))}">${ic.plus || ''} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>` : '');
   };
 
   // ---------- фильтры выбранного формата ----------

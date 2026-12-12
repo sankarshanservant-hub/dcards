@@ -4,7 +4,8 @@ import { shareLink, esc, tt, u, api, errorText, toast, fmtDate } from '../util.j
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, ic } from '../ui.js';
 
 const ROOM_TITLE = { general: ['Общий чат', 'General chat'], curators: ['Чат кураторов', 'Curators’ chat'], facilitators: ['Чат фасилитаторов', 'Facilitators’ chat'] };
-const ROOM_NOTE = { general: ['Для всех участников проекта: вопросы, знакомство, предложения, впечатления.', 'For everyone in the project: questions, introductions, ideas, impressions.'], curators: ['Закрытый: кураторы и администраторы.', 'Private: curators and administrators.'], facilitators: ['Закрытый: фасилитаторы и администраторы.', 'Private: facilitators and administrators.'] };
+const ROOM_NOTE = { general: ['Для всех участников проекта: вопросы, знакомство, предложения, впечатления.', 'For everyone in the project: questions, introductions, ideas, impressions.'], curators: ['Работы на рассмотрении и спорные решения.', 'Works under review and difficult decisions.'], facilitators: ['Встречи, подборки и опыт ведущих.', 'Meetings, selections and hosting experience.'] };
+// Закрытые чаты (11.12.2026): без служебной подписи «Закрытый: …» и списка людей с доступом — замок у названия говорит то же.
 const CAT = { '': ['Все', 'All'], meetings: ['Фото со встреч', 'Meeting photos'], illustrations: ['Иллюстрации', 'Illustrations'], inspiration: ['Вдохновение', 'Inspiration'] };
 // Поле сообщения (07.12.2026): скрепка — фото (ic.clip), бумажный самолётик — отправить (ic.plane)
 const MAX_MB = 15;
@@ -116,7 +117,7 @@ export async function chat(ctx, room) {
       <div class="chat-layout">
         ${d.rooms.length > 1 ? roomLinks(d.rooms, room) : '<div></div>'}
         <div class="stack" style="min-width:0">
-          <div class="page-head"><h1>${ROOM_TITLE[room] && room !== 'general' ? `${ic.lock} ` : ''}${esc(rt(room))}</h1><p class="sub">${esc(tt(...ROOM_NOTE[room]))}${d.members ? ` ${esc(tt('Сейчас в доступе:', 'Currently:'))} ${d.members.map((m) => esc(m.name)).join(', ')}.` : ''}</p></div>
+          <div class="page-head"><h1>${ROOM_TITLE[room] && room !== 'general' ? `${ic.lock} ` : ''}${esc(rt(room))}</h1>${room === 'general' ? `<p class="sub">${esc(tt(...ROOM_NOTE[room]))}</p>` : ''}</div>
           <div class="chat-tools">${tabs}</div>
           ${canShareZoom ? `<details class="small zoom-link"><summary>${esc(tt('Ссылка на общий чат для участников Zoom', 'General chat link for Zoom participants'))}</summary><input type="text" readonly value="${esc(zoomUrl)}" id="zoomurl"><span class="muted">${esc(tt('Гость увидит вход и после него вернётся в общий чат.', 'A guest sees sign-in and returns to the general chat afterwards.'))}</span></details>` : ''}
           ${body}</div></div></div>`;

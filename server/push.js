@@ -200,7 +200,7 @@ function onWorkDecision(decisionId) {
   if (!u || u.is_demo || w.is_demo) return Promise.resolve(0);
   const p = prefsOf(u.id); if (!p.enabled || !p.works) return Promise.resolve(0);
   if (!db.prepare('INSERT OR IGNORE INTO push_work_log (decision_id, user_id) VALUES (?, ?)').run(d.id, u.id).changes) return Promise.resolve(0);
-  return deliver(u.id, { title: 'Dialogue Cards · Мои работы', body: WORK_TEXT[d.action], url: `/artist/works/${w.id}`, tag: `dc-w${w.id}-${d.id}` });
+  return deliver(u.id, { title: 'Dialogue Cards · Кабинет автора', body: WORK_TEXT[d.action], url: `/artist/works/${w.id}`, tag: `dc-w${w.id}-${d.id}` });
 }
 /** Проверочное уведомление — по нажатию самого человека. */
 function test(user) {

@@ -656,8 +656,12 @@ body.has-choice-bar .demo-pill { bottom: calc(96px + var(--safe-b)); }
 .fs legend { font: 700 1rem var(--font-head); padding: 0 6px; }
 .date-pick { display: grid; gap: 8px; }
 .date-btn { justify-content: flex-start; min-width: 220px; }
-.date-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.date-native.shown { position: static; width: auto; height: auto; opacity: 1; pointer-events: auto; }
+/* F3 11.12: поле даты — прозрачным слоем поверх кнопки, касание открывает системный календарь (iPhone тоже) */
+.date-btn-wrap { position: relative; display: inline-flex; align-self: flex-start; }
+.date-native { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 16px; z-index: 1; -webkit-appearance: none; appearance: none; background: transparent; color: transparent; }
+.date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.date-btn-wrap:has(.date-native:focus-visible) .date-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) { .date-btn-wrap:hover .date-btn { border-color: var(--accent); } }
 .map-box { flex: 1; min-height: 320px; margin: 0 16px 8px; border-radius: 16px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-3); }
 .more-menu { position: relative; }
 .more-menu > summary { list-style: none; } .more-menu > summary::-webkit-details-marker { display: none; }
@@ -2216,3 +2220,62 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .guide-view button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .guide-page h2 { margin: 28px 0 8px; }
 .guide-page h4 { margin: 18px 0 6px; }
+
+/* ===== F3 11.12: кабинет фасилитатора и встречи ===== */
+.fac-noprint { white-space: normal; text-align: left; height: auto; min-height: 36px; }
+.fac-q .guide-view { align-self: flex-start; }
+.pr-count .stepper { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; }
+.pr-count .stepper .btn { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; font-size: 1.3rem; line-height: 1; }
+.pr-count .stepper input { width: 5.5em; text-align: center; font-size: 16px; }
+#print-box { scroll-margin-top: 80px; }
+.pr-count > span { font-weight: 600; }
+/* F2 · Кабинет куратора (11.12.2026) */
+/* Превью работы целиком, в своих пропорциях: картинка вписывается в рамку, а не растягивается по высоте и не обрезается. */
+.compare.same-scale .frame { display: flex; align-items: center; justify-content: center; }
+.compare.same-scale .frame img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+@media (max-width: 979px) { .compare.same-scale .frame { height: min(52vh, 460px); } }
+.cur-crit-link a { font-weight: 600; color: var(--accent-text); }
+/* Решение: выбор одного пункта с круглой отметкой; выбранный — жёлтая обводка. Жёлтая заливка — только у кнопки отправки. */
+.dec-choice { display: grid; gap: 8px; }
+.dec-opt { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1.5px solid var(--border-strong); border-radius: 12px; cursor: pointer; font-weight: 600; min-height: 44px; }
+.dec-opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex: none; }
+.dec-opt.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Причины в списке выбора: подписи — метки к чекбоксу, ссылки «В гайде …» — отдельно (не переключают чекбокс). */
+.rs-opt { cursor: default; }
+.rs-opt > label, .rs-opt .rs-b > label { cursor: pointer; }
+.rs-opt .rs-b > label { display: grid; gap: 2px; }
+.rs-pick { max-height: 420px; }
+.cur-guide h2 { font-size: 1.1rem; }
+
+/* F1 (11.12.2026): подача работы, кабинет автора, «Критерии отбора» (часть 2 гайда) */
+.sb-flow .sb-nav { padding-top: 0; margin: -8px 0 -6px -10px; }
+.sb-flow .sb-nav .nav-ic { color: var(--text); }
+.sb-more { display: flex; }
+.timeline .tl-list { margin: 4px 0 0; padding-left: 1.1em; display: grid; gap: 2px; list-style: disc; }
+.timeline .tl-list li { padding: 0; min-height: 0; }
+.timeline .tl-list li::before { display: none; }
+.ac-guide { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; }
+.ac-guide-main { display: grid; gap: 6px; justify-items: start; }
+.ac-pdf { padding-left: 4px; }
+.ac-pdf { font-size: .85rem; }
+.ag-alias { display: block; position: relative; top: -80px; visibility: hidden; height: 0; }
+.ag-toc ol.ag-toc-plain { list-style: none; padding-left: 0; display: grid; gap: 4px; }
+.ag-crit .page-head h1 { scroll-margin-top: 84px; }
+
+/* F4 (11.12.2026): «Включить уведомления» — без рамки вокруг, у кнопки своя овальная обводка; без линии перед «Мои обмены» */
+.x-notify { border: 0; padding: 0; border-radius: 0; background: none; }
+.x-notify:empty { display: none; }
+:is(.x-notify, .x-notify-on) + .x-nav { border-top: 0; padding-top: 4px; }
+/* F4: строка «Моих обменов» открывается нажатием (без стрелки), «Удалить» — отдельная кнопка справа */
+.xch-row { padding: 0; gap: 0; }
+.xch-open { display: flex; gap: 14px; align-items: center; flex: 1; min-width: 0; padding: 12px 0 12px 14px; text-decoration: none; color: inherit; border-radius: 20px 0 0 20px; }
+.xch-open:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.xch-del { flex: none; align-self: stretch; padding: 0 14px; min-height: 44px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; border-radius: 0 20px 20px 0; }
+@media (hover: hover) { .xch-row:hover { border-color: var(--border-strong); } .xch-del:hover { color: var(--text); } }
+/* F4: карта в играх — всегда целиком, с пропорциями, по центру (предпросмотр выбора, сетки, открытые карты) */
+.live-tile img { object-fit: contain; background: var(--surface-3); }
+.lp-in { justify-items: center; max-width: 100%; min-width: 0; }
+.lp-in img { display: block; height: auto; max-width: min(420px, 92vw); max-height: calc(100dvh - 140px); object-fit: contain; }
+.lp-acts { width: 100%; }
+.live-card { max-width: 100%; object-fit: contain; }
+.live-card-btn { max-width: 100%; overflow: visible; }

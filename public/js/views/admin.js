@@ -10,14 +10,14 @@ import * as rui from '../reasons-ui.js';
 // Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
 const TABS = [['', 'Требует внимания', 'Needs attention'],
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
-  ['users', 'Люди и роли', 'People & roles'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
+  ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
   ['Требует внимания', 'Needs attention', ['']],
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
-  ['Участники', 'People', ['users', 'applications', 'workshops']],
+  ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
   ['Общение', 'Communication', ['messages', 'comments']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
@@ -128,7 +128,56 @@ export async function section(ctx, name, arg) {
 }
 
 const ACTION_LABEL = { withdraw: () => tt('Снята автором с рассмотрения', 'Withdrawn by the author'), recommend: () => tt('Рекомендована кураторами', 'Recommended by curators'), approve: () => tt('Опубликована', 'Published'), return: () => tt('Возвращена на доработку', 'Returned for changes'), reject: () => tt('Отклонена', 'Declined') };
+// Кураторы (11.12.2026): приглашение по email, состояние приглашений, действующие кураторы и снятие роли.
+const INVITE_ST = { pending: ['Ожидает', 'Pending', 'yellow'], accepted: ['Принято', 'Accepted', 'mint'], cancelled: ['Отменено', 'Cancelled', ''], expired: ['Срок истёк', 'Expired', ''] };
+async function curatorsSection(ctx) {
+  const d = await api('/api/admin/curator-invites');
+  if (!ctx.alive()) return;
+  const day = (iso) => (iso ? fmtDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const inv = (x) => {
+    const st = INVITE_ST[x.status] || INVITE_ST.pending;
+    const when = x.status === 'accepted' ? tt(`принято ${day(x.acceptedAt)}`, `accepted ${day(x.acceptedAt)}`)
+      : x.status === 'cancelled' ? tt(`отменено ${day(x.cancelledAt)}`, `cancelled ${day(x.cancelledAt)}`)
+        : tt(`отправлено ${day(x.sentAt)}${x.sendCount > 1 ? ` (раз: ${x.sendCount})` : ''}`, `sent ${day(x.sentAt)}${x.sendCount > 1 ? ` (times: ${x.sendCount})` : ''}`);
+    const open = x.status === 'pending' || x.status === 'expired';
+    return `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(x.email)}</b>
+      <span class="small"><span class="pill ${st[2]}">${esc(tt(st[0], st[1]))}</span> ${esc(when)}</span>
+      ${open ? `<div class="row" style="margin-top:6px"><button class="btn sm" type="button" data-resend="${x.id}">${esc(tt('Выслать заново', 'Send again'))}</button><button class="btn sm light" type="button" data-cancel="${x.id}">${esc(tt('Отменить', 'Cancel'))}</button></div>` : ''}</span></div>`;
+  };
+  const sec = shell(ctx, 'curators', tt('Кураторы', 'Curators'), `<section class="stack" aria-labelledby="ci-h">
+      <h3 id="ci-h" style="margin:0">${esc(tt('Пригласить куратора', 'Invite a curator'))}</h3>
+      <p class="small muted" style="margin:0">${esc(tt('На адрес придёт письмо с кнопкой «Принять приглашение». Принять его можно, войдя с этим адресом; роль куратора добавится к остальным ролям человека.', 'The address gets an email with an “Accept the invitation” button. It can be accepted by signing in with this address; the curator role is added to the person’s other roles.'))}</p>
+      <form class="row" id="ci-form"><input type="email" name="email" required maxlength="254" placeholder="email" aria-label="email" style="max-width:300px"><button class="btn yellow sm" type="submit">${esc(tt('Пригласить', 'Invite'))}</button></form>
+      <div id="ci-demo"></div></section>
+    <section class="stack" aria-labelledby="ci-l" style="margin-top:18px"><h3 id="ci-l" style="margin:0">${esc(tt('Приглашения', 'Invitations'))}</h3>
+      ${d.invites.length ? `<div class="list">${d.invites.map(inv).join('')}</div>` : `<p class="empty">${esc(tt('Приглашений пока нет.', 'No invitations yet.'))}</p>`}</section>
+    <section class="stack" aria-labelledby="ci-c" style="margin-top:18px"><h3 id="ci-c" style="margin:0">${esc(tt('Кураторы', 'Curators'))} · ${d.curators.length}</h3>
+      ${d.curators.length ? `<div class="list">${d.curators.map((c) => `<div class="item"><span class="body"><b>${esc(c.name)}</b><span class="small">${esc(c.email || tt('без email', 'no email'))}</span></span><button class="btn sm light" type="button" data-unrole="${c.id}" data-name="${esc(c.name)}">${esc(tt('Снять роль', 'Remove role'))}</button></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Кураторов пока нет.', 'No curators yet.'))}</p>`}</section>`);
+  // почта не подключена (демо): письмо не уходит — показываем ссылку из письма, чтобы пройти путь приглашения
+  const showDemoAfter = (r) => {
+    const box = r && r.demoLink && ctx.main.querySelector('#ci-demo');
+    if (box) box.innerHTML = `<p class="notice small" style="margin:0">${esc(tt('Почта не подключена — письмо не отправлено. Ссылка из письма:', 'Email is not connected — nothing was sent. The link from the email:'))} <a href="${esc(r.demoLink)}">${esc(r.demoLink)}</a></p>`;
+  };
+  sec.querySelector('#ci-form').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.currentTarget; const b = f.querySelector('button'); b.disabled = true;
+    try {
+      const r = await api('/api/admin/curator-invites', { method: 'POST', body: { email: f.email.value } });
+      toast(r.failed ? tt('Письмо не отправилось — попробуйте «Выслать заново»', 'The email failed — try “Send again”') : tt('Приглашение отправлено', 'Invitation sent'));
+      await ctx.rerender(); showDemoAfter(r);
+    } catch (x) { toast(errorText(x)); b.disabled = false; }
+  });
+    sec.addEventListener('click', async (e) => {
+    const rs = e.target.closest('[data-resend]'); const cn = e.target.closest('[data-cancel]'); const ur = e.target.closest('[data-unrole]');
+    try {
+      if (rs) { const r = await api(`/api/admin/curator-invites/${rs.dataset.resend}/resend`, { method: 'POST' }); toast(tt('Приглашение отправлено заново', 'Invitation sent again')); await ctx.rerender(); showDemoAfter(r); }
+      else if (cn) { if (!confirm(tt('Отменить приглашение? Ссылка из письма перестанет действовать.', 'Cancel the invitation? The link in the email will stop working.'))) return; await api(`/api/admin/curator-invites/${cn.dataset.cancel}/cancel`, { method: 'POST' }); toast(tt('Приглашение отменено', 'Invitation cancelled')); ctx.rerender(); }
+      else if (ur) { if (!confirm(tt(`Снять роль куратора — ${ur.dataset.name}? Доступ к кабинету куратора пропадёт сразу, остальные роли останутся.`, `Remove the curator role from ${ur.dataset.name}? Access to the curator space ends immediately; other roles stay.`))) return; await api(`/api/admin/users/${ur.dataset.unrole}/roles`, { method: 'POST', body: { role: 'curator', grant: false } }); toast(tt('Роль снята', 'Role removed')); ctx.rerender(); }
+    } catch (x) { toast(errorText(x)); }
+  });
+}
+
 const SECTIONS = {
+  curators: curatorsSection,
   settings: settingsSection,
   reviews: reviewsSection,
   // Личные переписки участников с администрацией: список и переписка с одним человеком (/admin/messages/<id>)
@@ -447,11 +496,11 @@ const SECTIONS = {
     });
   },
 
-  // Причины решения (03.12.2026): единый справочник из 26 записей — у куратора, у автора и на странице /artist/reasons
+  // Причины решения (03.12.2026): единый справочник из 26 записей — у куратора и у автора
   async criteria(ctx) {
     const R = await rui.loadReasons(); if (!ctx.alive()) return;
     shell(ctx, 'criteria', tt('Причины решений', 'Decision reasons'), `<p class="small muted" style="margin-top:0">${esc(tt('Справочник утверждён авторами проекта. Кураторы выбирают причины при возврате и отказе; автор видит номер, название, пояснение и ссылку на раздел гайда.', 'The list was approved by the project authors. Curators pick reasons when returning or declining; the author sees the number, title, explanation and a link to the guide section.'))}
-      <a href="${u('/artist/reasons')}">${esc(tt('Страница для авторов', 'Page for authors'))}</a></p>
+      <a href="${u('/artist/guide/criteria')}">${esc(tt('Критерии отбора', 'Selection criteria'))}</a></p>
       ${rui.reasonsHtml(R.map((r) => ({ number: r.n, title: r.title, text: r.text, guide: r.guide })))}`);
   },
 
