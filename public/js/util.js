@@ -170,6 +170,8 @@ const ERRORS = {
   media_too_large: ['Запись больше 80 МБ. Сделайте её короче и отправьте ещё раз.', 'The recording is larger than 80 MB. Make it shorter and send again.'],
   live_not_member: ['Отзыв оставляют участники этой встречи.', 'Feedback can be left by participants of this meeting.'],
   live_feedback_closed: ['Отзывы на эту встречу больше не принимаются.', 'Feedback for this meeting is closed.'],
+  site_feedback_empty: ['Напишите пару слов.', 'Write a few words.'],
+  site_feedback_long: ['Отзыв длиннее 4000 знаков — сократите его, пожалуйста.', 'The feedback is longer than 4000 characters — please shorten it.'],
   feedback_limit: ['Вы уже оставили несколько отзывов. Спасибо!', 'You have already left several pieces of feedback. Thank you!'],
   push_demo: ['В демо-ролях уведомления не включаются. Войдите под своим email.', 'Notifications are not available for demo roles. Sign in with your own email.'],
   bad_subscription: ['Браузер не выдал подписку на уведомления. Попробуйте ещё раз.', 'The browser did not provide a notification subscription. Please try again.'],

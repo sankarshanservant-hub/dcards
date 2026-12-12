@@ -2313,3 +2313,10 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .compare.same-scale.cur-cmp .frame { display: block; height: auto; background: none; border-radius: 0; overflow: visible; }
 .compare.same-scale.cur-cmp .frame img { display: block; width: auto; height: auto; max-width: 100%; max-height: min(56vh, 480px); object-fit: contain; border-radius: 10px; cursor: zoom-in; }
 @media (max-width: 979px) { .compare.same-scale.cur-cmp .frame { height: auto; } .compare.same-scale.cur-cmp .frame img { max-height: min(52vh, 420px); } }
+/* 12.12 F2: «Оставить отзыв» — форма, блок фасилитатора на странице встречи, раздел администратора */
+.sf-form textarea { min-height: 150px; resize: vertical; }
+.sf-owner .sf-link { display: grid; gap: 8px; margin-bottom: 12px; }
+.sf-owner .sf-link input { width: 100%; min-width: 0; font-size: 16px; }
+.sf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sf-list li { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 10px; }
+.sf-list p, .sf-admin .sf-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
