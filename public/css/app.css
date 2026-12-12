@@ -2279,3 +2279,11 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .lp-acts { width: 100%; }
 .live-card { max-width: 100%; object-fit: contain; }
 .live-card-btn { max-width: 100%; overflow: visible; }
+
+/* 12.12 F2: «Оставить отзыв» — форма, блок фасилитатора на странице встречи, раздел администратора */
+.sf-form textarea { min-height: 150px; resize: vertical; }
+.sf-owner .sf-link { display: grid; gap: 8px; margin-bottom: 12px; }
+.sf-owner .sf-link input { width: 100%; min-width: 0; font-size: 16px; }
+.sf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sf-list li { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 10px; }
+.sf-list p, .sf-admin .sf-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }

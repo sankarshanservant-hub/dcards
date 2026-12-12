@@ -2,7 +2,8 @@
 import { ABOUT_FLOW } from '../content.js';
 import { lang } from '../i18n.js';
 import { esc, tt, u, api, errorText, fmtTz, toast, ruPlural, timeInCity, durationText, morph } from '../util.js';
-import { session, loading, failed, demoPill, ic } from '../ui.js';
+import { session, loading, failed, demoPill, ic, hasRole } from '../ui.js';
+import { ownerBlockHtml, wireOwnerBlock } from './site-feedback.js';
 
 export const LANG_NAMES = { ru: ['Русский', 'Russian'], en: ['Английский', 'English'], zh: ['Китайский', 'Chinese'], th: ['Тайский', 'Thai'], de: ['Немецкий', 'German'], fr: ['Французский', 'French'], es: ['Испанский', 'Spanish'], it: ['Итальянский', 'Italian'], uk: ['Украинский', 'Ukrainian'], kk: ['Казахский', 'Kazakh'], other: ['Другой', 'Other'] };
 const CUR_SIGN = { RUB: '₽', USD: '$', EUR: '€', GBP: '£', INR: '₹', THB: 'THB', KZT: '₸', UAH: '₴', GEL: '₾', TRY: '₺', VND: '₫', JPY: '¥', CNY: '¥' };
@@ -434,6 +435,10 @@ export async function datePage(ctx, id) {
   // Имя: у вошедшего — его настоящее имя (можно исправить); у гостя и демо-ролей — пусто.
   const realName = session.user && !session.user.isDemo ? session.user.name || '' : '';
   const draft = { name: realName, email: session.user && !session.user.isDemo && session.user.email ? session.user.email : '', contact: '' };
+  // Отзыв о прошедшей встрече (12.12.2026): с начала встречи и 60 дней после; фасилитатору и администратору — ссылка, QR и отзывы.
+  const feedbackOpen = d.past && d.status === 'active' && m.status !== 'removed' && Date.now() - Date.parse(d.startsAt) < 60 * 864e5;
+  const feedbackOwner = d.past && !!session.user && (session.user.id === m.facilitatorId || hasRole('admin'));
+  let fbItems = null;
   const draw = () => {
     const map = mapLink(m);
     ctx.main.innerHTML = `<div class="wrap page"><div class="cols-2" style="align-items:start;gap:22px">
@@ -454,10 +459,12 @@ export async function datePage(ctx, id) {
           <div><dt>${ic.people}<span>${esc(tt('Места', 'Seats'))}</span></dt><dd class="${d.left ? '' : 'warn'}">${esc(seatsText(d.left))}</dd></div>
         </dl></div>
         ${m.description ? `<div class="card-ui flat"><h3>${esc(tt('О встрече', 'About'))}</h3><p style="white-space:pre-wrap;margin:0">${esc(m.description)}</p></div>` : ''}
+        ${feedbackOwner ? `<div id="sfown">${ownerBlockHtml(d.id, fbItems)}</div>` : ''}
         ${d.otherDates.length ? `<div><h3>${esc(tt('Другие даты этой встречи', 'Other dates of this meeting'))}</h3><div class="chips">${d.otherDates.map((o) => `<a class="chip" href="${u('/m/' + o.id)}">${esc(fmtTz(o.startsAt, isOnline(m) ? myTz() : m.timezone, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(seatsText(o.left))}</a>`).join('')}</div></div>` : ''}
       </div>
       <div class="card-ui" id="reg"></div></div></div>`;
     const reg = ctx.main.querySelector('#reg');
+    const own = ctx.main.querySelector('#sfown'); if (own) wireOwnerBlock(own, d.id, m.title);
     if (done && done.pending) {
       reg.innerHTML = `<span class="pill">${ic.mail} ${esc(tt('Осталось подтвердить', 'One step left'))}</span><h2 style="margin:10px 0 6px">${esc(tt('Проверьте почту', 'Check your email'))}</h2>
         <p class="muted" style="margin:0">${esc(done.letter && done.letter.failed
@@ -474,6 +481,12 @@ export async function datePage(ctx, id) {
         ${confirmHtml(d, m, done.token, done.joinInfo)}
         <p class="muted small" style="margin:12px 0 0">${esc(mailLine)}</p>
         ${done.letter.body && !done.letter.sent ? `<details class="small" style="margin-top:8px"><summary>${esc(tt('Текст письма (демо)', 'Letter text (demo)'))}</summary><div class="letter">${esc(done.letter.body)}</div></details>` : ''}`;
+      return;
+    }
+    if (state !== 'open' && feedbackOpen) {
+      reg.innerHTML = `<h2 style="margin:0 0 6px">${esc(tt('Встреча прошла', 'The meeting has taken place'))}</h2>
+        <p class="muted" style="margin:0 0 14px">${esc(tt('Поделитесь впечатлениями — отзыв увидят только фасилитатор и администратор.', 'Share your impressions — only the facilitator and the administrator will see it.'))}</p>
+        <a class="btn yellow wide" href="${u('/feedback/m/' + d.id)}">${esc(tt('Оставить отзыв', 'Leave feedback'))}</a>`;
       return;
     }
     if (state !== 'open') {
@@ -525,6 +538,13 @@ export async function datePage(ctx, id) {
     });
   };
   draw();
+  if (feedbackOwner) {
+    // список — только в свой блок, чтобы не сбросить набранное в форме записи
+    api(`/api/fac/dates/${d.id}/feedback`).then((x) => { fbItems = x.items || []; }).catch(() => { fbItems = []; }).then(() => {
+      const own = ctx.alive() && ctx.main.querySelector('#sfown');
+      if (own) { own.innerHTML = ownerBlockHtml(d.id, fbItems); wireOwnerBlock(own, d.id, m.title); }
+    });
+  }
 }
 
 /** Подтверждение записи: дата, время по месту проведения, место, статус, календарь, ссылка на отмену. */

@@ -12,14 +12,14 @@ const TABS = [['', 'Требует внимания', 'Needs attention'],
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
-  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'],
+  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
   ['Требует внимания', 'Needs attention', ['']],
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
-  ['Общение', 'Communication', ['messages', 'comments']],
+  ['Общение', 'Communication', ['messages', 'comments', 'feedback']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
 ];
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
@@ -185,6 +185,26 @@ const SECTIONS = {
     const msgs = await import('./messages.js');
     const sec = shell(ctx, 'messages', tt('Сообщения', 'Messages'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
     if (uid) await msgs.adminThread(ctx, sec, uid); else await msgs.adminList(ctx, sec);
+    fillBadges(ctx.main);
+  },
+  // Отзывы о проекте и о прошедших встречах (12.12.2026): закрытые, только текст; публикации пока нет.
+  async feedback(ctx) {
+    let kind = new URLSearchParams(location.search).get('kind') === 'meeting' ? 'meeting' : 'project';
+    const sec = shell(ctx, 'feedback', tt('Отзывы', 'Feedback'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
+    const load = async () => {
+      const d = await api('/api/admin/site-feedback?kind=' + kind); if (!ctx.alive()) return;
+      const tab = (k, ru, en) => `<button class="chip ${kind === k ? 'on' : ''}" type="button" data-kind="${k}" aria-pressed="${kind === k}">${esc(tt(ru, en))} · ${d.counts[k]}</button>`;
+      sec.innerHTML = `<div class="chips" role="group" aria-label="${esc(tt('Какие отзывы', 'Which feedback'))}">${tab('project', 'О проекте', 'About the project')}${tab('meeting', 'О встречах', 'About meetings')}</div>
+        <p class="small muted">${esc(kind === 'meeting' ? tt('Отзывы о встрече видят её фасилитатор и администратор.', 'Meeting feedback is seen by its facilitator and the administrator.') : tt('Отзывы о проекте видит только администратор. Пункт «Оставить отзыв» — в главном меню.', 'Project feedback is seen only by the administrator. “Leave feedback” is in the main menu.'))}</p>
+        ${d.items.length ? `<div class="list adm-rows sf-admin">${d.items.map((x) => `<div class="item" style="align-items:flex-start"><span class="body">
+          <b>${esc(x.name || tt('Без имени', 'No name'))} ${demoPill(x.isDemo)}</b>
+          <span class="small">${esc(fmtDate(x.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))}${x.dateId ? ` · <a href="${u('/m/' + x.dateId)}">${esc(x.meetingTitle || '')}</a>` : ''}</span>
+          <p class="sf-text">${esc(x.text)}</p></span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
+      sec.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+        kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => toast(errorText(e)));
+      }));
+    };
+    await load();
     fillBadges(ctx.main);
   },
   // Предварительные заявки на онлайн-занятия: число уникальных, новых; статусы «Новая» / «Просмотрена»

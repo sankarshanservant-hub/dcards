@@ -171,14 +171,15 @@ export async function refreshSession() {
   session.loaded = true;
 }
 
-export function showQr(slug, title, url) {
+// qrSrc — свой адрес картинки QR (по умолчанию — QR подборки slug).
+export function showQr(slug, title, url, qrSrc) {
   const el = document.createElement('div');
   el.className = 'qr-overlay';
   el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   el.innerHTML = `<button class="icon-btn qr-close" type="button" aria-label="${esc(tt('Закрыть', 'Close'))}">${ic.close}</button>
     <img class="qr-logo em-dark" src="${u('/img/emblem-white.webp')}" alt=""><img class="qr-logo em-light" src="${u('/img/emblem-black.webp')}" alt="">
     <h2>${esc(title)}</h2>
-    <img class="qr-img" src="${u('/api/c/' + slug + '/qr.svg')}" alt="QR">
+    <img class="qr-img" src="${qrSrc || u('/api/c/' + slug + '/qr.svg')}" alt="QR">
     <p class="qr-url">${esc(url.replace(/^https?:\/\//, ''))}</p>
     <div class="row" style="justify-content:center"><button class="btn yellow" type="button" data-copy>${esc(tt('Скопировать ссылку', 'Copy link'))}</button></div>
     <p class="muted">${esc(tt('Наведите камеру телефона на QR-код. Ссылку можно отправить в чат Zoom.', 'Point your phone camera at the QR code. You can send the link in the Zoom chat.'))}</p>`;
