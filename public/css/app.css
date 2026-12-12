@@ -2279,3 +2279,10 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .lp-acts { width: 100%; }
 .live-card { max-width: 100%; object-fit: contain; }
 .live-card-btn { max-width: 100%; overflow: visible; }
+
+/* 12.12 F1: «Подборки для встреч» — три строки описания; форма «Новая встреча» — без промежуточных рамок у разделов */
+.col-intro p { margin: 0; }
+.col-intro p + p { margin-top: 2px; }
+.newcol-h { font: 700 1.05rem var(--font-head); }
+.fs.fs-plain { border: 0; border-radius: 0; padding: 0; }
+.fs.fs-plain > legend { padding: 0; margin-bottom: 2px; }

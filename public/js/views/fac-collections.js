@@ -28,9 +28,10 @@ export async function list(ctx) {
   ctx.main.innerHTML = `<div class="wrap page stack">
     <a class="small" href="${u('/facilitator')}">← ${esc(tt('Кабинет фасилитатора', 'Facilitator space'))}</a>
     <div class="page-head"><h1>${esc(tt('Подборки для встреч', 'Selections for meetings'))}</h1>
-      <p class="sub">${esc(tt('До 40 карт из галереи. Участники открывают подборку по ссылке или QR-коду без регистрации; по этой ссылке участники всегда увидят актуальный состав подборки.', 'Up to 40 cards from the gallery. Participants open a selection via link or QR code without signing up; the link always shows the current cards.'))}</p></div>
-    <form class="card-ui flat form" id="newcol" style="padding:14px"><label class="field" for="newcol-title">${esc(tt('Название новой подборки для встречи', 'New meeting selection title'))}</label>
-      <p class="small muted" style="margin:0">${esc(tt('Подборку откроют участники вашей встречи — по ссылке или QR-коду, без регистрации. Личные подборки из меню «Мои подборки» сюда не попадают.', 'Your meeting participants will open the selection by link or QR code, without signing up. Personal collections from “My collections” are not included here.'))}</p>
+      <div class="sub col-intro"><p>${esc(tt('До 40 карт из галереи.', 'Up to 40 cards from the gallery.'))}</p>
+        <p>${esc(tt('Участники открывают подборку по ссылке или QR-коду без регистрации.', 'Participants open the selection via link or QR code without signing up.'))}</p>
+        <p>${esc(tt('Карты из раздела «Мои подборки» сюда не попадают.', 'Cards from “My collections” are not included here.'))}</p></div></div>
+    <form class="card-ui flat form" id="newcol" style="padding:14px"><label class="newcol-h" for="newcol-title">${esc(tt('Название новой подборки', 'New selection title'))}</label>
       <div class="row"><input id="newcol-title" type="text" name="title" class="grow" maxlength="120" placeholder="${esc(tt('например, «Встреча 20 ноября»', 'e.g. “Meeting on 20 November”'))}" style="flex:1 1 220px"><button class="btn yellow" type="submit">${ic.plus} ${esc(tt('Создать подборку', 'Create selection'))}</button></div>
       <p class="field-error" id="newcol-err"></p></form>
     ${cols.collections.length ? `<div class="col-grid">${cols.collections.map((c) => `<article class="col-card">
