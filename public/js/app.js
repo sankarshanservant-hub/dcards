@@ -5,6 +5,7 @@ import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, rou
 import * as pub from './views/public.js';
 import * as tool from './views/meeting-tool.js';
 import * as notif from './views/notify.js';
+import { openInstall, canOfferInstall } from './install.js';
 import * as livePanel from './views/live-panel.js';
 import * as grp from './views/group.js';
 import * as onl from './views/online.js';
@@ -440,6 +441,7 @@ function openMenu() {
       <div class="chips">${demoRoles.map(([k, ru, en]) => `<button class="chip" type="button" data-demo="${k}">${esc(tt(ru, en))}</button>`).join('')}</div>
       <a class="small" href="${u('/demo')}">${esc(tt('Все демо-роли →', 'All demo roles →'))}</a>
     </div>` : ''}
+    ${canOfferInstall() ? `<button class="mi mi-btn" type="button" data-install-app><span class="ic">${ic.phone}</span><span><b>${esc(tt('На экран телефона', 'On your phone’s screen'))}</b><small>${esc(tt('Своим значком, как приложение', 'With its own icon, like an app'))}</small></span></button>` : ''}
     <button class="mi mi-btn" type="button" data-share-app><span class="ic">${ic.share}</span><span><b>${esc(tt('Поделиться приложением', 'Share the app'))}</b></span></button>
     ${s ? `<button class="btn light sm" type="button" data-logout style="margin-top:14px">${esc(tt('Выйти', 'Sign out'))}</button>` : ''}
   </div>`;
@@ -453,6 +455,7 @@ function openMenu() {
       catch (err) { toast(errorText(err)); }
     }
     if (e.target.closest('[data-share-app]')) { shareApp(); return; }
+    if (e.target.closest('[data-install-app]')) { closeMenu(); openInstall(); return; }
     if (e.target.closest('[data-logout]')) { skipSiteAutoLogin(); await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); await refreshSession(); closeMenu(); navigate('/'); refreshBell(); }
   });
   // Escape закрывает; Tab не уходит из меню на страницу под ним; после закрытия фокус возвращается к кнопке.

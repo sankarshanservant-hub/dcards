@@ -2,6 +2,7 @@
 import { esc, tt, api, errorText, toast } from '../util.js';
 import { session, needLogin, loading, failed, ic } from '../ui.js';
 import { pushSupport, currentSubscription, enablePush, disablePush } from '../push.js';
+import { howtoButton } from '../install.js';
 
 const ROOM_TITLE = { general: ['Общий чат', 'General chat'], curators: ['Чат кураторов', 'Curators’ chat'], facilitators: ['Чат фасилитаторов', 'Facilitators’ chat'] };
 /** Категории уведомлений — сервер присылает только применимые человеку (по ролям). */
@@ -28,7 +29,7 @@ export async function settings(ctx) {
       <ol class="steps" style="margin:0"><li>${esc(tt('Откройте этот сайт в Safari.', 'Open this site in Safari.'))}</li>
         <li>${esc(tt('Нажмите «Поделиться» и выберите «На экран “Домой”».', 'Tap Share and choose “Add to Home Screen”.'))}</li>
         <li>${esc(tt('Откройте D-Cards с иконки на экране «Домой», войдите и включите уведомления на этой странице.', 'Open D-Cards from the Home Screen icon, sign in and turn on notifications on this page.'))}</li></ol>
-      <span class="small muted">${esc(tt('Нужна iOS или iPadOS 16.4 или новее. Открытая вкладка Safari сама по себе уведомления не получает.', 'Requires iOS or iPadOS 16.4 or later. A Safari tab on its own does not receive notifications.'))}</span></div>`;
+      <span class="small muted">${esc(tt('Нужна iOS или iPadOS 16.4 или новее. Открытая вкладка Safari сама по себе уведомления не получает.', 'Requires iOS or iPadOS 16.4 or later. A Safari tab on its own does not receive notifications.'))}</span><div>${howtoButton()}</div></div>`;
     else if (support === 'unsupported') status = `<div class="notice">${esc(tt('Этот браузер не поддерживает уведомления на устройство. События видны в колокольчике.', 'This browser does not support device notifications. Events are shown under the bell.'))}</div>`;
     else if (support === 'denied') status = `<div class="notice">${esc(tt('Разрешите уведомления в настройках браузера или устройства', 'Allow notifications in your browser or device settings'))}</div>`;
     else if (onHere) status = `<div class="notice green stack" style="gap:8px"><b>${ic.check} ${esc(tt('Уведомления включены на этом устройстве', 'Notifications are on for this device'))}</b>
