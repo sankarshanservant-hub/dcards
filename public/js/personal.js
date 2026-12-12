@@ -9,6 +9,12 @@ const KEY = 'dc_personal';
 const MAX = 40;
 const empty = () => ({ notes: {}, favorites: [], collections: [], postcards: [], images: [] });
 let cache = null; let cacheUser = undefined;
+// Другая вкладка этого браузера поменяла личное (UX-аудит 12.12.2026, п. 4): гость — запись dc_personal, вошедший — отметка
+// dc_personal_rev после изменения на сервере. Событие storage приходит только в остальные вкладки; память сбрасываем — следующий
+// load() (например, открытие меню сердца) возьмёт свежее: гость — из хранилища, вошедший — одним запросом.
+const REV = 'dc_personal_rev';
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === REV || e.key === null) cache = null; });
+const bump = () => storage.set(REV, Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 
 function local() { try { const v = JSON.parse(storage.get(KEY) || 'null'); return v && typeof v === 'object' ? { ...empty(), ...v } : empty(); } catch { return empty(); } }
 function saveLocal(v) { storage.set(KEY, JSON.stringify(v)); }
@@ -41,7 +47,7 @@ function guestHint() {
 
 export async function setNote(code, text) {
   const s = await load(); const t = String(text || '').trim().slice(0, 2000);
-  if (s.server) await api(`/api/me/notes/${encodeURIComponent(code)}`, { method: 'PUT', body: { text: t } });
+  if (s.server) { await api(`/api/me/notes/${encodeURIComponent(code)}`, { method: 'PUT', body: { text: t } }); bump(); }
   else { const v = local(); if (t) v.notes[code] = { text: t, updatedAt: new Date().toISOString() }; else delete v.notes[code]; saveLocal(v); guestHint(); }
   if (t) s.notes[code] = { text: t }; else delete s.notes[code];
 }
@@ -50,7 +56,7 @@ export async function toggle(id, code, on) {
   const s = await load();
   const c = s.collections.find((x) => String(x.id) === String(id)); if (!c) return;
   if (on && !c.codes.includes(code) && c.codes.length >= MAX) throw Object.assign(new Error('collection_full'), { code: 'collection_full' });
-  if (s.server) await api(`/api/me/collections/${id}/cards`, { method: 'POST', body: { code, on } });
+  if (s.server) { await api(`/api/me/collections/${id}/cards`, { method: 'POST', body: { code, on } }); bump(); }
   else {
     const v = local();
     const list = id === 'favorites' ? v.favorites : (v.collections.find((x) => x.id === id) || {}).codes;
@@ -62,20 +68,20 @@ export async function toggle(id, code, on) {
 export async function createCollection(title) {
   const s = await load(); const t = String(title || '').trim().slice(0, 80); if (!t) return null;
   let id;
-  if (s.server) id = (await api('/api/me/collections', { method: 'POST', body: { title: t } })).id;
+  if (s.server) { id = (await api('/api/me/collections', { method: 'POST', body: { title: t } })).id; bump(); }
   else { const v = local(); id = 'l' + Date.now().toString(36); v.collections.push({ id, title: t, codes: [] }); saveLocal(v); guestHint(); }
   s.collections.push({ id, title: t, favorites: false, codes: [] });
   return id;
 }
 export async function renameCollection(id, title) {
   const s = await load(); const t = String(title || '').trim().slice(0, 80); if (!t) return;
-  if (s.server) await api(`/api/me/collections/${id}`, { method: 'PATCH', body: { title: t } });
+  if (s.server) { await api(`/api/me/collections/${id}`, { method: 'PATCH', body: { title: t } }); bump(); }
   else { const v = local(); const c = v.collections.find((x) => x.id === id); if (c) c.title = t; saveLocal(v); }
   const c = s.collections.find((x) => String(x.id) === String(id)); if (c) c.title = t;
 }
 export async function deleteCollection(id) {
   const s = await load();
-  if (s.server) await api(`/api/me/collections/${id}`, { method: 'DELETE' });
+  if (s.server) { await api(`/api/me/collections/${id}`, { method: 'DELETE' }); bump(); }
   else { const v = local(); v.collections = v.collections.filter((x) => x.id !== id); saveLocal(v); }
   s.collections = s.collections.filter((x) => String(x.id) !== String(id));
 }
@@ -85,13 +91,13 @@ export const newPostcardId = () => 'p' + Date.now().toString(36) + Math.random()
 /** Сохранить открытку (новую или изменённую — по id). */
 export async function savePostcard(p) {
   const s = await load(); const rec = { id: p.id, code: p.code, design: p.design, updatedAt: new Date().toISOString() };
-  if (s.server) { if (s.failed) throw new Error('offline'); await api(`/api/me/postcards/${encodeURIComponent(p.id)}`, { method: 'PUT', body: { code: p.code, design: p.design } }); }
+  if (s.server) { if (s.failed) throw new Error('offline'); await api(`/api/me/postcards/${encodeURIComponent(p.id)}`, { method: 'PUT', body: { code: p.code, design: p.design } }); bump(); }
   else { const v = local(); v.postcards = (v.postcards || []).filter((x) => x.id !== p.id); v.postcards.unshift(rec); saveLocal(v); guestHint(); }
   s.postcards = [rec, ...(s.postcards || []).filter((x) => x.id !== p.id)];
 }
 export async function deletePostcard(id) {
   const s = await load();
-  if (s.server) await api(`/api/me/postcards/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (s.server) { await api(`/api/me/postcards/${encodeURIComponent(id)}`, { method: 'DELETE' }); bump(); }
   else { const v = local(); v.postcards = (v.postcards || []).filter((x) => x.id !== id); saveLocal(v); }
   s.postcards = (s.postcards || []).filter((x) => x.id !== id);
 }
@@ -99,13 +105,13 @@ export async function deletePostcard(id) {
 // ---------- «Мои образы» (22.11.2026): записи игры «Придумай ассоциации», внутри «Моих подборок» ----------
 export async function saveImageNote(rec) {
   const s = await load(); const r = { ...rec, createdAt: new Date().toISOString() };
-  if (s.server) { if (s.failed) throw new Error('offline'); await api(`/api/me/images/${encodeURIComponent(rec.id)}`, { method: 'PUT', body: { code: rec.code, words: rec.words, text: rec.text } }); }
+  if (s.server) { if (s.failed) throw new Error('offline'); await api(`/api/me/images/${encodeURIComponent(rec.id)}`, { method: 'PUT', body: { code: rec.code, words: rec.words, text: rec.text } }); bump(); }
   else { const v = local(); v.images = (v.images || []).filter((x) => x.id !== rec.id); v.images.unshift(r); saveLocal(v); guestHint(); }
   s.images = [r, ...(s.images || []).filter((x) => x.id !== rec.id)];
 }
 export async function deleteImageNote(id) {
   const s = await load();
-  if (s.server) await api(`/api/me/images/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (s.server) { await api(`/api/me/images/${encodeURIComponent(id)}`, { method: 'DELETE' }); bump(); }
   else { const v = local(); v.images = (v.images || []).filter((x) => x.id !== id); saveLocal(v); }
   s.images = (s.images || []).filter((x) => x.id !== id);
 }

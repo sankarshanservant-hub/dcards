@@ -596,7 +596,8 @@ export function openViewer(opts) {
       const cb0 = e.target.closest('button'); const code0 = opts.cards[index].code;
       if (cb0 && (cb0.type === 'submit' || cb0.closest('form'))) return; // формы (новая подборка) — своим обработчиком submit
       if (cb0 && cb0.hasAttribute('data-fav')) {
-        if (!pstate) pstate = await personal.load();
+        // каждый раз из personal.load(): память там сбрасывается, если другая вкладка поменяла подборки (UX-аудит 12.12.2026, п. 4)
+        try { pstate = await personal.load(); } catch (x) { toast(errorText(x)); return; }
         // первое нажатие сразу сохраняет в «Избранное» и предлагает подборки; повторное — открывает или закрывает выбор подборок
         if (!personal.isFav(pstate, code0)) { try { await personal.toggle('favorites', code0, true); pstate = await personal.load(); ui.fav = true; } catch (x) { toast(errorText(x)); return; } }
         else ui.fav = !ui.fav;

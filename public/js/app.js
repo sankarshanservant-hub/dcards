@@ -36,7 +36,11 @@ let renderedSearch = '';
 // Экраны, которые строятся по параметрам адреса (выбор игры в каталоге: /group?f=…, /group/online?g=…): «Назад» и «Вперёд»
 // браузера меняют только параметры — экран перерисовывается по адресу (аудит 09.12.2026). Другие экраны с параметрами
 // (вкладки встреч и т. п.) обрабатывают «Назад» сами.
-const SEARCH_DRIVEN = /^\/group(\/online)?\/?$/;
+// 12.12.2026 (UX-аудит, п. 1): так же — «Мои подборки» (?c= — подборка или «Избранное») и «Мои образы» (?i= — образ): верхняя
+// стрелка «Назад» возвращает по истории на тот же путь без параметра, и экран раньше оставался прежним.
+const SEARCH_DRIVEN = /^\/(group(\/online)?|me\/collections|me\/images)\/?$/;
+// параметр просмотра карты (?card=) ставит и снимает сам просмотр — экран под ним не перерисовываем
+const viewSearch = (s) => { const q = new URLSearchParams(s); q.delete('card'); const t = q.toString(); return t ? '?' + t : ''; };
 
 // ---------- маршруты ----------
 const routes = [
@@ -253,7 +257,7 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', () => {
   handleViewerPopState();
-  if (location.pathname !== renderedPath || (location.search !== renderedSearch && SEARCH_DRIVEN.test(appPath()))) {
+  if (location.pathname !== renderedPath || (viewSearch(location.search) !== viewSearch(renderedSearch) && SEARCH_DRIVEN.test(appPath()))) {
     const sy = history.state && history.state.scroll;
     render().then(() => { if (typeof sy === 'number') requestAnimationFrame(() => window.scrollTo(0, sy)); });
   }
