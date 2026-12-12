@@ -106,3 +106,17 @@ test('права: чужая встреча, чужая подборка, скр
   const guest = await emailLogin('launch-g@example.org', 'Гость');
   assert.equal((await call('POST', '/api/fac/live', { collectionId: mine }, { cookie: guest.cookie })).status, 403);
 });
+
+test('статистика администратора: запуски по способу и формату — из тех же записей (launch_via, format)', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const all = db.prepare("SELECT launch_via, format FROM live_sessions WHERE date(created_at) = ?").all(today);
+  const r = await call('GET', `/api/admin/stats?from=${today}&to=${today}&tz=UTC`, null, { cookie: owner.cookie });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const m = r.json.sections.meetings;
+  const n = (f) => all.filter(f).length;
+  assert.ok(all.length >= 3, 'в этом файле уже были запуски обоими способами');
+  assert.equal(m.launches, all.length);
+  assert.deepEqual(m.launchMethod.byKind, { from_meeting: n((x) => x.launch_via === 'from_meeting'), from_collection: n((x) => x.launch_via === 'from_collection'), unknown: 0 });
+  assert.ok(m.launchMethod.byKind.from_meeting > 0 && m.launchMethod.byKind.from_collection > 0, 'есть оба способа');
+  assert.equal(m.launchFormat.byKind.unknown, n((x) => x.format == null), 'из подборки формат неизвестен');
+});
