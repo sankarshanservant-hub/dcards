@@ -4,7 +4,7 @@ import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, WORK_STATUS, statusPill, demoPill, ic } from '../ui.js';
 import { historyRow } from './artist.js';
 import * as rui from '../reasons-ui.js';
-import { downloadHtml, wireGuideActions } from './author-guide.js';
+import { materialsRowHtml } from './author-guide.js';
 
 export async function queue(ctx) {
   if (!session.user) return needLogin(ctx.main, tt('Раздел кураторов.', 'Curators’ section.'));
@@ -29,7 +29,7 @@ export async function queue(ctx) {
     <div class="page-head"><h1>${esc(tt('Кабинет куратора', 'Curator space'))}</h1></div>
     <div class="row"><a class="btn light sm chat-btn" href="${u('/team/curators')}">${ic.chat}<span>${esc(tt('Чат кураторов', 'Curators’ chat'))}</span></a>
       <a class="btn light sm" href="${u('/curator/stories')}"><span>${esc(tt('Истории', 'Stories'))}</span><span class="room-badge" data-st-count hidden></span></a></div>
-    <section class="card-ui flat stack cur-guide" aria-labelledby="cg-h"><h2 id="cg-h" style="margin:0">${esc(tt('Гайд для авторов', 'Guide for authors'))}</h2>${downloadHtml()}</section>
+    <section class="card-ui flat stack cur-guide" aria-labelledby="cg-h"><h2 id="cg-h" style="margin:0">${esc(tt('Гайд для авторов', 'Guide for authors'))}</h2>${materialsRowHtml()}</section>
     <nav class="cur-tabs" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}"><span>${esc(tt(ru, en))}</span><b class="n">${n}</b></a>`).join('')}</nav>
     <div><h2 style="margin:0">${esc(head[0])}</h2><p style="margin:4px 0 0;font-weight:600">${esc(head[1])}</p><p class="small muted" style="margin:2px 0 0">${esc(head[2])}</p></div>
     ${placeholders ? `<div class="notice demo small">${esc(tt('Формулировки критериев ещё не утверждены — их вносит администрация в разделе «Критерии».', 'The criteria wording has not been approved yet — the administration adds it under “Criteria”.'))}</div>` : ''}
@@ -43,7 +43,6 @@ export async function queue(ctx) {
           <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? tt('решение', 'decided') : tt('обновлено', 'updated'))} ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
       : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
   </div>`;
-  wireGuideActions(ctx.main); // «Скачать PDF» гайда: на iPhone в приложении — меню «Поделиться»
   // «Истории»: новых на проверку + историй с жалобами (общий серверный счёт)
   api('/api/curation/stories/counts').then((c) => { const b = ctx.main.querySelector('[data-st-count]'); const n = (c.new || 0) + (c.complaints || 0); if (b && n) { b.hidden = false; b.textContent = String(n); } }).catch(() => {});
 }
@@ -75,7 +74,7 @@ export async function review(ctx, id) {
     <div class="review-layout"><div class="stack">
     ${compareA ? `<div class="seg ba-toggle" role="group" aria-label="${esc(tt('Сравнение версий', 'Compare versions'))}">
         <button type="button" class="on" data-ba="a" aria-pressed="true">${esc(tt('Было', 'Before'))}</button><button type="button" data-ba="b" aria-pressed="false">${esc(tt('Стало', 'After'))}</button></div>` : ''}
-    <div class="compare same-scale ${compareA ? 'pair show-a' : ''}" id="cmp">
+    <div class="compare same-scale cur-cmp ${compareA ? 'pair show-a' : ''}" id="cmp">
       ${compareA ? `<figure class="ba-a"><div class="frame"><img src="${esc(compareA.full)}" data-full="${esc(compareA.full)}" data-w="${compareA.width}" data-h="${compareA.height}" alt="${esc(compareA.label)}"></div><figcaption><b>${esc(tt('Было', 'Before'))}:</b> ${esc(compareA.label)}</figcaption></figure>` : ''}
       <figure class="ba-b"><div class="frame"><img src="${esc(cur.full)}" data-full="${esc(cur.full)}" data-w="${cur.width}" data-h="${cur.height}" alt=""></div><figcaption>${compareA ? `<b>${esc(tt('Стало', 'After'))}:</b> ` : ''}${esc(tt(`Новая версия (${cur.n})`, `New version (${cur.n})`))}${cur.note ? ' · ' + esc(cur.note) : ''}</figcaption></figure>
     </div>

@@ -149,8 +149,8 @@ const PARENTS = [
   [/^\/stories\/DC-/, '/stories', 'Карты с историями', 'Cards with stories'],
   [/^\/curator\/stories/, '/curator', 'Кабинет куратора', 'Curator space'],
   [/^\/artist\/criteria/, '/artist/about', 'Для авторов', 'For authors'],
-  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Гайд для авторов', 'Author guide'],
-  [/^\/artist\/guide/, '/artist/criteria', 'Краткие критерии', 'Short criteria'],
+  [/^\/artist\/guide\/criteria/, '/artist/guide', 'Полный гайд', 'Full guide'],
+  [/^\/artist\/guide/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
@@ -410,7 +410,7 @@ function openMenu() {
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
-    ${mi('/artist/submit', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
