@@ -163,6 +163,7 @@ const PARENTS = [
   [/^\/artist\/guide/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
+  [/^\/facilitator\/c\/\d/, '/facilitator/collections', 'Подборки для встреч', 'Selections for meetings'],
   [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
 ];
 // Панель «домик / Назад» живёт рядом с <main>, а не внутри (23.11.2026): страницы игр перерисовывают свою область целиком,

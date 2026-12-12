@@ -4,6 +4,7 @@ import { lang } from '../i18n.js';
 import { esc, tt, u, api, errorText, fmtTz, toast, ruPlural, timeInCity, durationText, morph } from '../util.js';
 import { session, loading, failed, demoPill, ic, hasRole } from '../ui.js';
 import { ownerBlockHtml, wireOwnerBlock } from './site-feedback.js';
+import { meetingLauncher } from './live-panel.js';
 
 export const LANG_NAMES = { ru: ['Русский', 'Russian'], en: ['Английский', 'English'], zh: ['Китайский', 'Chinese'], th: ['Тайский', 'Thai'], de: ['Немецкий', 'German'], fr: ['Французский', 'French'], es: ['Испанский', 'Spanish'], it: ['Итальянский', 'Italian'], uk: ['Украинский', 'Ukrainian'], kk: ['Казахский', 'Kazakh'], other: ['Другой', 'Other'] };
 const CUR_SIGN = { RUB: '₽', USD: '$', EUR: '€', GBP: '£', INR: '₹', THB: 'THB', KZT: '₸', UAH: '₴', GEL: '₾', TRY: '₺', VND: '₫', JPY: '¥', CNY: '¥' };
@@ -439,6 +440,8 @@ export async function datePage(ctx, id) {
   const feedbackOpen = d.past && d.status === 'active' && m.status !== 'removed' && Date.now() - Date.parse(d.startsAt) < 60 * 864e5;
   const feedbackOwner = d.past && !!session.user && (session.user.id === m.facilitatorId || hasRole('admin'));
   let fbItems = null;
+  // «Начать встречу» (12.12.2026): только фасилитатору этой встречи, пока она опубликована; сервер проверяет то же.
+  const canLaunch = !!session.user && session.user.id === m.facilitatorId && hasRole('facilitator') && m.status === 'published' && d.status === 'active';
   const draw = () => {
     const map = mapLink(m);
     ctx.main.innerHTML = `<div class="wrap page"><div class="cols-2" style="align-items:start;gap:22px">
@@ -458,6 +461,7 @@ export async function datePage(ctx, id) {
           <div><dt>${ic.user}<span>${esc(tt('Фасилитатор', 'Facilitator'))}</span></dt><dd>${esc(m.facilitator)}</dd></div>
           <div><dt>${ic.people}<span>${esc(tt('Места', 'Seats'))}</span></dt><dd class="${d.left ? '' : 'warn'}">${esc(seatsText(d.left))}</dd></div>
         </dl></div>
+        ${canLaunch ? '<div id="mlaunch"></div>' : ''}
         ${m.description ? `<div class="card-ui flat"><h3>${esc(tt('О встрече', 'About'))}</h3><p style="white-space:pre-wrap;margin:0">${esc(m.description)}</p></div>` : ''}
         ${feedbackOwner ? `<div id="sfown">${ownerBlockHtml(d.id, fbItems)}</div>` : ''}
         ${d.otherDates.length ? `<div><h3>${esc(tt('Другие даты этой встречи', 'Other dates of this meeting'))}</h3><div class="chips">${d.otherDates.map((o) => `<a class="chip" href="${u('/m/' + o.id)}">${esc(fmtTz(o.startsAt, isOnline(m) ? myTz() : m.timezone, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(seatsText(o.left))}</a>`).join('')}</div></div>` : ''}
@@ -465,6 +469,7 @@ export async function datePage(ctx, id) {
       <div class="card-ui" id="reg"></div></div></div>`;
     const reg = ctx.main.querySelector('#reg');
     const own = ctx.main.querySelector('#sfown'); if (own) wireOwnerBlock(own, d.id, m.title);
+    const ml = ctx.main.querySelector('#mlaunch'); if (ml) meetingLauncher(ml, ctx, d.id);
     if (done && done.pending) {
       reg.innerHTML = `<span class="pill">${ic.mail} ${esc(tt('Осталось подтвердить', 'One step left'))}</span><h2 style="margin:10px 0 6px">${esc(tt('Проверьте почту', 'Check your email'))}</h2>
         <p class="muted" style="margin:0">${esc(done.letter && done.letter.failed

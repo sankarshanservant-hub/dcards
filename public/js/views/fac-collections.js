@@ -38,7 +38,7 @@ export async function list(ctx) {
         <a class="col-open" href="${u('/facilitator/c/' + c.id)}">${stack(c.covers || [])}<span class="col-meta"><b>${esc(c.title)} ${demoPill(c.isDemo)}</b>
           <span class="small muted">${c.cardCount ? esc(cardsWord(c.cardCount)) : esc(tt('Пока без карт — черновик', 'No cards yet — draft'))}${c.unavailableCount ? ` · <span class="warn">${esc(tt('недоступно: ', 'unavailable: '))}${c.unavailableCount}</span>` : ''}</span>
           ${c.cardCount ? `<span class="small muted col-stats">${esc(colStats(c))}</span>` : ''}</span></a>
-        ${c.cardCount ? `<div class="row"><button class="btn sm yellow" type="button" data-live="${c.id}">${ic.people} ${esc(tt('Начать встречу по телефонам', 'Start a phone meeting'))}</button><button class="btn sm light" type="button" data-share="${esc(c.slug)}" data-title="${esc(c.title)}">${ic.qr} ${esc(tt('Поделиться', 'Share'))}</button></div>` : ''}
+        ${c.cardCount ? `<div class="row"><button class="btn sm yellow" type="button" data-live="${c.id}">${ic.people} ${esc(tt('Начать встречу', 'Start the meeting'))}</button><button class="btn sm light" type="button" data-share="${esc(c.slug)}" data-title="${esc(c.title)}">${ic.qr} ${esc(tt('Поделиться', 'Share'))}</button></div>` : ''}
       </article>`).join('')}</div>` : `<p class="empty">${esc(tt('Подборок пока нет. Создайте первую — название можно изменить позже.', 'No selections yet. Create the first one — you can rename it later.'))}</p>`}
   </div>`;
   const f = ctx.main.querySelector('#newcol');
@@ -52,7 +52,12 @@ export async function list(ctx) {
     catch (x) { btn.disabled = false; err.textContent = errorText(x); }
   });
   ctx.main.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => showQr(b.dataset.share, b.dataset.title, `${cols.baseUrl}/s/${b.dataset.share}`)));
-  ctx.main.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('click', () => { b.disabled = true; startFor(ctx, Number(b.dataset.live)); }));
+  // «Начать встречу»: инструмент проведения с этой подборкой, без публичной встречи; ошибка — строкой под кнопками.
+  ctx.main.querySelectorAll('[data-live]').forEach((b) => b.addEventListener('click', async () => {
+    const row = b.closest('.row');
+    let er = row.nextElementSibling; if (!er || !er.matches('[data-live-err]')) { er = document.createElement('p'); er.className = 'form-error'; er.setAttribute('role', 'alert'); er.dataset.liveErr = ''; row.after(er); }
+    b.disabled = true; await startFor(ctx, Number(b.dataset.live), { errEl: er }); if (ctx.alive()) b.disabled = false;
+  }));
 }
 
 // ---------- Редактор одной подборки ----------
@@ -91,7 +96,6 @@ export async function editor(ctx, id) {
     const av = codes.filter(isAvailable); const un = codes.filter((c) => !isAvailable(c));
     const empty = !av.length;
     ctx.main.innerHTML = `<div class="wrap page stack" id="ed">
-      <a class="small" href="${u('/facilitator/collections')}">← ${esc(tt('К подборкам', 'To selections'))}</a>
       <div class="page-head"><h1>${esc(tt('Редактор подборки', 'Selection editor'))}</h1>
         <label class="small muted" for="ed-title">${esc(tt('Название подборки', 'Selection title'))}</label>
         <div class="row"><input type="text" id="ed-title" value="${esc(detail.title)}" maxlength="120" style="max-width:520px;font-weight:600"><span class="save-state" id="st" aria-live="polite"></span></div></div>
@@ -100,7 +104,7 @@ export async function editor(ctx, id) {
       ${empty ? `<button class="add-zone" type="button" data-pick>${ic.plus}<b>${esc(tt('Добавьте карты из галереи', 'Add cards from the gallery'))}</b><span class="small muted">${esc(tt(`До ${MAX} карт`, `Up to ${MAX} cards`))}</span></button>
           <p class="small muted" style="margin:0">${esc(tt('Пока в подборке нет карт — это черновик. Ссылкой и QR можно будет поделиться, когда вы добавите карты.', 'The selection has no cards yet — it is a draft. You can share the link and QR once you add cards.'))}</p>`
         : `<div class="row between"><b>${esc(tt(`${av.length} из ${MAX} карт`, `${av.length} of ${MAX} cards`))}</b>
-            <div class="row"><button class="btn yellow sm" type="button" data-pick>${ic.plus} ${esc(tt('Добавить карты', 'Add cards'))}</button><button class="btn sm" type="button" id="live-start">${ic.people} ${esc(tt('Начать встречу по телефонам', 'Start a phone meeting'))}</button>${readyBanner ? '' : `<button class="btn sm" type="button" id="share-open">${ic.qr} ${esc(tt('Поделиться', 'Share'))}</button>`}</div></div>
+            <div class="row"><button class="btn yellow sm" type="button" data-pick>${ic.plus} ${esc(tt('Добавить карты', 'Add cards'))}</button><button class="btn sm" type="button" id="live-start">${ic.people} ${esc(tt('Начать встречу', 'Start the meeting'))}</button>${readyBanner ? '' : `<button class="btn sm" type="button" id="share-open">${ic.qr} ${esc(tt('Поделиться', 'Share'))}</button>`}</div></div>
           <div id="share-slot"></div>
           <div class="cells" id="sel">${av.map((code) => { const c = known.get(code); return `<div class="cell"><button class="tile" type="button" data-view="${esc(code)}" aria-label="${esc(tt(`Рассмотреть карту ${code}`, `View card ${code}`))}"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>
             <small>${esc(code)}${c.selectedCount ? ' · ' + esc(tt('всего выбрали ', 'chosen ')) + c.selectedCount : ''}</small>
@@ -131,7 +135,7 @@ export async function editor(ctx, id) {
     const d = $('#dropun'); if (d) d.onclick = async () => { try { await saveCodes(codes.filter(isAvailable)); draw(); } catch (x) { status(errorText(x), 'err'); } };
     $('#ed-title').addEventListener('change', async (e) => { status(tt('Сохраняем…', 'Saving…')); try { await api(`/api/collections/${id}`, { method: 'PATCH', body: { title: e.target.value } }); detail.title = e.target.value; status(tt('Все изменения сохранены', 'All changes saved'), 'ok'); } catch (x) { status(`${tt('Не сохранено:', 'Not saved:')} ${errorText(x)}`, 'err'); } });
     $('#ed-test').addEventListener('change', async (e) => { status(tt('Сохраняем…', 'Saving…')); try { await api(`/api/collections/${id}`, { method: 'PATCH', body: { isTest: e.target.checked } }); detail.isTest = e.target.checked; status(tt('Все изменения сохранены', 'All changes saved'), 'ok'); } catch (x) { status(`${tt('Не сохранено:', 'Not saved:')} ${errorText(x)}`, 'err'); } });
-    const ls = $('#live-start'); if (ls) ls.onclick = () => { ls.disabled = true; startFor(ctx, id); };
+    const ls = $('#live-start'); if (ls) ls.onclick = async () => { ls.disabled = true; try { await startFor(ctx, id); } catch (x) { if (ctx.alive()) { ls.disabled = false; status(errorText(x), 'err'); } } };
     const so = $('#share-open'); if (so) so.onclick = () => { $('#share-slot').innerHTML = shareBlock(tt('Поделиться подборкой', 'Share the selection')); wireShare(); $('#share').scrollIntoView({ block: 'nearest' }); };
     wireShare();
     $('#del').addEventListener('click', () => {
@@ -162,13 +166,29 @@ export async function editor(ctx, id) {
         <div class="picker-head"><button class="icon-btn" type="button" data-cancel aria-label="${esc(tt('Отмена', 'Cancel'))}">${ic.close}</button>
           <div class="grow"><h2 id="pk-title" style="margin:0;font-size:1.15rem">${esc(tt('Выбор карт', 'Choose cards'))}</h2><span class="small" id="pk-count" aria-live="polite">${esc(tt(`Выбрано ${picked.length} из ${MAX}`, `Selected ${picked.length} of ${MAX}`))}</span></div>
           <button class="btn yellow" type="button" data-done>${esc(tt('Готово', 'Done'))}</button></div>
-        ${errMsg ? `<p class="field-error" role="alert" style="padding:0 16px">${esc(errMsg)}</p>` : ''}
+        <p class="field-error" role="alert" data-err style="padding:0 16px"${errMsg ? '' : ' hidden'}>${esc(errMsg)}</p>
         <p class="small muted" style="margin:0;padding:0 16px">${esc(tt('Нажмите на карту, чтобы отметить; повторное нажатие снимает отметку. Значок ⤢ — рассмотреть крупно.', 'Tap a card to select it; tap again to unselect. The ⤢ icon opens it large.'))}</p>
         <div class="picker-body"><div class="cells">${library.map((c) => { const on = picked.includes(c.code); const full = !on && picked.length >= MAX; return `<div class="cell ${on ? 'in' : ''}">
           <button class="tile pk-tile" type="button" data-toggle="${esc(c.code)}" aria-pressed="${on}" ${full ? 'disabled' : ''} aria-label="${esc(on ? tt(`Снять отметку: ${c.code}`, `Unselect ${c.code}`) : tt(`Отметить: ${c.code}`, `Select ${c.code}`))}"><img src="${esc(c.thumb)}" alt="" loading="lazy">${on ? `<span class="tile-check">${icons.check}</span>` : ''}</button>
           <button class="mini-btn l" type="button" data-zoom="${esc(c.code)}" aria-label="${esc(tt(`Рассмотреть карту ${c.code}`, `View card ${c.code}`))}">${ic.expand}</button><small>${esc(c.code)}</small></div>`; }).join('')}</div>
-          ${picked.length >= MAX ? `<p class="notice small" style="margin-top:12px">${esc(tt(`Выбрано ${MAX} карт — это предел одной подборки. Снимите отметку, чтобы выбрать другую.`, `${MAX} cards selected — the limit for one selection. Unselect one to choose another.`))}</p>` : ''}</div>
+          <p class="notice small" data-maxnote style="margin-top:12px"${picked.length >= MAX ? '' : ' hidden'}>${esc(tt(`Выбрано ${MAX} карт — это предел одной подборки. Снимите отметку, чтобы выбрать другую.`, `${MAX} cards selected — the limit for one selection. Unselect one to choose another.`))}</p></div>
       </div>`;
+    };
+    const markTile = (tg) => {
+      const c = tg.dataset.toggle; const on = picked.includes(c);
+      tg.closest('.cell').classList.toggle('in', on);
+      tg.setAttribute('aria-pressed', String(on));
+      tg.setAttribute('aria-label', on ? tt(`Снять отметку: ${c}`, `Unselect ${c}`) : tt(`Отметить: ${c}`, `Select ${c}`));
+      const chk = tg.querySelector('.tile-check');
+      if (on && !chk) { const sp = document.createElement('span'); sp.className = 'tile-check'; sp.innerHTML = icons.check; tg.appendChild(sp); }
+      if (!on && chk) chk.remove();
+    };
+    // Предел подборки: при MAX выбранных остальные карты недоступны; число выбранных — в шапке.
+    const syncLimit = () => {
+      const full = picked.length >= MAX;
+      el.querySelectorAll('[data-toggle]').forEach((t) => { const d = full && !picked.includes(t.dataset.toggle); if (t.disabled !== d) t.disabled = d; });
+      el.querySelector('#pk-count').textContent = tt(`Выбрано ${picked.length} из ${MAX}`, `Selected ${picked.length} of ${MAX}`);
+      el.querySelector('[data-maxnote]').hidden = !full;
     };
     const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.viewer.is-open')) close(); };
     document.addEventListener('keydown', onKey);
@@ -177,9 +197,10 @@ export async function editor(ctx, id) {
       const tg = e.target.closest('[data-toggle]'); const zm = e.target.closest('[data-zoom]');
       if (zm) { openViewer({ cards: library, index: Math.max(0, library.findIndex((c) => c.code === zm.dataset.zoom)), mode: 'admin' }); return; }
       if (tg) {
-        const c = tg.dataset.toggle; const scroll = el.querySelector('.picker-body').scrollTop;
+        // Отметка — на самой карте: список не перерисовывается (без мигания картинок), прокрутка и фокус остаются на месте.
+        const c = tg.dataset.toggle;
         picked = picked.includes(c) ? picked.filter((x) => x !== c) : picked.length < MAX ? [...picked, c] : picked;
-        render(); el.querySelector('.picker-body').scrollTop = scroll; const again = el.querySelector(`[data-toggle="${CSS.escape(c)}"]`); if (again) again.focus({ preventScroll: true });
+        markTile(tg); syncLimit();
         return;
       }
       if (e.target.closest('[data-done]')) {
@@ -190,7 +211,11 @@ export async function editor(ctx, id) {
           close();
           if (wasEmpty && picked.length) { readyBanner = true; history.replaceState({}, '', u('/facilitator/c/' + id + '?ready=1')); }
           draw();
-        } catch (x) { const scroll = el.querySelector('.picker-body').scrollTop; render(`${tt('Не сохранено:', 'Not saved:')} ${errorText(x)} ${tt('Отметки сохранены — нажмите «Готово» ещё раз.', 'Your selection is kept — press “Done” again.')}`); el.querySelector('.picker-body').scrollTop = scroll; }
+        } catch (x) {
+          const er = el.querySelector('[data-err]'); er.hidden = false;
+          er.textContent = `${tt('Не сохранено:', 'Not saved:')} ${errorText(x)} ${tt('Отметки сохранены — нажмите «Готово» ещё раз.', 'Your selection is kept — press “Done” again.')}`;
+          b.disabled = false; b.textContent = tt('Готово', 'Done');
+        }
       }
     });
     render();
