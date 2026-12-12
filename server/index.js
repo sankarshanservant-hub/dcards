@@ -1354,12 +1354,17 @@ r.post('/api/x/:token/hide', (req, res) => {
   bad(res, 'not_found', 404);
 });
 r.get('/api/x/:token', (req, res) => {
-  const { x, role } = exchanges.resolve(String(req.params.token), req.user, req.visitor);
+  const t = String(req.params.token);
+  const { x, role } = exchanges.resolve(t, req.user, req.visitor);
   if (!x) {
-    const G = xgroups.resolve(String(req.params.token), req.user, req.visitor);
+    const G = xgroups.resolve(t, req.user, req.visitor);
     if (!G.g) return bad(res, 'not_found', 404);
+    const gi = xgroups.inviteForStranger(G.g, t, req.user, req.visitor);
+    if (gi) return res.set('Cache-Control', 'no-store').json({ redirect: gi }); // пересланная личная ссылка — к приглашению
     return res.set('Cache-Control', 'no-store').json(xgroups.view(G.g, G.role, G.m));
   }
+  const inv = exchanges.inviteForStranger(x, t, req.user, req.visitor);
+  if (inv) return res.set('Cache-Control', 'no-store').json({ redirect: inv }); // пересланная личная ссылка — к приглашению
   exchanges.opened(x, role, req.get('user-agent')); // первое открытие человеком (не превью и не сам отправитель)
   res.set('Cache-Control', 'no-store').json(exchanges.view(x, role));
 });

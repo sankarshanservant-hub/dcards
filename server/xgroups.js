@@ -113,4 +113,7 @@ function claim(visitor, userId) {
 }
 const cardCodeOf = (token) => { const g = db.prepare('SELECT g.card_id, g.question FROM x_groups g WHERE invite_token = ? OR a_secret = ?').get(token, token) || (db.prepare('SELECT g.card_id, g.question FROM x_group_members m JOIN x_groups g ON g.id = m.group_id WHERE m.secret = ?').get(token)); return g || null; };
 
-module.exports = { create, resolve, view, answer, mine, claim, cardCodeOf, DEFAULT_QUESTION };
+/** Как в exchanges.inviteForStranger: личную ссылку создателя открыл не он — ведём на приглашение. */
+const inviteForStranger = (g, token, user, visitor) => (g.a_secret === token && !isOwner(g, user, visitor) ? g.invite_token : null);
+
+module.exports = { inviteForStranger, create, resolve, view, answer, mine, claim, cardCodeOf, DEFAULT_QUESTION };

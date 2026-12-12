@@ -406,6 +406,8 @@ function openMenu() {
     if (s.roles.includes('admin')) cabinets.push(mi('/admin', ic.shield, 'Кабинет администратора', 'Admin space', '', '', true, session.adminAttention ? String(session.adminAttention) : ''));
     if (hasRole('artist')) cabinets.push(mi('/artist', ic.brush, 'Кабинет автора', 'Author space'));
     if (hasRole('facilitator')) cabinets.push(mi('/facilitator', ic.qr, 'Кабинет фасилитатора', 'Facilitator space'));
+    // 12.12.2026: заявка на печатную колоду — и из меню профиля (раньше только из кабинета фасилитатора)
+    if (hasRole('facilitator')) cabinets.push(mi('/facilitator?print=1#print-box', ic.print, 'Запросить печатную колоду', 'Request a printed deck'));
     if (hasRole('curator')) cabinets.push(mi('/curator', ic.check, 'Кабинет куратора', 'Curator space'));
   }
   const demoRoles = [['guest', 'Участник', 'Participant'], ['artist', 'Автор', 'Author'], ['curator', 'Куратор', 'Curator'], ['facilitator', 'Фасилитатор', 'Facilitator']];
