@@ -107,3 +107,46 @@ test('лимиты: с одного адреса не больше 5 отзыв�
   assert.deepEqual(more, [201, 201, 201, 201, 201, 429, 429]); // 5 об одной дате + 5 о проекте = 10 в час
   limits.reset();
 });
+
+test('«Отзывы»: публичны только отзывы с разрешением участника и после публикации администратором', async () => {
+  limits.reset();
+  const priv = await call('POST', '/api/site-feedback', { text: 'Только для администратора', name: 'Тайный' }, { visitor: 'p'.repeat(20) });
+  const pub = await call('POST', '/api/site-feedback', { text: 'Можно показать всем', name: 'Открытая', publicOk: true }, { visitor: 'p'.repeat(20) });
+  const noName = await call('POST', '/api/site-feedback', { text: 'Без имени, но можно', publicOk: true }, { visitor: 'p'.repeat(20) });
+  const strOk = await call('POST', '/api/site-feedback', { text: 'publicOk строкой', publicOk: 'true' }, { visitor: 'p'.repeat(20) });
+  // отзыв о встрече разрешения не получает (публичный раздел — о проекте)
+  const meet = await call('POST', '/api/site-feedback', { dateId: pastDate, text: 'О встрече', publicOk: true }, { visitor: 'p'.repeat(20) });
+  for (const r of [priv, pub, noName, strOk, meet]) assert.equal(r.status, 201, JSON.stringify(r.json));
+  // до публикации публичный список пуст, администратор видит все и признак разрешения
+  assert.deepEqual((await call('GET', '/api/site-feedback/public')).json.items, []);
+  const ap = (await call('GET', '/api/admin/site-feedback?kind=project', null, { cookie: admin })).json.items;
+  const by = (id) => ap.find((x) => x.id === id);
+  assert.equal(by(priv.json.id).publicOk, false); assert.equal(by(pub.json.id).publicOk, true); assert.equal(by(strOk.json.id).publicOk, false);
+  assert.equal(by(pub.json.id).publishedAt, null);
+  const am = (await call('GET', '/api/admin/site-feedback?kind=meeting', null, { cookie: admin })).json.items;
+  assert.equal(am.find((x) => x.id === meet.json.id).publicOk, false);
+  // публикация: без разрешения — нельзя; не администратору — нельзя; о встрече — not_found; формат id — строго
+  assert.equal((await call('POST', `/api/admin/site-feedback/${priv.json.id}/publish`, { on: true }, { cookie: admin })).json.error, 'site_feedback_private');
+  assert.ok((await call('POST', `/api/admin/site-feedback/${pub.json.id}/publish`, { on: true }, { cookie: fac1.cookie })).status >= 401);
+  assert.ok((await call('POST', `/api/admin/site-feedback/${pub.json.id}/publish`, { on: true })).status >= 401);
+  assert.equal((await call('POST', `/api/admin/site-feedback/${meet.json.id}/publish`, { on: true }, { cookie: admin })).status, 404);
+  assert.equal((await call('POST', '/api/admin/site-feedback/12abc/publish', { on: true }, { cookie: admin })).status, 404);
+  // старый отзыв (до разрешения) — публикация недоступна
+  const old = db.prepare('SELECT id FROM site_feedback WHERE kind = ? AND text = ?').get('project', 'Хороший проект').id;
+  assert.equal((await call('POST', `/api/admin/site-feedback/${old}/publish`, { on: true }, { cookie: admin })).json.error, 'site_feedback_private');
+  // публикуем два разрешённых
+  for (const id of [pub.json.id, noName.json.id]) {
+    const r = await call('POST', `/api/admin/site-feedback/${id}/publish`, { on: true }, { cookie: admin });
+    assert.equal(r.status, 200, JSON.stringify(r.json)); assert.ok(r.json.publishedAt);
+  }
+  const list = (await call('GET', '/api/site-feedback/public')).json.items;
+  assert.deepEqual(list.map((x) => x.text).sort(), ['Без имени, но можно', 'Можно показать всем']);
+  assert.equal(list.find((x) => x.text === 'Можно показать всем').name, 'Открытая');
+  assert.equal(list.find((x) => x.text === 'Без имени, но можно').name, '');
+  assert.deepEqual(Object.keys(list[0]).sort(), ['id', 'name', 'publishedAt', 'text'], 'наружу — только нужные поля');
+  assert.ok(by(pub.json.id) && (await call('GET', '/api/admin/site-feedback?kind=project', null, { cookie: admin })).json.items.find((x) => x.id === pub.json.id).publishedAt);
+  // снять с публикации
+  await call('POST', `/api/admin/site-feedback/${noName.json.id}/publish`, { on: false }, { cookie: admin });
+  assert.deepEqual((await call('GET', '/api/site-feedback/public')).json.items.map((x) => x.text), ['Можно показать всем']);
+  limits.reset();
+});

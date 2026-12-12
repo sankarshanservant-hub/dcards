@@ -36,7 +36,11 @@ let renderedSearch = '';
 // Экраны, которые строятся по параметрам адреса (выбор игры в каталоге: /group?f=…, /group/online?g=…): «Назад» и «Вперёд»
 // браузера меняют только параметры — экран перерисовывается по адресу (аудит 09.12.2026). Другие экраны с параметрами
 // (вкладки встреч и т. п.) обрабатывают «Назад» сами.
-const SEARCH_DRIVEN = /^\/group(\/online)?\/?$/;
+// 12.12.2026 (UX-аудит, п. 1): так же — «Мои подборки» (?c= — подборка или «Избранное») и «Мои образы» (?i= — образ): верхняя
+// стрелка «Назад» возвращает по истории на тот же путь без параметра, и экран раньше оставался прежним.
+const SEARCH_DRIVEN = /^\/(group(\/online)?|me\/collections|me\/images)\/?$/;
+// параметр просмотра карты (?card=) ставит и снимает сам просмотр — экран под ним не перерисовываем
+const viewSearch = (s) => { const q = new URLSearchParams(s); q.delete('card'); const t = q.toString(); return t ? '?' + t : ''; };
 
 // ---------- маршруты ----------
 const routes = [
@@ -102,7 +106,8 @@ const routes = [
   [/^\/group\/solo\/eagle\/?$/, solo.eagle],
   [/^\/e\/([A-Za-z0-9_-]{22,40})\/?$/, solo.eagleX],
   [/^\/group\/solo\/imagine\/?$/, solo.imagine],
-  [/^\/feedback\/?$/, (ctx) => sfb.page(ctx, null)],
+  [/^\/feedback\/?$/, sfb.list],
+  [/^\/feedback\/new\/?$/, (ctx) => sfb.page(ctx, null)],
   [/^\/feedback\/m\/(\d{1,9})\/?$/, (ctx, id) => sfb.page(ctx, Number(id))],
   [/^\/about\/?$/, pub.about],
   [/^\/about\/flow\/?$/, pub.aboutFlow],
@@ -145,6 +150,7 @@ const PARENTS = [
   [/^\/me\/(exchanges|collections)/, '/me', 'Профиль', 'Profile'],
   [/^\/cards\//, '/library', 'Галерея', 'Gallery'],
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
+  [/^\/feedback\/new/, '/feedback', 'Отзывы', 'Feedback'],
   [/^\/admin\/messages\/\d/, '/admin/messages', 'Сообщения', 'Messages'],
   [/^\/admin\/./, '/admin', 'Кабинет администратора', 'Admin space'],
   [/^\/me\/messages/, '/me', 'Профиль', 'Profile'],
@@ -253,7 +259,7 @@ document.addEventListener('click', (e) => {
 });
 window.addEventListener('popstate', () => {
   handleViewerPopState();
-  if (location.pathname !== renderedPath || (location.search !== renderedSearch && SEARCH_DRIVEN.test(appPath()))) {
+  if (location.pathname !== renderedPath || (viewSearch(location.search) !== viewSearch(renderedSearch) && SEARCH_DRIVEN.test(appPath()))) {
     const sy = history.state && history.state.scroll;
     render().then(() => { if (typeof sy === 'number') requestAnimationFrame(() => window.scrollTo(0, sy)); });
   }
@@ -414,7 +420,7 @@ function openMenu() {
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
-    ${mi('/feedback', ic.chat, 'Оставить отзыв', 'Leave feedback')}
+    ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}

@@ -187,7 +187,7 @@ const SECTIONS = {
     if (uid) await msgs.adminThread(ctx, sec, uid); else await msgs.adminList(ctx, sec);
     fillBadges(ctx.main);
   },
-  // Отзывы о проекте и о прошедших встречах (12.12.2026): закрытые, только текст; публикации пока нет.
+  // Отзывы о проекте и о прошедших встречах (12.12.2026). Отзыв о проекте с разрешением участника можно опубликовать в «Отзывы» (/feedback).
   async feedback(ctx) {
     let kind = new URLSearchParams(location.search).get('kind') === 'meeting' ? 'meeting' : 'project';
     const sec = shell(ctx, 'feedback', tt('Отзывы', 'Feedback'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
@@ -195,11 +195,20 @@ const SECTIONS = {
       const d = await api('/api/admin/site-feedback?kind=' + kind); if (!ctx.alive()) return;
       const tab = (k, ru, en) => `<button class="chip ${kind === k ? 'on' : ''}" type="button" data-kind="${k}" aria-pressed="${kind === k}">${esc(tt(ru, en))} · ${d.counts[k]}</button>`;
       sec.innerHTML = `<div class="chips" role="group" aria-label="${esc(tt('Какие отзывы', 'Which feedback'))}">${tab('project', 'О проекте', 'About the project')}${tab('meeting', 'О встречах', 'About meetings')}</div>
-        <p class="small muted">${esc(kind === 'meeting' ? tt('Отзывы о встрече видят её фасилитатор и администратор.', 'Meeting feedback is seen by its facilitator and the administrator.') : tt('Отзывы о проекте видит только администратор. Пункт «Оставить отзыв» — в главном меню.', 'Project feedback is seen only by the administrator. “Leave feedback” is in the main menu.'))}</p>
+        <p class="small muted">${esc(kind === 'meeting' ? tt('Отзывы о встрече видят её фасилитатор и администратор.', 'Meeting feedback is seen by its facilitator and the administrator.') : tt('Отзывы о проекте приходят из раздела «Отзывы» (главное меню). Опубликовать можно только отзыв, для которого участник дал разрешение.', 'Project feedback comes from the “Feedback” section (main menu). Only feedback the participant allowed to be made public can be published.'))}</p>
         ${d.items.length ? `<div class="list adm-rows sf-admin">${d.items.map((x) => `<div class="item" style="align-items:flex-start"><span class="body">
           <b>${esc(x.name || tt('Без имени', 'No name'))} ${demoPill(x.isDemo)}</b>
           <span class="small">${esc(fmtDate(x.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))}${x.dateId ? ` · <a href="${u('/m/' + x.dateId)}">${esc(x.meetingTitle || '')}</a>` : ''}</span>
-          <p class="sf-text">${esc(x.text)}</p></span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
+          <p class="sf-text">${esc(x.text)}</p>
+          ${x.kind === 'project' ? `<span class="row sf-pubrow" style="gap:8px;flex-wrap:wrap;align-items:center">${x.publishedAt
+            ? `<span class="pill yellow">${esc(tt('Опубликован', 'Published'))}</span><button class="linkbtn small" type="button" data-sfpub="${x.id}" data-on="0">${esc(tt('Снять с публикации', 'Unpublish'))}</button>`
+            : x.publicOk ? `<span class="pill">${esc(tt('Участник разрешил публикацию', 'Participant allowed publishing'))}</span><button class="btn sm yellow" type="button" data-sfpub="${x.id}" data-on="1">${esc(tt('Опубликовать', 'Publish'))}</button>`
+              : `<span class="small muted">${esc(tt('Без разрешения на публикацию — виден только администратору', 'No permission to publish — visible to the administrator only'))}</span>`}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
+      sec.querySelectorAll('[data-sfpub]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true; const on = b.dataset.on === '1';
+        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); toast(on ? tt('Отзыв опубликован', 'Feedback published') : tt('Снят с публикации', 'Unpublished')); await load(); }
+        catch (x) { b.disabled = false; toast(errorText(x)); }
+      }));
       sec.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
         kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => toast(errorText(e)));
       }));
@@ -421,11 +430,11 @@ const SECTIONS = {
       const k = sortSel.value;
       sorted = [...cards].sort((a, b) => (k === 'popular' ? b.selections - a.selections || a.number - b.number : k === 'rate' ? rate(b) - rate(a) || b.selections - a.selections : a.number - b.number));
       sec.querySelector('#rows').innerHTML = sorted.map((c, i) => `<div class="item" style="align-items:flex-start;${c.status === 'removed' ? 'opacity:.7' : ''}">
-        ${c.purged ? `<span class="thumb" aria-hidden="true"></span>` : `<button class="thumb" type="button" data-i="${i}" style="border:0;padding:0;cursor:zoom-in"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>`}
+        ${c.purged ? `<span class="thumb" aria-hidden="true"></span>` : `<button class="thumb" type="button" data-i="${i}" aria-label="${esc(tt(`Открыть карту ${c.code}`, `Open card ${c.code}`))}" style="border:0;padding:0;cursor:zoom-in"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>`}
         <span class="body"><b>${esc(c.code)} ${demoPill(c.isDemo)} ${c.status === 'removed' ? `<span class="pill red">${esc(tt('снята', 'removed'))}${c.removedBy ? ' · ' + esc(c.removedBy) : ''}</span>` : ''}</b>
-          <input type="text" value="${esc(c.author)}" data-author="${esc(c.code)}" placeholder="${esc(tt('Автор не указан', 'No author'))}" style="min-height:38px;padding:6px 10px;max-width:320px">
+          <input type="text" value="${esc(c.author)}" data-author="${esc(c.code)}" aria-label="${esc(tt(`Автор карты ${c.code}`, `Author of card ${c.code}`))}" placeholder="${esc(tt('Автор не указан', 'No author'))}" style="min-height:38px;padding:6px 10px;max-width:320px">
           <span class="small">${esc(tt(`выбрали ${c.selections} · предложена ${c.offers}`, `chosen ${c.selections} · offered ${c.offers}`))}${c.offers ? ` · ${Math.round(rate(c) * 100)}%` : ''}${c.testSelections ? ` · +${c.testSelections} ${esc(tt('в тестовых', 'in test'))}` : ''} · ${esc(tt('в подборках', 'in selections'))}: ${c.inCollections} · ${esc(tt('сообщений', 'messages'))}: ${c.comments}</span>
-          <span class="row" style="gap:8px"><select data-print="${esc(c.code)}" style="min-height:36px;padding:4px 8px;max-width:240px">${Object.entries(PRINT).map(([v, l]) => `<option value="${v}" ${c.printPermission === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <span class="row" style="gap:8px"><select data-print="${esc(c.code)}" aria-label="${esc(tt(`Разрешение на печать для ${c.code}`, `Print permission for ${c.code}`))}" style="min-height:36px;padding:4px 8px;max-width:240px">${Object.entries(PRINT).map(([v, l]) => `<option value="${v}" ${c.printPermission === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
           ${!c.purged ? `<button class="linkbtn danger" type="button" data-exclude="${esc(c.code)}">${esc(tt('Исключить окончательно', 'Exclude permanently'))}</button>` : `<span class="small muted">${esc(tt('удалена окончательно', 'removed permanently'))}</span>`}
           ${c.purged ? '' : c.status === 'removed' ? `<button class="linkbtn" type="button" data-restore="${esc(c.code)}">${esc(tt('Вернуть в библиотеку', 'Restore'))}</button>` : `<button class="linkbtn danger" type="button" data-remove="${esc(c.code)}">${esc(tt('Снять с публикации', 'Remove'))}</button>`}</span></span></div>`).join('');
     };

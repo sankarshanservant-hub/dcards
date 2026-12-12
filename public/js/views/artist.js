@@ -31,7 +31,7 @@ function workCard(w) {
       ${returned ? `<form class="work-fix" data-fix="${w.id}">
         <label class="field small">${esc(tt('Что исправлено (по желанию)', 'What was fixed (optional)'))}<input type="text" name="note" maxlength="300"></label>
         ${termsEd ? miniHtml(termsEd, `fixterms-${w.id}`) : ''}
-        <div class="row"><label class="btn yellow sm">${ic.plus} ${esc(tt('Загрузить новую версию', 'Upload a new version'))}<input type="file" name="image" accept="image/jpeg,image/png" hidden></label></div>
+        <div class="row"><label class="btn yellow sm sb-pick">${ic.plus} ${esc(tt('Загрузить новую версию', 'Upload a new version'))}<input type="file" name="image" accept="image/jpeg,image/png" class="sr-only" aria-label="${esc(tt(`Загрузить новую версию работы №${w.id}`, `Upload a new version of work #${w.id}`))}"></label></div>
       </form>` : ''}
       ${canWithdraw ? `<button class="linkbtn small" type="button" data-wwithdraw="${w.id}" style="justify-self:start">${esc(tt('Снять с рассмотрения', 'Withdraw from review'))}</button>` : ''}</div></div>`;
 }
@@ -67,9 +67,9 @@ export async function cabinet(ctx) {
       ${data.cards.length ? `<h2 style="margin:10px 0 0">${esc(tt('В галерее', 'In the gallery'))} <span class="muted" style="font-size:1rem">· ${data.cards.filter((c) => c.status === 'published').length}</span></h2>` : ''}
       <div class="my-cards" id="mycards">${data.cards.length ? data.cards.map((c) => `<article class="my-card" data-card="${esc(c.code)}">
           <div class="mc-head"><b>${esc(c.code)}</b> · <span>${c.status === 'published' ? esc(tt('В галерее', 'In the gallery')) : esc(tt('Снята с сайта', 'Removed from the site'))}</span>${c.pendingReplacement ? `<span class="small muted"> · ${esc(tt('новая версия на рассмотрении', 'new version in review'))}</span>` : ''}</div>
-          <div class="mc-img"><img src="${esc(c.thumb)}" alt="${esc(c.code)}" loading="lazy"></div>
+          ${c.status === 'published' && c.full ? `<button class="mc-img mc-zoom" type="button" data-view-card="${esc(c.code)}" aria-label="${esc(tt(`Посмотреть карту ${c.code}`, `View card ${c.code}`))}"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>` : `<div class="mc-img"><img src="${esc(c.thumb)}" alt="${esc(c.code)}" loading="lazy"></div>`}
           ${c.status === 'published' ? `<p class="small muted" style="margin:0">${esc(tt('Выбрали для разговора', 'Chosen for a conversation'))}: <b>${c.selectedCount || 0}</b></p>` : ''}
-          ${c.status === 'published' ? `<div class="mc-actions"><label class="btn sm">${esc(tt('Новая версия', 'New version'))}<input type="file" accept="image/jpeg,image/png" data-replace="${esc(c.code)}" hidden></label>
+          ${c.status === 'published' ? `<div class="mc-actions"><button class="btn sm" type="button" data-replace-pick="${esc(c.code)}" aria-label="${esc(tt(`Новая версия карты ${c.code}`, `New version of card ${c.code}`))}">${esc(tt('Новая версия', 'New version'))}</button><input type="file" accept="image/jpeg,image/png" data-replace="${esc(c.code)}" hidden tabindex="-1">
             <button class="linkbtn mc-remove" type="button" data-withdraw="${esc(c.code)}">${esc(tt('Убрать', 'Remove'))}</button></div>` : ''}
           ${c.status === 'published' && (c.oldVersions || []).length ? `<div class="mc-vers small"><span class="muted">${esc(tt(`Сейчас в галерее: ${c.version}. Прежние версии:`, `In the gallery now: ${c.version}. Earlier versions:`))}</span>
             ${c.oldVersions.map((v) => (v.revoked ? `<span class="muted">${esc(v.label)} — ${esc(tt('разрешение отозвано', 'permission withdrawn'))}</span>` : `<button class="linkbtn small" type="button" data-revoke="${esc(c.code)}" data-vid="${v.id}" data-vl="${esc(v.label)}">${esc(tt(`Отозвать разрешение на ${v.label}`, `Withdraw permission for ${v.label}`))}</button>`)).join(' ')}</div>` : ''}
@@ -109,6 +109,12 @@ export async function cabinet(ctx) {
     catch (x) { toast(errorText(x)); f.querySelector('label.btn').classList.remove('busy'); f.image.value = ''; }
   }));
   ctx.main.querySelector('#mycards').addEventListener('click', (e) => {
+    // 12.12.2026 (UX-аудит): «Новая версия» — кнопка (фокус с клавиатуры, имя с номером карты); выбор файла — прежний обработчик change
+    const rp = e.target.closest('[data-replace-pick]');
+    if (rp) { const inp = rp.parentElement.querySelector('[data-replace]'); if (inp) inp.click(); return; }
+    // улучшение 12.12.2026: миниатюра опубликованной карты — просмотр действующей версии; закрыли — фокус и прокрутка на месте
+    const vc = e.target.closest('[data-view-card]');
+    if (vc) { const c = data.cards.find((x) => x.code === vc.dataset.viewCard); if (c) openViewer({ cards: [{ code: c.code, thumb: c.thumb, full: c.full, width: c.width, height: c.height }], index: 0, mode: 'admin' }); return; }
     const w = e.target.closest('[data-withdraw]'); if (!w) return;
     const code = w.dataset.withdraw; // номер — именно той карты, на которой нажали
     const slot = w.closest('.my-card').querySelector('.mc-ask');
@@ -134,7 +140,7 @@ export async function cabinet(ctx) {
       ${termsEd ? miniHtml(termsEd, 'rterms') : `<label class="check"><input type="checkbox" id="rterms"> <span>${esc(tt('Я принимаю условия публикации', 'I accept the publication terms'))} (<a href="${u('/terms')}" target="_blank">${esc(tt('условия', 'terms'))}</a>)</span></label>`}
       <div class="row"><button class="btn dark" type="button" data-send>${esc(tt('Отправить на рассмотрение', 'Send for review'))}</button><button class="linkbtn" type="button" data-no>${esc(tt('Отмена', 'Cancel'))}</button></div></div>`;
     ask.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    ask.querySelector('[data-no]').onclick = () => { ask.innerHTML = ''; inp.value = ''; };
+    ask.querySelector('[data-no]').onclick = () => { ask.innerHTML = ''; inp.value = ''; const b = ctx.main.querySelector(`[data-replace-pick="${code}"]`); if (b) b.focus(); };
     ask.querySelector('[data-send]').onclick = async () => {
       const fd = new FormData();
       fd.append('image', picked); fd.append('note', ask.querySelector('#rnote').value);

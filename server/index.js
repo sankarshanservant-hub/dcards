@@ -396,8 +396,10 @@ r.post('/api/site-feedback', siteFeedbackQuota, (req, res) => {
   if (typeof b.text !== 'string' || (b.name != null && typeof b.name !== 'string')) return bad(res, 'site_feedback_empty');
   const d = feedbackDateId(b.dateId);
   if (d === -1 || d === 0) return bad(res, 'not_found', 404);
-  out(res, siteReviews.submit({ user: req.user, visitor: req.visitor, showDemo: req.showDemo }, { dateId: d, name: b.name, text: b.text }), 201);
+  out(res, siteReviews.submit({ user: req.user, visitor: req.visitor, showDemo: req.showDemo }, { dateId: d, name: b.name, text: b.text, publicOk: b.publicOk === true }), 201);
 });
+// Раздел «Отзывы»: опубликованные администратором отзывы с разрешением участника (читать можно без входа)
+r.get('/api/site-feedback/public', (req, res) => res.json({ items: siteReviews.publicList(req.showDemo) }));
 const subWho = (req, res) => { if (!req.user && !req.visitor) { bad(res, 'bad_visitor'); return false; } return true; };
 r.get('/api/meeting-subs', (req, res) => res.json({ subs: msubs.list(req.user, req.visitor) }));
 r.post('/api/meeting-subs', subQuota, (req, res) => { if (subWho(req, res)) out(res, msubs.create(req.user, req.visitor, req.body || {}), 201); });
@@ -1075,6 +1077,7 @@ admin.get('/overview', (req, res) => {
   });
 });
 admin.get('/site-feedback', (req, res) => res.json(siteReviews.adminList(String(req.query.kind || ''), req.showDemo || !!req.user.is_demo)));
+admin.post('/site-feedback/:id/publish', (req, res) => out(res, siteReviews.setPublished(req.user, idOf(req.params.id), (req.body || {}).on !== false, req.showDemo || !!req.user.is_demo)));
 admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
 admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
 // «Требует внимания»: только то, что ждёт решения администратора, — счётчики для стартового экрана и меню разделов.

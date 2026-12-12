@@ -75,8 +75,8 @@ export async function review(ctx, id) {
     ${compareA ? `<div class="seg ba-toggle" role="group" aria-label="${esc(tt('Сравнение версий', 'Compare versions'))}">
         <button type="button" class="on" data-ba="a" aria-pressed="true">${esc(tt('Было', 'Before'))}</button><button type="button" data-ba="b" aria-pressed="false">${esc(tt('Стало', 'After'))}</button></div>` : ''}
     <div class="compare same-scale cur-cmp ${compareA ? 'pair show-a' : ''}" id="cmp">
-      ${compareA ? `<figure class="ba-a"><div class="frame"><img src="${esc(compareA.full)}" data-full="${esc(compareA.full)}" data-w="${compareA.width}" data-h="${compareA.height}" alt="${esc(compareA.label)}"></div><figcaption><b>${esc(tt('Было', 'Before'))}:</b> ${esc(compareA.label)}</figcaption></figure>` : ''}
-      <figure class="ba-b"><div class="frame"><img src="${esc(cur.full)}" data-full="${esc(cur.full)}" data-w="${cur.width}" data-h="${cur.height}" alt=""></div><figcaption>${compareA ? `<b>${esc(tt('Стало', 'After'))}:</b> ` : ''}${esc(tt(`Новая версия (${cur.n})`, `New version (${cur.n})`))}${cur.note ? ' · ' + esc(cur.note) : ''}</figcaption></figure>
+      ${compareA ? `<figure class="ba-a"><div class="frame"><img src="${esc(compareA.full)}" data-full="${esc(compareA.full)}" data-w="${compareA.width}" data-h="${compareA.height}" alt="" role="button" tabindex="0" aria-label="${esc(tt(`Увеличить: ${compareA.label}`, `Enlarge: ${compareA.label}`))}"></div><figcaption><b>${esc(tt('Было', 'Before'))}:</b> ${esc(compareA.label)}</figcaption></figure>` : ''}
+      <figure class="ba-b"><div class="frame"><img src="${esc(cur.full)}" data-full="${esc(cur.full)}" data-w="${cur.width}" data-h="${cur.height}" alt="" role="button" tabindex="0" aria-label="${esc(tt(`Увеличить работу №${w.id}, версия ${cur.n}`, `Enlarge work No. ${w.id}, version ${cur.n}`))}"></div><figcaption>${compareA ? `<b>${esc(tt('Стало', 'After'))}:</b> ` : ''}${esc(tt(`Новая версия (${cur.n})`, `New version (${cur.n})`))}${cur.note ? ' · ' + esc(cur.note) : ''}</figcaption></figure>
     </div>
     <p class="cur-crit-link" style="margin:0"><a href="${u('/artist/guide/criteria')}">${esc(tt('Критерии отбора', 'Selection criteria'))}</a></p>
     </div><div class="decide stack">
@@ -121,7 +121,7 @@ export async function review(ctx, id) {
     cmp.classList.toggle('show-a', b.dataset.ba === 'a'); cmp.classList.toggle('show-b', b.dataset.ba === 'b');
     ctx.main.querySelectorAll('[data-ba]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
   }));
-  ctx.main.querySelectorAll('.compare img').forEach((img) => img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' })));
+  ctx.main.querySelectorAll('.compare img').forEach(zoomable);
   wireReview(ctx, w);
   const df = ctx.main.querySelector('#df');
   if (!df) return;
@@ -200,7 +200,7 @@ function reviewBlock(w, R) {
     <p style="margin:0;white-space:pre-wrap">${esc(r.authorText)}</p>${rui.filesHtml(r.files)}
     <div class="small"><b>${esc(tt(...(RV_DEC[r.decision.action] || ['Решение', 'Decision'])))}</b> · ${esc(r.originalCurator)} · ${esc(tt('версия', 'version'))} ${r.versionN}</div>
     ${rui.reasonsHtml(asList(r.decision.reasons))}${rui.detailsHtml(r.decision.details)}${r.decision.comment ? `<p class="small" style="margin:0">${esc(r.decision.comment)}</p>` : ''}
-    ${r.version && r.version.thumb ? `<figure class="rv-ver"><img src="${esc(r.version.thumb)}" data-full="${esc(r.version.full)}" data-w="${r.version.width}" data-h="${r.version.height}" alt=""><figcaption class="small muted">${esc(tt(`Голосование — по версии ${r.versionN}`, `Voting is on version ${r.versionN}`))}</figcaption></figure>` : ''}
+    ${r.version && r.version.thumb ? `<figure class="rv-ver"><img src="${esc(r.version.thumb)}" data-full="${esc(r.version.full)}" data-w="${r.version.width}" data-h="${r.version.height}" alt="" role="button" tabindex="0" aria-label="${esc(tt(`Увеличить работу №${w.id}, версия ${r.versionN}`, `Enlarge work No. ${w.id}, version ${r.versionN}`))}"><figcaption class="small muted">${esc(tt(`Голосование — по версии ${r.versionN}`, `Voting is on version ${r.versionN}`))}</figcaption></figure>` : ''}
     <p class="small" style="margin:0">${tally} · ${esc(tt(`могут голосовать: ${r.eligible}`, `eligible: ${r.eligible}`))}</p>
     <p class="small muted" style="margin:0">${esc(r.rules.auto ? tt(`Итог — по большинству, когда проголосуют ${r.rules.threshold}; без большинства решает администратор.`, `The outcome is by majority once ${r.rules.threshold} have voted; without a majority the administrator decides.`) : tt('Правила завершения ещё не утверждены: голоса видит администратор и выносит итог.', 'The completion rules are not approved yet: the administrator sees the votes and decides.'))}</p>
     ${r.votes.length ? `<ul class="rv-votes small">${r.votes.map((v) => `<li><b>${esc(v.curator)}</b> — ${esc(tt(...RV_VOTE[v.vote]))}${v.reasons.length ? ` (${v.reasons.join(', ')})` : ''}${v.comment ? `: ${esc(v.comment)}` : ''}</li>`).join('')}</ul>` : ''}
@@ -216,10 +216,17 @@ function reviewBlock(w, R) {
     ${w.artistId !== session.user.id ? `<form class="row" id="rvn" style="gap:8px"><input type="text" name="text" maxlength="2000" placeholder="${esc(r.isOriginal ? tt('Пояснить своё решение', 'Explain your decision') : tt('Пояснение для коллег', 'A note for colleagues'))}" style="flex:1;min-width:0"><button class="btn light sm" type="submit">${esc(tt('Добавить', 'Add'))}</button></form>` : ''}
   </section>`;
 }
+// 12.12.2026 (UX-аудит): иллюстрация работы — действие «Увеличить…» для мыши, Enter и пробела; просмотрщик тот же,
+// после закрытия фокус возвращается на изображение (openViewer запоминает активный элемент)
+function zoomable(img) {
+  const open = () => { img.focus({ preventScroll: true }); openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' }); };
+  img.addEventListener('click', open);
+  img.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+}
 function wireReview(ctx, w) {
   const r = w.review; if (!r) return;
   const img = ctx.main.querySelector('.rv-ver img');
-  if (img) img.addEventListener('click', () => openViewer({ cards: [{ code: '', thumb: img.src, full: img.dataset.full, width: +img.dataset.w, height: +img.dataset.h }], index: 0, mode: 'admin' }));
+  if (img) zoomable(img);
   const f = ctx.main.querySelector('#rvf');
   if (f) {
     const sync = () => { const v = (f.querySelector('input[name=rvv]:checked') || {}).value; f.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); f.querySelector('#rvr').hidden = !v || v === 'accept'; const rt = f.querySelector('#rvrt'); if (rt) rt.hidden = v !== 'accept'; };
