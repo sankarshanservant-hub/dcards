@@ -11,9 +11,44 @@ const STATUS = {
 };
 
 /** Начать встречу по подборке (или открыть уже идущую) и перейти к пульту. */
-export async function startFor(ctx, collectionId) {
-  try { const r = await api('/api/fac/live', { method: 'POST', body: { collectionId } }); ctx.navigate('/facilitator/live/' + r.id); }
-  catch (x) { toast(errorText(x)); }
+/** «Начать встречу»: инструмент проведения с этой подборкой. Из подборки — без публичной встречи; meetingDateId — своя опубликованная
+ *  встреча (/m/<id>). Первый экран инструмента — «Сбор группы»: QR и ссылка для участников. Ошибка — строкой в errEl, не всплывашкой. */
+export async function startFor(ctx, collectionId, { meetingDateId = null, errEl = null } = {}) {
+  if (errEl) errEl.textContent = '';
+  try {
+    const r = await api('/api/fac/live', { method: 'POST', body: meetingDateId ? { collectionId, meetingDateId } : { collectionId } });
+    ctx.navigate('/facilitator/live/' + r.id);
+  } catch (x) { if (errEl) errEl.textContent = errorText(x); else throw x; }
+}
+
+/** Блок «Начать встречу» на странице своей опубликованной встречи: кнопка → выбор своей подборки → инструмент проведения. */
+export function meetingLauncher(host, ctx, dateId) {
+  host.innerHTML = `<div class="card-ui flat stack" style="gap:10px"><h3 style="margin:0">${esc(tt('Провести встречу', 'Run the meeting'))}</h3>
+    <span class="small muted">${esc(tt('Карты — на телефонах участников: они подключаются по QR или ссылке.', 'Cards are on the participants’ phones: they join by QR or link.'))}</span>
+    <div class="row"><button class="btn yellow" type="button" data-launch>${ic.people} ${esc(tt('Начать встречу', 'Start the meeting'))}</button></div>
+    <div data-pick hidden></div><p class="form-error" data-lerr role="alert"></p></div>`;
+  const pick = host.querySelector('[data-pick]'); const err = host.querySelector('[data-lerr]');
+  const go = host.querySelector('[data-launch]');
+  go.addEventListener('click', async () => {
+    err.textContent = ''; go.disabled = true;
+    let cols;
+    try { cols = (await api('/api/collections')).collections.filter((c) => c.cardCount > 0); }
+    catch (x) { err.textContent = errorText(x); go.disabled = false; return; }
+    if (!ctx.alive()) return;
+    pick.hidden = false; go.closest('.row').hidden = true;
+    pick.innerHTML = cols.length
+      ? `<p class="small" style="margin:0 0 6px"><b>${esc(tt('Выберите подборку карт', 'Choose a card selection'))}</b></p>
+        <div class="stack" style="gap:6px">${cols.map((c) => `<button class="btn light wide" type="button" data-col="${c.id}" style="justify-content:space-between"><span>${esc(c.title)}</span><span class="small muted">${esc(tt(`карт: ${c.cardCount}`, `cards: ${c.cardCount}`))}</span></button>`).join('')}</div>
+        <button class="linkbtn small" type="button" data-cancel style="margin-top:6px">${esc(tt('Отмена', 'Cancel'))}</button>`
+      : `<p class="small muted" style="margin:0">${esc(tt('Пока нет подборок с картами.', 'No selections with cards yet.'))} <a href="${u('/facilitator/collections')}">${esc(tt('Подборки для встреч', 'Selections for meetings'))}</a></p>`;
+    pick.querySelectorAll('[data-col]').forEach((b) => b.addEventListener('click', async () => {
+      pick.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+      await startFor(ctx, Number(b.dataset.col), { meetingDateId: dateId, errEl: err });
+      if (ctx.alive()) pick.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+    }));
+    const c = pick.querySelector('[data-cancel]');
+    if (c) c.addEventListener('click', () => { pick.hidden = true; pick.innerHTML = ''; go.closest('.row').hidden = false; go.disabled = false; });
+  });
 }
 
 export async function panel(ctx, id) {
@@ -97,7 +132,7 @@ export async function panel(ctx, id) {
     const ended = p.status === 'ended';
     drawTabs();
     pb.innerHTML = `<div class="wrap page stack live-panel">
-      <div class="page-head"><p class="eyebrow">${esc(tt('Встреча по телефонам', 'Phone meeting'))} · ${esc(p.title)}</p>
+      <div class="page-head"><p class="eyebrow">${p.meeting ? `${esc(p.meeting.title)} · ${esc(tt('подборка', 'selection'))} «${esc(p.title)}»` : `${esc(tt('Встреча', 'Meeting'))} · ${esc(p.title)}`}</p>
         <h1>${esc(tt(...STATUS[p.status]))}${p.round && !ended ? ` · ${esc(tt(`раунд ${p.round}`, `round ${p.round}`))}` : ''}</h1></div>
       <div class="cols-2" style="align-items:start;gap:20px">
         <div class="stack">

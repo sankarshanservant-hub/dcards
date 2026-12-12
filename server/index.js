@@ -870,12 +870,23 @@ const feedbackUpload = multer({
 });
 const liveDevice = (req, res) => { const v = (req.body && req.body.deviceId) || req.query.device; if (typeof v !== 'string' || !VISITOR_RE.test(v)) { bad(res, 'bad_visitor'); return null; } return v; };
 const liveDone = (res, r) => { if (r && r.ok && r.sessionId) live.touch(r.sessionId); out(res, r); };
+// Начать встречу (12.12.2026): из подборки — { collectionId } (публичная встреча не создаётся); из своей опубликованной встречи —
+// { collectionId, meetingDateId } (дата со страницы /m/<id>). Чужая подборка или встреча — not_found, как несуществующая.
+const posId = (v) => (Number.isSafeInteger(v) && v > 0 ? v : typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) ? Number(v) : null);
 r.post('/api/fac/live', fac, (req, res) => {
-  const cid = Number((req.body || {}).collectionId);
-  const col = db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
-  if (!col) return bad(res, 'not_found', 404);
-  if (!ownsCollection(req, cid)) return bad(res, 'forbidden', 403);
-  const x = live.start(cid, req.user);
+  const body = req.body || {};
+  const cid = posId(body.collectionId);
+  const col = cid && db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
+  if (!col || !ownsCollection(req, cid)) return bad(res, 'not_found', 404);
+  let meeting = null;
+  if (body.meetingDateId != null) {
+    const did = posId(body.meetingDateId);
+    const m = did && db.prepare(`SELECT m.id, m.mode FROM meeting_dates d JOIN meetings m ON m.id = d.meeting_id
+      WHERE d.id = ? AND m.facilitator_id = ? AND m.status = 'published'`).get(did, req.user.id);
+    if (!m) return bad(res, 'not_found', 404);
+    meeting = { id: m.id, dateId: did, mode: m.mode };
+  }
+  const x = live.start(cid, req.user, meeting);
   if (x.ok && !x.existing) live.bus.emit('col' + col.slug); // открытые страницы QR узнают о новой встрече
   out(res, x, 201);
 });
