@@ -126,7 +126,10 @@ export async function library(ctx) {
     <div class="gallery-end"><a class="btn yellow big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
       <p class="muted small">${esc(tt('Предложить иллюстрацию, провести встречу, стать куратором', 'Suggest an illustration, host a meeting, become a curator'))}</p></div>
   </div>`;
-  const openAt = (i, startQuestions = null, transientQ = false) => openViewer({ cards, index: i, mode: 'library', startQuestions, transientQ });
+  // 12.12.2026 (UX-аудит): после листания Escape возвращает фокус к миниатюре той карты, что была открыта последней
+  const openAt = (i, startQuestions = null, transientQ = false) => { let cur = cards[i] && cards[i].code; openViewer({ cards, index: i, mode: 'library', startQuestions, transientQ,
+    onChange: (code) => { cur = code; },
+    onClose: () => { if (!ctx.alive()) return; const k = cards.findIndex((c) => c.code === cur); const t = k >= 0 && ctx.main.querySelector(`.tile[data-i="${k}"]`); if (t && document.activeElement !== t) { t.focus({ preventScroll: true }); t.scrollIntoView({ block: 'nearest' }); } } }); };
   const pc = ctx.main.querySelector('[data-pick-close]');
   if (pc) pc.addEventListener('click', () => {
     // подсказка исчезает без скачка: если она уже выше экрана, сдвигаем прокрутку на её высоту

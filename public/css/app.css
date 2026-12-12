@@ -2320,3 +2320,7 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .sf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .sf-list li { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: 10px; }
 .sf-list p, .sf-admin .sf-text { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* 12.12.2026 UX-аудит: клавиатура — миниатюра карты в кабинете автора, иллюстрация работы у куратора */
+button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom-in; }
+.compare img[role="button"]:focus-visible, .rv-ver img[role="button"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

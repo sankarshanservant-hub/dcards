@@ -352,6 +352,11 @@ export function openViewer(opts) {
   const guideText = (g) => esc(L(g.text)).replace(/\{([^}]+)\}/g, (m, w) => `<a href="#questions" class="q-link" data-q-open="${g.key}">${w}</a>`);
   function renderBottom() {
     if (!bottom) return;
+    // 12.12.2026 (UX-аудит): нижняя панель перерисовывается целиком (листание, подгрузка сведений) — кнопка, на которой был
+    // фокус («Следующая карта», сердце…), получает его снова, иначе фокус уходил на страницу за окном просмотра
+    const fa = document.activeElement;
+    const keep = fa && bottom.contains(fa) && /^(BUTTON|A)$/.test(fa.tagName) ? [...fa.attributes].find((a) => a.name.startsWith('data-')) : null;
+    const keepSel = keep ? `${fa.tagName.toLowerCase()}[${keep.name}${keep.value ? `="${CSS.escape(keep.value)}"` : ''}]` : null;
     const c = opts.cards[index];
     const info = detailsCache.get(c.code);
     if (!info) fetchDetails(c.code).then(() => { if (opts.cards[index].code === c.code) renderBottom(); }).catch(() => {});
@@ -408,6 +413,7 @@ export function openViewer(opts) {
     }
     syncNav();
     syncBottom();
+    if (keepSel && !bottom.contains(document.activeElement)) { const n = bottom.querySelector(keepSel); if (n && !n.hidden) n.focus({ preventScroll: true }); }
   }
   // Сердце: сразу «Избранное», затем — свои подборки (отметки, новая подборка). Убрать из избранного ≠ убрать из подборки.
   function favPanel(code) {
