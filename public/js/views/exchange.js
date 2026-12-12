@@ -2,6 +2,7 @@
 import { lang } from '../i18n.js';
 import { esc, tt, u, shareLink, api, errorText, toast, storage, fmtDate, cityCase, ruPlural } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
+import { howtoButton } from '../install.js';
 import { openViewer } from '../viewer.js';
 import { SLOGAN, sendButton, sendInvite, copyInvite, saveImage, sendStoryAsk } from '../share.js';
 import { pushSupport, enablePush, currentSubscription } from '../push.js';
@@ -317,7 +318,7 @@ function notifyHtml(on = null) {
   let inner;
   // гостю — одно приглашение войти (аудит 28.11, п. 14); после входа — обратно к этому обмену
   if (!session.user) inner = `<p class="vb-note">${esc(tt('Ответ друга появится здесь.', 'Your friend’s answer will appear here.'))} ${esc(tt('Войдите, чтобы видеть обмен на других устройствах и получать уведомления на телефон, если включите их.', 'Sign in to see the exchange on other devices and get phone notifications if you turn them on.'))}</p><a class="btn sm light" href="${u('/login?next=' + encodeURIComponent(location.pathname + location.search))}">${esc(tt('Войти', 'Sign in'))}</a>`;
-  else if (sup === 'ios-home') inner = `<p class="vb-note">${esc(tt('На iPhone уведомления работают, если добавить D-Cards на экран «Домой» (Поделиться → На экран «Домой») и открыть оттуда.', 'On iPhone, notifications work if you add D-Cards to the Home Screen (Share → Add to Home Screen) and open it from there.'))}</p>`;
+  else if (sup === 'ios-home') inner = `<p class="vb-note">${esc(tt('На iPhone уведомления работают, если добавить D-Cards на экран «Домой» (Поделиться → На экран «Домой») и открыть оттуда.', 'On iPhone, notifications work if you add D-Cards to the Home Screen (Share → Add to Home Screen) and open it from there.'))}</p>${howtoButton()}`;
   else if (sup === 'unsupported') return '';
   else if (sup === 'denied') inner = `<p class="vb-note">${esc(tt('Разрешите уведомления в настройках браузера или устройства.', 'Allow notifications in your browser or device settings.'))}</p>`;
   else inner = `<button class="btn sm light" type="button" data-notify-on>${ic.bell} ${esc(tt('Включить уведомления', 'Turn on notifications'))}</button>`;

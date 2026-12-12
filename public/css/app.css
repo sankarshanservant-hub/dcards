@@ -2340,3 +2340,17 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .sf-pub p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sf-pubrow { margin-top: 6px; }
 .sf-form .form-error:empty, .sf-form .field-error:empty { display: none; }
+
+/* «На экран телефона» — окно с видео (public/js/install.js, 12.12.2026) */
+.ins-overlay { position: fixed; inset: 0; z-index: 150; background: var(--overlay); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.ins-box { width: min(560px, 100%); max-height: calc(100dvh - 32px); overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 22px; padding: 18px; box-shadow: var(--shadow); }
+.ins-head { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
+.ins-head h2 { margin: 2px 0 0; font-size: 1.2rem; line-height: 1.25; }
+.ins-sub { margin: 6px 0 12px; font-size: .92rem; }
+.ins-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.ins-body { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ins-body video { width: 150px; aspect-ratio: 390 / 844; border-radius: 16px; background: #000; box-shadow: 0 0 0 2px var(--border-strong); object-fit: cover; }
+.ins-body ol { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; line-height: 1.4; }
+.ins-k { display: inline-block; min-width: 1.6em; padding: 0 5px; border: 1.5px solid var(--border-strong); border-radius: 7px; text-align: center; font-weight: 700; line-height: 1.35; }
+.ins-acts { justify-content: flex-end; margin-top: 16px; gap: 8px; }
+@media (max-width: 420px) { .ins-body { grid-template-columns: 118px minmax(0, 1fr); gap: 12px; } .ins-body video { width: 118px; } .ins-body ol { font-size: .92rem; } }
