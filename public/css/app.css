@@ -2325,3 +2325,6 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .pc-asnew { display: flex; justify-content: center; margin-top: -4px; }
 .pc-asnew .link-btn { min-height: 44px; padding: 8px 12px; }
 .pc-asnew .link-btn:disabled { opacity: .55; cursor: default; }
+/* 12.12.2026 UX-аудит: клавиатура — миниатюра карты в кабинете автора, иллюстрация работы у куратора */
+button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom-in; }
+.compare img[role="button"]:focus-visible, .rv-ver img[role="button"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
