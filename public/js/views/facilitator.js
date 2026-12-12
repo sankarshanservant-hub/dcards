@@ -7,6 +7,7 @@ import { openViewer, icons } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timeline, stepsBar, ic, showQr, refreshSession } from '../ui.js';
 import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
 import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
+import { tzOffset, zonedToDate, addWeeksLocal } from '../tz.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
 const tzCity = (tz) => String(tz).split('/').pop().replace(/_/g, ' ');
@@ -16,16 +17,8 @@ const TZ_RU = { 'Europe/Moscow': 'по Москве', 'Europe/Kaliningrad': 'п�
   'Asia/Tbilisi': 'по Тбилиси', 'Asia/Yerevan': 'по Еревану', 'Europe/Istanbul': 'по Стамбулу', 'Asia/Dubai': 'по Дубаю', 'Asia/Kolkata': 'по Индии', 'Asia/Bangkok': 'по Бангкоку', 'Asia/Makassar': 'по Бали',
   'Europe/Berlin': 'по Берлину', 'Europe/Paris': 'по Парижу', 'Europe/London': 'по Лондону', 'America/New_York': 'по Нью-Йорку', 'America/Los_Angeles': 'по Лос-Анджелесу', UTC: 'по UTC' };
 const COMMON_TZ = ['Europe/Moscow', 'Europe/Kaliningrad', 'Europe/Samara', 'Asia/Yekaterinburg', 'Asia/Novosibirsk', 'Asia/Vladivostok', 'Europe/Kyiv', 'Europe/Minsk', 'Asia/Almaty', 'Asia/Tbilisi', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Bangkok', 'Asia/Makassar', 'Europe/Berlin', 'Europe/London', 'America/New_York', 'UTC'];
-const tzOffset = (tz, at = new Date()) => { try { return (new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(at).find((x) => x.type === 'timeZoneName') || {}).value || ''; } catch { return ''; } };
-export const tzLabel = (tz, at) => { const o = tzOffset(tz, at); return tt(TZ_RU[tz] || `по поясу ${tzCity(tz)}`, `${tzCity(tz)} time`) + (o && tz !== 'UTC' ? ` (${o})` : ''); };
-/** Местное «ГГГГ-ММ-ДДTЧЧ:ММ» в поясе tz → момент времени (Date). */
-const zonedToDate = (local, tz) => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local || ''); if (!m) return null;
-  let t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
-  for (let i = 0; i < 2; i++) { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-    const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); t += Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - asUtc; }
-  return new Date(t);
-};
+// Смещение — на момент встречи at (UX-аудит 12.12.2026, п.5: летом Лондон GMT+1, а не «как сегодня»); без даты — только название.
+export const tzLabel = (tz, at) => { const o = at ? tzOffset(tz, at) : ''; return tt(TZ_RU[tz] || `по поясу ${tzCity(tz)}`, `${tzCity(tz)} time`) + (o && tz !== 'UTC' ? ` (${o})` : ''); };
 const CURRENCIES = ['RUB', 'USD', 'EUR', 'THB', 'INR', 'UAH', 'BYN', 'KZT', 'GEL', 'AMD', 'TRY', 'AED', 'VND', 'IDR', 'CNY', 'GBP', 'JPY', 'KRW', 'SGD', 'MYR', 'PLN', 'CZK', 'RSD'];
 // Валюта страны по умолчанию (подсказка для платной встречи).
 const CC_CURRENCY = { RU: 'RUB', US: 'USD', TH: 'THB', IN: 'INR', UA: 'UAH', BY: 'BYN', KZ: 'KZT', GE: 'GEL', AM: 'AMD', TR: 'TRY', AE: 'AED', VN: 'VND', ID: 'IDR', CN: 'CNY', GB: 'GBP', JP: 'JPY', KR: 'KRW', SG: 'SGD', MY: 'MYR', PL: 'PLN', CZ: 'CZK', RS: 'RSD', DE: 'EUR', FR: 'EUR', IT: 'EUR', ES: 'EUR', LV: 'EUR', LT: 'EUR', EE: 'EUR' };
@@ -228,6 +221,9 @@ export async function meetingEditor(ctx, id) {
   const platKnown = PLATFORMS.includes(v.platform);
   let tzList = []; try { tzList = Intl.supportedValuesOf('timeZone'); } catch { tzList = ['UTC', 'Europe/Moscow', 'Europe/Berlin', 'Europe/London', 'Asia/Bangkok', 'Asia/Almaty', 'America/New_York']; }
   const tz0 = online0 && v.timezone ? v.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // Подпись пояса в списке — со смещением на дату и время встречи в этом поясе; пока даты нет — только город.
+  const tzOptText = (z, local) => { const at = local && zonedToDate(local, z); const o = at ? tzOffset(z, at) : ''; return tzCity(z) + (at ? ' · ' + (o || 'GMT') : ''); };
+  const ref0 = m ? ((m.dates || []).find((d) => !d.past) || (m.dates || [])[0] || {}).localTime || '' : '';
   if (!tzList.includes(tz0)) tzList = [tz0, ...tzList];
   const whenBlock = `<fieldset class="fs fs-plain"><legend>${esc(tt('Когда', 'When'))}</legend>
       ${m ? '' : `${datePickerHtml('mf')}<span class="hint small muted" id="datehint"></span>
@@ -244,7 +240,7 @@ export async function meetingEditor(ctx, id) {
       <label class="field">${esc(tt('Платформа', 'Platform'))} *<select name="platformPick">${PLATFORMS.map((x) => `<option ${x === v.platform ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other" ${v.platform && !platKnown ? 'selected' : ''}>${esc(tt('Другая', 'Other'))}</option></select></label>
       <label class="field" id="plat-other" ${v.platform && !platKnown ? '' : 'hidden'}>${esc(tt('Название платформы', 'Platform name'))}<input type="text" name="platformOther" maxlength="80" value="${esc(platKnown ? '' : v.platform)}"></label>
       <label class="field">${esc(tt('Данные подключения', 'Joining details'))} <span class="hint">${esc(tt('ссылка, идентификатор, пароль — их увидят только записавшиеся', 'link, ID, password — only registered participants see them'))}</span><textarea name="joinInfo" maxlength="500" rows="3">${esc(v.joinInfo || '')}</textarea></label>
-      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(tzCity(z))} · ${esc(tzOffset(z) || 'GMT')}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></label>
+      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''} data-tz-common>${esc(tzOptText(z, ref0))}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></label>
       <span class="small muted">${esc(tt('Время встречи вводится в этом поясе. Участники увидят его и в своём поясе.', 'Enter the time in this zone. Participants will also see it in their own time zone.'))}</span></fieldset>
     ${whenBlock}
     <fieldset class="fs fs-plain" id="live-where" ${online0 ? 'hidden' : ''}><legend>${esc(tt('Где', 'Where'))}</legend>
@@ -323,7 +319,8 @@ export async function meetingEditor(ctx, id) {
       placeBox.innerHTML = `<span class="warn">${esc(tt('Не удалось определить город. Уточните название и страну или укажите ближайший крупный город.', 'Could not identify the city. Check the name and country, or enter the nearest large city.'))}</span>${options.length ? `<div class="chips">${options.map(optBtn).join('')}</div>` : ''}`;
     } else if (state === 'loading') placeBox.innerHTML = `<span class="muted small">${esc(tt('Определяем город…', 'Looking up the city…'))}</span>`;
     else placeBox.innerHTML = '';
-    if (dateHint) dateHint.textContent = isOnline() ? tt(`Время — ${tzLabel(mf.timezone.value)}`, `Time: ${tzLabel(mf.timezone.value)}`) : place ? enterTimeHint(place.city) : tt('Время — местное для города встречи (укажите его ниже)', 'Local time of the meeting city (enter it below)');
+    const atHint = isOnline() && mf.firstDate && zonedToDate(mf.firstDate.value, mf.timezone.value);
+    if (dateHint) dateHint.textContent = isOnline() ? tt(`Время — ${tzLabel(mf.timezone.value, atHint)}`, `Time: ${tzLabel(mf.timezone.value, atHint)}`) : place ? enterTimeHint(place.city) : tt('Время — местное для города встречи (укажите его ниже)', 'Local time of the meeting city (enter it below)');
     preview();
   };
   const syncMode = () => {
@@ -390,13 +387,26 @@ export async function meetingEditor(ctx, id) {
     if (!mf.firstDate) return;
     const box = ctx.main.querySelector('#tzprev');
     previewFor(box, mf.firstDate.value, isOnline() ? tt('онлайн', 'online') : place && place.city, repeatCount(mf));
+    // UX-аудит 12.12.2026, п.5: смещения в списке поясов и у поля времени — на дату и время встречи, а не на сегодня
+    mf.timezone.querySelectorAll('option[data-tz-common]').forEach((o) => { o.textContent = tzOptText(o.value, mf.firstDate.value); });
     // онлайн: время прописью в поясе встречи и пример, как его увидит участник из другого пояса (п.36)
     const at = isOnline() && zonedToDate(mf.firstDate.value, mf.timezone.value);
+    if (dateHint && isOnline()) dateHint.textContent = tt(`Время — ${tzLabel(mf.timezone.value, at)}`, `Time: ${tzLabel(mf.timezone.value, at)}`);
     if (at && box) {
       const tz = mf.timezone.value; const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const other = mine && mine !== tz ? mine : tz === 'Asia/Bangkok' ? 'Europe/Moscow' : 'Asia/Bangkok';
-      const day = (z) => fmtTz(at.toISOString(), z, { day: 'numeric', month: 'long' }); const hm2 = (z) => fmtTz(at.toISOString(), z, { hour: '2-digit', minute: '2-digit' });
-      box.insertAdjacentHTML('beforeend', `<p class="tz-check" style="margin:6px 0 0"><b>${esc(`${day(tz)}, ${hm2(tz)} ${tzLabel(tz, at)}`)}</b><br><span class="small muted">${esc(tt(`Участник из другого пояса (${tzCity(other)}, ${tzOffset(other, at) || 'GMT'}) увидит: ${day(other)}, ${hm2(other)} — время показывается в его поясе.`, `A participant on ${tzLabel(other, at)} will see: ${day(other)}, ${hm2(other)} — times are shown in their own zone.`))}</span></p>`);
+      const line = (when) => {
+        const day = (z) => fmtTz(when.toISOString(), z, { day: 'numeric', month: 'long' }); const hm2 = (z) => fmtTz(when.toISOString(), z, { hour: '2-digit', minute: '2-digit' });
+        return { mine: `${day(tz)}, ${hm2(tz)} ${tzLabel(tz, when)}`, theirs: `${day(other)}, ${hm2(other)}`, off: tzOffset(other, when) || 'GMT' };
+      };
+      const a = line(at);
+      box.insertAdjacentHTML('beforeend', `<p class="tz-check" style="margin:6px 0 0"><b>${esc(a.mine)}</b><br><span class="small muted">${esc(tt(`Участник из другого пояса (${tzCity(other)}, ${a.off}) увидит: ${a.theirs} — время показывается в его поясе.`, `A participant on ${tzLabel(other, at)} will see: ${a.theirs} — times are shown in their own zone.`))}</span></p>`);
+      // серия через перевод часов: у последней встречи свои смещения — показываем её так же, чтобы разница была видна
+      const n = repeatCount(mf); const lastAt = n > 1 && zonedToDate(addWeeksLocal(mf.firstDate.value, n - 1), tz);
+      if (lastAt && (tzOffset(tz, lastAt) !== tzOffset(tz, at) || tzOffset(other, lastAt) !== tzOffset(other, at))) {
+        const b = line(lastAt);
+        box.insertAdjacentHTML('beforeend', `<p class="tz-check" data-tz-last style="margin:6px 0 0"><span class="small">${esc(tt('Последняя встреча серии — после перевода часов:', 'The last meeting of the series — after a clock change:'))}</span><br><b>${esc(b.mine)}</b><br><span class="small muted">${esc(tt(`Участник (${tzCity(other)}, ${b.off}) увидит: ${b.theirs}.`, `A participant on ${tzLabel(other, lastAt)} will see: ${b.theirs}.`))}</span></p>`);
+      }
     }
   };
   const paidBox = ctx.main.querySelector('#paid-fields');
