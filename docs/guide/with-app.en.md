@@ -5,7 +5,7 @@ guide (the short version is in the facilitator course, the "Short" switch). Here
 screen.*
 
 **The main thing does not change.** You create the space; you do not run the conversation. The app takes care of the mechanics
-— choosing cards, pairs, time, signals — so that your attention stays with people.
+— choosing cards, pairs, time, signals — so that more of your attention is left for people.
 
 ---
 
@@ -15,7 +15,7 @@ screen.*
 |---|---|---|
 | Cards | The deck on a table | A card collection on everyone's phone |
 | Hidden choice | A separate table | Only the person sees their own choice |
-| Pairs | "Who chose this card first?" | The same sign on the partners' phones |
+| Pairs | "Who chose this card?" | The same sign on the partners' phones |
 | Questions | A paper question card | Questions under the card on the phone |
 | Time and signal | A timer and a bell | A timer for everyone; the bell: 1 strike 3 minutes before, 2 at one minute, 3 at the end |
 | Break | Your voice | The "Call everyone: starting in a minute" button |
@@ -54,7 +54,7 @@ screen.*
 3. **Starting the round.** Once everyone has joined — "Group is ready — start round 1". With an odd number the app includes you
    as a participant (the "Me as participant" tab) or, if you chose so in the console, adds one partner to a pair as a third.
 4. **Choosing.** Half the group chooses a card on their phones, then the other half chooses from the cards already chosen.
-   No one sees who chose what. If someone holds everyone up — "Continue without waiting" or "Assign the rest".
+   No one sees who chose what. If someone is late or holds up the process for some reason — "Continue without waiting" or "Assign the rest".
 5. **Pairs.** Partners have the same sign on their screens and find each other by it. The moment of meeting is the same as
    with a deck: give it time, do not hurry it.
 6. **Conversation.** Set the time (usually 30 minutes) and tap "Everyone found — start the conversation". Everyone has the
@@ -70,8 +70,8 @@ screen.*
 
 - **No table of cards.** There is no shared walk to the deck — and none of the awkwardness, but less live movement. You can make
   up for it: when everyone has chosen, ask people to raise their phones — a short shared moment.
-- **The screen distracts.** The main risk: people look at their phones instead of each other. Remind them to put the phone down
-  once the conversation starts.
+- **The screen distracts.** The main risk: people look at their phones instead of each other. Remind them that after the start
+  the phone is only for the card and the questions.
 - **Easier for the facilitator.** No need to watch the order of choosing or the time — all your attention goes to the
   atmosphere.
 
@@ -166,7 +166,32 @@ Everyone answers in the app, the answers are revealed together, and you talk ove
 
 A game does not replace talking in pairs. Use it as a way in: 10–15 minutes, then a Dialogue Flow round.
 
-## 4. Checklist
+## 4. Light formats for a group of friends
+
+Not every meeting needs full Dialogue Flow. Friends at a table, a family evening, a group's first meeting, half an hour before
+the main conversation — for this the app has simple games. No facilitator space or sign-up is needed: one person creates a room
+("Play together at a meeting"), the others join by QR code or link from their own phones. Anyone in the group can host.
+
+| Format | How it works | When it fits |
+|---|---|---|
+| "One card for everyone" | Everyone looks at one card and takes turns saying what they notice and what it reminds them of | The simplest start, any group |
+| "A card for each" | Everyone secretly picks a card, then all reveal them and say why they chose theirs | To hear what is on everyone's mind right now |
+| "A card for a friend" | Each person gets the name of someone in the group — choose a card that suits that person | Friends, family, people who know each other |
+| "A story in turns" | A card is revealed — the first person starts a story; next card — the next person continues | Light and fun, children and adults together |
+| "A question from the card" | Everyone writes a question "this card would ask"; questions are shuffled, you can answer someone else's or say "pass" | When you want to go deeper, but without pairs |
+| "Guess who chose it" | Everyone secretly picks a card, the app shows them one at a time — guess whose it is | Getting to know each other, from three people |
+| "Conversations in pairs" | Like Dialogue Flow, only simpler: pairs by cards, about 15 minutes, then roles swap | To try the format with your own circle |
+
+**How to use them.**
+
+- Start with the simplest — "One card for everyone": 10 minutes, and everyone is already talking.
+- You can play one game as a warm-up and then move on to conversations in pairs — with the console or "Conversations in pairs".
+- The agreements are the same, briefly: taking part is voluntary, you can say "pass", what is said stays between us.
+- If the group is far apart — the same ideas are in "Online games" (section 3): talk on video, answer in the app.
+- Want to play on your own, without a group? The app has solo games: "A story from three cards", "What connects them?",
+  "Eagle Eye", "Find associations". Good practice before hosting a meeting.
+
+## 5. Checklist
 
 **In person**
 - [ ] A collection with cards to spare
