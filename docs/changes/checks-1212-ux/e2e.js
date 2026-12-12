@@ -268,6 +268,13 @@ const watchInvite = (p) => { p.invite = null; p.on('request', (r) => { if (/\/ap
     await p.screenshot({ path: OUT + 'work-author.png', fullPage: true });
     await p.goto(B + '/artist'); await p.waitForTimeout(800);
     ok(/доработк/i.test(await p.locator('main').innerText()), 'work: в кабинете автора видно «на доработке»');
+    // возвращённая работа: выбор исправленного файла доступен с клавиатуры (Tab попадает на поле, у него имя с номером работы)
+    const fix = p.locator(`form[data-fix="${wid}"] input[name=image]`);
+    ok(await fix.count() === 1 && !(await fix.evaluate((i) => i.hidden)) && /№\s*\d+/.test(await fix.getAttribute('aria-label') || ''), 'work: поле нового файла возвращённой работы доступно, имя: ' + (await fix.getAttribute('aria-label').catch(() => '')));
+    await p.locator(`form[data-fix="${wid}"] input[name=note]`).focus(); let fixFocused = false;
+    for (let i = 0; i < 6 && !fixFocused; i++) { await p.keyboard.press('Tab'); fixFocused = await fix.evaluate((i) => document.activeElement === i); }
+    ok(fixFocused, 'work: Tab доходит до «Загрузить новую версию»');
+    if (fixFocused) { const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 3000 }).catch(() => null), p.keyboard.press('Space')]); ok(!!fc, 'work: пробел открывает выбор файла'); }
     ok(!p.errs.length, 'work: без ошибок JS ' + p.errs.join('; '));
     await c.close();
   }

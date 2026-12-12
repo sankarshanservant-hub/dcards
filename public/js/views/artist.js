@@ -31,7 +31,7 @@ function workCard(w) {
       ${returned ? `<form class="work-fix" data-fix="${w.id}">
         <label class="field small">${esc(tt('Что исправлено (по желанию)', 'What was fixed (optional)'))}<input type="text" name="note" maxlength="300"></label>
         ${termsEd ? miniHtml(termsEd, `fixterms-${w.id}`) : ''}
-        <div class="row"><label class="btn yellow sm">${ic.plus} ${esc(tt('Загрузить новую версию', 'Upload a new version'))}<input type="file" name="image" accept="image/jpeg,image/png" hidden></label></div>
+        <div class="row"><label class="btn yellow sm sb-pick">${ic.plus} ${esc(tt('Загрузить новую версию', 'Upload a new version'))}<input type="file" name="image" accept="image/jpeg,image/png" class="sr-only" aria-label="${esc(tt(`Загрузить новую версию работы №${w.id}`, `Upload a new version of work #${w.id}`))}"></label></div>
       </form>` : ''}
       ${canWithdraw ? `<button class="linkbtn small" type="button" data-wwithdraw="${w.id}" style="justify-self:start">${esc(tt('Снять с рассмотрения', 'Withdraw from review'))}</button>` : ''}</div></div>`;
 }
