@@ -43,6 +43,7 @@ if (config.demoMode) for (const u of auth.DEMO_USERS) auth.demoUser(u.key);
 
 const site = require('./site');
 const feedback = require('./feedback');
+const userDelete = require('./user-delete');
 const app = express();
 // Адрес клиента: nginx на этом же сервере (127.0.0.1) дописывает его в X-Forwarded-For; верим только ему,
 // иначе первый адрес списка мог бы прислать сам клиент. TRUST_PROXY — для другой схемы (например, контейнер за своим прокси).
@@ -89,7 +90,8 @@ const { MIN, HOUR, DAY } = limits;
 const who = (req) => (req.user ? 'u' + req.user.id : req.visitor || (req.body && typeof req.body.visitorId === 'string' && req.body.visitorId) || (req.body && typeof req.body.deviceId === 'string' && req.body.deviceId) || null);
 const Q = {
   exIpH: limits.win(HOUR, 30), exIpD: limits.win(DAY, 150), exWhoH: limits.win(HOUR, 20), exWhoD: limits.win(DAY, 100),     // обмены
-  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),                                                               // ответы на обмены
+  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),
+  soloIpH: limits.win(HOUR, 120),                                                                                            // «Статистика»: начало одиночной игры                                                               // ответы на обмены
   // комнаты игр: по адресу — с запасом для встречи, где несколько компаний в одной сети и «продолжить компанией» — новая комната
   roomIpH: limits.win(HOUR, 40), roomIpD: limits.win(DAY, 120), roomWhoH: limits.win(HOUR, 10),
   chooseIp: limits.win(HOUR, 120), chooseWho: limits.win(HOUR, 60),                                                         // выбор карты
@@ -372,6 +374,9 @@ r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ count
 const msubs = require('./meeting-subs');
 // Предварительные заявки на онлайн-занятия (28.11.2026): без регистрации; повтор — та же заявка.
 const workshops = require('./workshops');
+const stats = require('./stats');
+// «Статистика»: одиночная игра открыта (на сервере у неё нет записи — только этот счётчик, без текстов и выборов)
+r.post('/api/stats/solo', limits.guard((req) => [[Q.soloIpH, req.ip]]), (req, res) => out(res, stats.soloStarted(req.user, req.visitor, req.body)));
 r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
 r.post('/api/workshops', workshopQuota, (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
 // Отзывы о проекте и о прошедших встречах (12.12.2026): без регистрации, закрытые. С одного адреса — 10 в час и 40 в сутки,
@@ -870,12 +875,23 @@ const feedbackUpload = multer({
 });
 const liveDevice = (req, res) => { const v = (req.body && req.body.deviceId) || req.query.device; if (typeof v !== 'string' || !VISITOR_RE.test(v)) { bad(res, 'bad_visitor'); return null; } return v; };
 const liveDone = (res, r) => { if (r && r.ok && r.sessionId) live.touch(r.sessionId); out(res, r); };
+// Начать встречу (12.12.2026): из подборки — { collectionId } (публичная встреча не создаётся); из своей опубликованной встречи —
+// { collectionId, meetingDateId } (дата со страницы /m/<id>). Чужая подборка или встреча — not_found, как несуществующая.
+const posId = (v) => (Number.isSafeInteger(v) && v > 0 ? v : typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) ? Number(v) : null);
 r.post('/api/fac/live', fac, (req, res) => {
-  const cid = Number((req.body || {}).collectionId);
-  const col = db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
-  if (!col) return bad(res, 'not_found', 404);
-  if (!ownsCollection(req, cid)) return bad(res, 'forbidden', 403);
-  const x = live.start(cid, req.user);
+  const body = req.body || {};
+  const cid = posId(body.collectionId);
+  const col = cid && db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
+  if (!col || !ownsCollection(req, cid)) return bad(res, 'not_found', 404);
+  let meeting = null;
+  if (body.meetingDateId != null) {
+    const did = posId(body.meetingDateId);
+    const m = did && db.prepare(`SELECT m.id, m.mode FROM meeting_dates d JOIN meetings m ON m.id = d.meeting_id
+      WHERE d.id = ? AND m.facilitator_id = ? AND m.status = 'published'`).get(did, req.user.id);
+    if (!m) return bad(res, 'not_found', 404);
+    meeting = { id: m.id, dateId: did, mode: m.mode };
+  }
+  const x = live.start(cid, req.user, meeting);
   if (x.ok && !x.existing) live.bus.emit('col' + col.slug); // открытые страницы QR узнают о новой встрече
   out(res, x, 201);
 });
@@ -1136,6 +1152,14 @@ admin.post('/users/:id/roles', (req, res) => {
   }
   res.json({ ok: true, roles: auth.rolesOf(id) });
 });
+// «Удалить тестовый аккаунт» (12.12.2026): предпросмотр и удаление одной транзакцией — server/user-delete.js.
+const userIdOf = (req) => (/^[1-9]\d{0,15}$/.test(String(req.params.id)) ? Number(req.params.id) : 0);
+admin.get('/users/:id/delete-preview', (req, res) => out(res, userDelete.preview(userIdOf(req), req.user)));
+admin.post('/users/:id/delete', (req, res) => {
+  if (req.user.is_demo) return bad(res, 'demo_readonly', 403);
+  out(res, userDelete.remove(userIdOf(req), req.user, req.body && req.body.confirmName));
+});
+admin.get('/user-deletions', (req, res) => res.json({ deletions: req.user.is_demo ? [] : userDelete.journal() }));
 admin.patch('/users/:id', (req, res) => {
   const id = Number(req.params.id);
   const email = req.body.email ? String(req.body.email).trim().toLowerCase() : null;
@@ -1215,6 +1239,8 @@ admin.post('/meetings/:id/restore', (req, res) => out(res, meetings.restoreByAdm
 admin.get('/comments', (req, res) => res.json({ comments: community.recentComments(demoScope(req)) }));
 admin.put('/criteria', (req, res) => out(res, works.setCriteria(req.body && req.body.criteria)));
 // Работы: очередь «Одобрено кураторами» (только рекомендации) и обзор всех решений; окончательное решение — администратор.
+// «Статистика» (12.12.2026): период целыми днями в поясе tz; «Требует внимания сейчас» — без периода.
+admin.get('/stats', (req, res) => out(res, stats.report({ from: req.query.from, to: req.query.to, tz: req.query.tz }, demoScope(req), req.user.id)));
 admin.get('/exchange-stats', (req, res) => res.json(exchanges.stats(Math.min(365, Math.max(1, Number(req.query.days) || 30)), demoScope(req))));
 admin.get('/works', (req, res) => res.json({ recommended: works.recommendedQueue(demoScope(req)), decisions: works.decisionsLog(demoScope(req)), criteria: works.criteriaList() }));
 admin.post('/works/:id/decide', (req, res) => {

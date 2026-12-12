@@ -1,5 +1,5 @@
 // Фасилитатор: кабинет (подборки, встречи, записи), редактор подборки, редактор встречи, путь получения роли.
-import { esc, tt, u, api, errorText, toast, fmtTz, fmtDate, ruPlural, enterTimeHint, durationText, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtTz, fmtDate, ruPlural, enterTimeHint, durationText, storage } from '../util.js';
 import { renderBlocks } from '../guide-blocks.js';
 import { lang } from '../i18n.js';
 import { QUESTION_FORMATS } from '../content.js';
@@ -283,8 +283,8 @@ export async function meetingEditor(ctx, id) {
     ${d.startsAt >= nowIso ? `<div class="row" data-dact><button class="linkbtn ${d.status === 'cancelled' ? '' : 'danger'}" type="button" data-date="${d.id}" data-set="${d.status === 'cancelled' ? 'active' : 'cancelled'}" data-when="${esc(fmtTz(d.startsAt, m.timezone, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}">${esc(d.status === 'cancelled' ? tt('Вернуть дату', 'Restore date') : tt('Отменить эту дату', 'Cancel this date'))}</button></div>` : ''}
     </div>`;
   const hidden = m && m.status === 'unpublished';
+  ctx.back = { href: u(m ? '/facilitator/meetings' : '/facilitator'), label: m ? tt('К встречам', 'To meetings') : tt('Кабинет фасилитатора', 'Facilitator space') };
   ctx.main.innerHTML = `<div class="wrap page stack">
-    <a class="small" href="${u(m ? '/facilitator/meetings' : '/facilitator')}">← ${esc(m ? tt('К встречам', 'To meetings') : tt('Кабинет фасилитатора', 'Facilitator space'))}</a>
     <div class="page-head"><h1>${esc(m ? m.title : src ? tt('Повтор встречи', 'Repeat of a meeting') : tt('Новая встреча', 'New meeting'))}</h1>
       ${m ? `<div class="row" style="gap:8px">${mPill(m.status)}${hidden ? `<span class="small muted">${esc(tt('Все даты скрыты от участников', 'All dates are hidden from participants'))}</span>` : ''}
         ${pubDate ? `<a class="small" href="${u('/m/' + pubDate.id)}" target="_blank" rel="noopener">${esc(tt('Посмотреть страницу встречи', 'View the meeting page'))} ↗<span class="sr-only"> ${esc(tt('(откроется в новой вкладке)', '(opens in a new tab)'))}</span></a><span class="tiny muted">${esc(tt('в новой вкладке', 'new tab'))}</span>` : ''}</div>` : ''}</div>
@@ -453,8 +453,8 @@ export async function meetingEditor(ctx, id) {
       ? { ...fd, mode: 'online', platform: platform(), joinInfo: mf.joinInfo.value, timezone: mf.timezone.value, city: '', country: '', venue: '', address: '', priceAmount: mf.priceAmount.value, currency: mf.currency.value, sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) }
       : { ...fd, mode: 'live', platformPick: undefined, platformOther: undefined, platform: '', joinInfo: '', priceAmount: mf.priceAmount.value, currency: mf.currency.value, city: place.city, country: place.country, placeId: place.placeId || '', sameAs: src ? src.id : undefined, askContact: mf.askContact.checked, capacity: Number(fd.capacity), repeatWeekly: repeatCount(mf) };
     try {
-      if (m) { await api(`/api/fac/meetings/${id}`, { method: 'PUT', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } toast(tt('Сохранено', 'Saved')); ctx.rerender(); }
-      else { const r = await api('/api/fac/meetings', { method: 'POST', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } toast(tt('Встреча опубликована', 'Meeting published')); ctx.navigate('/facilitator/m/' + r.id); }
+      if (m) { await api(`/api/fac/meetings/${id}`, { method: 'PUT', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } actNote(tt('Сохранено', 'Saved')); ctx.rerender(); }
+      else { const r = await api('/api/fac/meetings', { method: 'POST', body }); try { sessionStorage.removeItem(DKEY); } catch { /* */ } actNote(tt('Встреча опубликована', 'Meeting published')); ctx.navigate('/facilitator/m/' + r.id); }
     } catch (x) {
       if (x.code === 'city_unresolved') { place = null; drawPlace((x.data && x.data.options || []).length ? 'ambiguous' : 'not_found', (x.data && x.data.options) || []); }
       ctx.main.querySelector('#err').textContent = errorText(x);
@@ -471,10 +471,10 @@ export async function meetingEditor(ctx, id) {
       <div class="row"><button class="btn danger sm" type="button" id="hide-yes">${esc(tt('Скрыть встречу', 'Hide meeting'))}</button><button class="linkbtn" type="button" id="hide-no">${esc(tt('Назад', 'Back'))}</button></div></div>`;
     slot.querySelector('#hide-yes').focus();
     slot.querySelector('#hide-no').onclick = () => { slot.innerHTML = ''; hideAsk.focus(); };
-    slot.querySelector('#hide-yes').onclick = async (e) => { e.target.disabled = true; try { await api(`/api/fac/meetings/${id}/publish`, { method: 'POST', body: { published: false } }); toast(tt('Встреча скрыта', 'Meeting hidden')); ctx.rerender(); } catch (x) { e.target.disabled = false; toast(errorText(x)); } };
+    slot.querySelector('#hide-yes').onclick = async (e) => { e.target.disabled = true; try { await api(`/api/fac/meetings/${id}/publish`, { method: 'POST', body: { published: false } }); actNote(tt('Встреча скрыта', 'Meeting hidden')); ctx.rerender(); } catch (x) { e.target.disabled = false; actNote(errorText(x), { error: true }); } };
   });
   const rp = ctx.main.querySelector('#republish');
-  if (rp) rp.addEventListener('click', async () => { rp.disabled = true; try { await api(`/api/fac/meetings/${id}/publish`, { method: 'POST', body: { published: true } }); toast(tt('Встреча снова опубликована', 'Meeting published again')); ctx.rerender(); } catch (x) { rp.disabled = false; toast(errorText(x)); } });
+  if (rp) rp.addEventListener('click', async () => { rp.disabled = true; try { await api(`/api/fac/meetings/${id}/publish`, { method: 'POST', body: { published: true } }); actNote(tt('Встреча снова опубликована', 'Meeting published again')); ctx.rerender(); } catch (x) { rp.disabled = false; actNote(errorText(x), { error: true }); } });
   // ---------- отмена одной даты: подтверждение с датой, обновление только этой карточки, без прокрутки наверх ----------
   ctx.main.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-date]'); if (!b) return;
@@ -486,8 +486,8 @@ export async function meetingEditor(ctx, id) {
         const fresh = await api(`/api/fac/meetings/${id}`); const dd = fresh.dates.find((x) => String(x.id) === b.dataset.date);
         card.outerHTML = dateCard(dd);
         const nc = ctx.main.querySelector(`[data-dcard="${b.dataset.date}"]`); nc.querySelector('[data-dstate]').setAttribute('tabindex', '-1'); nc.querySelector('[data-dstate]').focus({ preventScroll: true });
-        toast(b.dataset.set === 'cancelled' ? tt('Дата отменена', 'Date cancelled') : tt('Дата восстановлена', 'Date restored'));
-      } catch (x) { btn.disabled = false; toast(errorText(x)); }
+        actNote(b.dataset.set === 'cancelled' ? tt('Дата отменена', 'Date cancelled') : tt('Дата восстановлена', 'Date restored'));
+      } catch (x) { btn.disabled = false; actNote(errorText(x), { error: true }); }
     };
     if (b.dataset.set !== 'cancelled') return doIt(b);
     act.innerHTML = `<div class="notice stack" style="width:100%"><b>${esc(tt(`Отменить дату ${b.dataset.when}?`, `Cancel the date ${b.dataset.when}?`))}</b><span class="small">${esc(tt('Остальные даты не изменятся. Записи сохранятся.', 'Other dates stay as they are. Sign-ups are kept.'))}</span>
@@ -508,7 +508,7 @@ export async function meetingEditor(ctx, id) {
       const err = ctx.main.querySelector('#aderr');
       if (!addd.firstDate.value) { err.textContent = tt('Выберите дату и время.', 'Choose a date and time.'); addd.querySelector('[data-pick-date]').focus(); return; }
       const btn = addd.querySelector('button[type=submit]'); btn.disabled = true;
-      try { await api(`/api/fac/meetings/${id}/dates`, { method: 'POST', body: { firstDate: addd.firstDate.value, repeatWeekly: repeatCount(addd) } }); toast(tt('Дата добавлена', 'Date added')); ctx.rerender(); }
+      try { await api(`/api/fac/meetings/${id}/dates`, { method: 'POST', body: { firstDate: addd.firstDate.value, repeatWeekly: repeatCount(addd) } }); actNote(tt('Дата добавлена', 'Date added')); ctx.rerender(); }
       catch (x) { btn.disabled = false; err.textContent = errorText(x); }
     });
   }
@@ -718,7 +718,7 @@ export async function apply(ctx) {
     const next = [...set].sort((x, y) => x - y);
     b.disabled = true;
     const wasAll = a.courseDone.length === N;
-    try { await save({ courseDone: next }); } catch (x) { b.disabled = false; toast(errorText(x)); return; }
+    try { await save({ courseDone: next }); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); return; }
     a.courseDone = next;
     if ((next.length === N) !== wasAll) { const y = window.scrollY; await ctx.rerender(); window.scrollTo(0, y); if (next.length === N) { const s2 = ctx.main.querySelector('#s2'); if (s2) s2.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return; }
     // Иначе — только эта глава и счётчик, без перерисовки. Прочитанная глава сворачивается; открыть её снова можно.
@@ -731,7 +731,7 @@ export async function apply(ctx) {
     b.disabled = false;
     if (on) { det.open = false; det.scrollIntoView({ block: 'nearest' }); det.querySelector('summary').focus({ preventScroll: true }); }
     const pr = ctx.main.querySelector('#prog'); if (pr) pr.textContent = tt(`Прочитано ${next.length} из ${N}`, `Read ${next.length} of ${N}`);
-    if (on) toast(tt('Глава отмечена как прочитанная', 'Chapter marked as read'));
+    if (on) actNote(tt('Глава отмечена как прочитанная', 'Chapter marked as read'));
   }));
 }
 
@@ -745,7 +745,7 @@ export async function quiz(ctx) {
   const a = d.application;
   if (!a) { ctx.navigate('/facilitator/apply', { replace: true }); return; }
   const N = d.course.length;
-  const back = `<a class="small" href="${u('/facilitator/apply')}">← ${esc(tt('К руководству', 'To the guide'))}</a>`;
+  ctx.back = { href: u('/facilitator/apply'), label: tt('К руководству', 'To the guide') }; const back = '';
   if (!['in_progress', 'rejected'].includes(a.status)) { ctx.main.innerHTML = `<div class="wrap page narrow stack">${back}${facHead(d)}${facStatusBody(a)}</div>`; return; }
   if (a.courseDone.length < N) {
     ctx.main.innerHTML = `<div class="wrap page narrow stack">${back}${facHead(d)}<div class="card-ui stack"><p style="margin:0">${esc(tt(`Проверка откроется, когда все главы руководства будут отмечены как прочитанные (сейчас ${a.courseDone.length} из ${N}).`, `The quiz opens once all guide chapters are marked as read (now ${a.courseDone.length} of ${N}).`))}</p><div><a class="btn yellow" href="${u('/facilitator/apply')}">${esc(tt('К руководству', 'To the guide'))}</a></div></div></div>`;
@@ -788,7 +788,7 @@ export async function quiz(ctx) {
   ctx.main.innerHTML = `<div class="wrap page narrow stack">${back}${facHead(d)}${body}</div>`;
   ctx.main.querySelectorAll('.quiz input[type=radio]').forEach((r) => r.addEventListener('change', async () => {
     a.answers[r.name] = Number(r.value);
-    try { await save({ answers: a.answers }); } catch (x) { toast(errorText(x)); }
+    try { await save({ answers: a.answers }); } catch (x) { actNote(errorText(x), { error: true }); }
   }));
   const ck = ctx.main.querySelector('#check');
   if (ck) ck.addEventListener('click', async () => {
@@ -799,21 +799,21 @@ export async function quiz(ctx) {
       const r = await api('/api/fac/application/quiz', { method: 'POST', body: { answers: a.answers } });
       await ctx.rerender();
       const target = ctx.main.querySelector(r.quiz.passed ? '#qs' : '#qfb'); if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (r.quiz.passed) toast(tt('Проверка пройдена', 'Quiz passed'));
+      if (r.quiz.passed) actNote(tt('Проверка пройдена', 'Quiz passed'));
     } catch (x) { ck.disabled = false; ctx.main.querySelector('#qerr').textContent = errorText(x); }
   });
   const fields = () => ({ about: ctx.main.querySelector('#about').value, city: ctx.main.querySelector('#city').value });
   const sb = ctx.main.querySelector('#submit');
   if (sb) sb.addEventListener('click', async () => {
     sb.disabled = true;
-    try { await save({ ...fields(), answers: a.answers }); await api('/api/fac/application/submit', { method: 'POST' }); await refreshSession(); toast(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
+    try { await save({ ...fields(), answers: a.answers }); await api('/api/fac/application/submit', { method: 'POST' }); await refreshSession(); actNote(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
     catch (x) { sb.disabled = false; ctx.main.querySelector('#err').textContent = errorText(x); }
   });
   const mb = ctx.main.querySelector('#manual');
   if (mb) mb.addEventListener('click', async () => {
     if (!confirm(tt('Отправить ответы и заявку на ручную проверку администратору?', 'Send your answers and application to the administrator for manual review?'))) return;
     mb.disabled = true;
-    try { await api('/api/fac/application/manual', { method: 'POST', body: fields() }); toast(tt('Отправлено на ручную проверку', 'Sent for manual review')); ctx.rerender(); }
+    try { await api('/api/fac/application/manual', { method: 'POST', body: fields() }); actNote(tt('Отправлено на ручную проверку', 'Sent for manual review')); ctx.rerender(); }
     catch (x) { mb.disabled = false; ctx.main.querySelector('#err').textContent = errorText(x); }
   });
 }

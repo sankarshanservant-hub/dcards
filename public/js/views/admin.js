@@ -1,6 +1,6 @@
 // Администрирование: обзор состояний, роли, заявки фасилитаторов, встречи (снятие), карты и статистика,
 // модерация обсуждений, критерии кураторов, журнал писем, демо-данные.
-import { esc, tt, u, api, errorText, toast, fmtDate, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtDate, storage } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
 import { langName, whereText } from './meetings.js';
@@ -8,13 +8,14 @@ import * as rui from '../reasons-ui.js';
 
 // Разделы кабинета (28.11.2026, согласовано с владельцем): «Требует внимания» — стартовый; затем Карты, Участники, Встречи,
 // Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
-const TABS = [['', 'Требует внимания', 'Needs attention'],
+const TABS = [['stats', 'Статистика', 'Statistics'], ['', 'Требует внимания', 'Needs attention'],
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
+  ['Статистика', 'Statistics', ['stats']], // 12.12.2026: первым пунктом
   ['Требует внимания', 'Needs attention', ['']],
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
@@ -115,8 +116,8 @@ async function settingsSection(ctx) {
   }).catch(() => {});
   const sd = sec.querySelector('#seed');
   if (sd) {
-    sd.addEventListener('click', async () => { sd.disabled = true; try { const r = await api('/api/admin/demo/seed', { method: 'POST' }); toast(r.already ? tt('Демо-данные уже есть', 'Demo data already exists') : tt('Демо-данные добавлены', 'Demo data added')); ctx.rerender(); } catch (x) { toast(errorText(x)); sd.disabled = false; } });
-    sec.querySelector('#clear').addEventListener('click', async () => { try { await api('/api/admin/demo/clear', { method: 'POST' }); toast(tt('Демо-данные удалены', 'Demo data deleted')); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+    sd.addEventListener('click', async () => { sd.disabled = true; try { const r = await api('/api/admin/demo/seed', { method: 'POST' }); actNote(r.already ? tt('Демо-данные уже есть', 'Demo data already exists') : tt('Демо-данные добавлены', 'Demo data added')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); sd.disabled = false; } });
+    sec.querySelector('#clear').addEventListener('click', async () => { try { await api('/api/admin/demo/clear', { method: 'POST' }); actNote(tt('Демо-данные удалены', 'Demo data deleted')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   }
 }
 
@@ -162,21 +163,22 @@ async function curatorsSection(ctx) {
     e.preventDefault(); const f = e.currentTarget; const b = f.querySelector('button'); b.disabled = true;
     try {
       const r = await api('/api/admin/curator-invites', { method: 'POST', body: { email: f.email.value } });
-      toast(r.failed ? tt('Письмо не отправилось — попробуйте «Выслать заново»', 'The email failed — try “Send again”') : tt('Приглашение отправлено', 'Invitation sent'));
+      actNote(r.failed ? tt('Письмо не отправилось — попробуйте «Выслать заново»', 'The email failed — try “Send again”') : tt('Приглашение отправлено', 'Invitation sent'));
       await ctx.rerender(); showDemoAfter(r);
-    } catch (x) { toast(errorText(x)); b.disabled = false; }
+    } catch (x) { actNote(errorText(x), { error: true }); b.disabled = false; }
   });
     sec.addEventListener('click', async (e) => {
     const rs = e.target.closest('[data-resend]'); const cn = e.target.closest('[data-cancel]'); const ur = e.target.closest('[data-unrole]');
     try {
-      if (rs) { const r = await api(`/api/admin/curator-invites/${rs.dataset.resend}/resend`, { method: 'POST' }); toast(tt('Приглашение отправлено заново', 'Invitation sent again')); await ctx.rerender(); showDemoAfter(r); }
-      else if (cn) { if (!confirm(tt('Отменить приглашение? Ссылка из письма перестанет действовать.', 'Cancel the invitation? The link in the email will stop working.'))) return; await api(`/api/admin/curator-invites/${cn.dataset.cancel}/cancel`, { method: 'POST' }); toast(tt('Приглашение отменено', 'Invitation cancelled')); ctx.rerender(); }
-      else if (ur) { if (!confirm(tt(`Снять роль куратора — ${ur.dataset.name}? Доступ к кабинету куратора пропадёт сразу, остальные роли останутся.`, `Remove the curator role from ${ur.dataset.name}? Access to the curator space ends immediately; other roles stay.`))) return; await api(`/api/admin/users/${ur.dataset.unrole}/roles`, { method: 'POST', body: { role: 'curator', grant: false } }); toast(tt('Роль снята', 'Role removed')); ctx.rerender(); }
-    } catch (x) { toast(errorText(x)); }
+      if (rs) { const r = await api(`/api/admin/curator-invites/${rs.dataset.resend}/resend`, { method: 'POST' }); actNote(tt('Приглашение отправлено заново', 'Invitation sent again')); await ctx.rerender(); showDemoAfter(r); }
+      else if (cn) { if (!confirm(tt('Отменить приглашение? Ссылка из письма перестанет действовать.', 'Cancel the invitation? The link in the email will stop working.'))) return; await api(`/api/admin/curator-invites/${cn.dataset.cancel}/cancel`, { method: 'POST' }); actNote(tt('Приглашение отменено', 'Invitation cancelled')); ctx.rerender(); }
+      else if (ur) { if (!confirm(tt(`Снять роль куратора — ${ur.dataset.name}? Доступ к кабинету куратора пропадёт сразу, остальные роли останутся.`, `Remove the curator role from ${ur.dataset.name}? Access to the curator space ends immediately; other roles stay.`))) return; await api(`/api/admin/users/${ur.dataset.unrole}/roles`, { method: 'POST', body: { role: 'curator', grant: false } }); actNote(tt('Роль снята', 'Role removed')); ctx.rerender(); }
+    } catch (x) { actNote(errorText(x), { error: true }); }
   });
 }
 
 const SECTIONS = {
+  stats: statsSection,
   curators: curatorsSection,
   settings: settingsSection,
   reviews: reviewsSection,
@@ -206,11 +208,11 @@ const SECTIONS = {
               : `<span class="small muted">${esc(tt('Без разрешения на публикацию — виден только администратору', 'No permission to publish — visible to the administrator only'))}</span>`}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
       sec.querySelectorAll('[data-sfpub]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true; const on = b.dataset.on === '1';
-        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); toast(on ? tt('Отзыв опубликован', 'Feedback published') : tt('Снят с публикации', 'Unpublished')); await load(); }
-        catch (x) { b.disabled = false; toast(errorText(x)); }
+        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); await load(); } // итог — метка «Опубликован» у отзыва
+        catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
       }));
       sec.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
-        kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => toast(errorText(e)));
+        kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => actNote(errorText(e), { error: true }));
       }));
     };
     await load();
@@ -231,7 +233,7 @@ const SECTIONS = {
         <button class="btn light sm" type="button" data-ws="${r.id}" data-to="${r.status === 'new' ? 'seen' : 'new'}">${esc(r.status === 'new' ? tt('Просмотрена', 'Mark reviewed') : tt('Вернуть в новые', 'Mark as new'))}</button></div>`).join('')}</div>`
       : `<p class="empty">${esc(tt('Заявок пока нет.', 'No requests yet.'))}</p>`}`);
     sec.addEventListener('click', async (e) => { const b = e.target.closest('[data-ws]'); if (!b) return; b.disabled = true;
-      try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; toast(errorText(x)); } });
+      try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); } });
   },
   // Предварительные заявки фасилитаторов на печатные колоды: сколько, куда; связь — в приложении
   async decks(ctx) {
@@ -248,7 +250,7 @@ const SECTIONS = {
           ${r.status === 'new' ? `<button class="btn light sm" type="button" data-pdone="${r.id}">${esc(tt('Отметить обработанной', 'Mark as done'))}</button>` : ''}</div></span></div>`).join('')}</div>`
       : `<p class="empty">${esc(tt('Заявок пока нет.', 'No requests yet.'))}</p>`}`);
     sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
-      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   },
   // Условия для авторов (25.11.2026): черновик → предпросмотр → публикация по явному решению администрации
   async terms(ctx) {
@@ -272,7 +274,7 @@ const SECTIONS = {
         <span class="small">${esc(tt('С этого момента новые работы принимаются только с согласием по этой редакции. В текст подставится сегодняшняя дата, после публикации текст не меняется. Прежние согласия сохраняются.', 'From now on new works are accepted only with consent to this version. Today’s date is added to the text; it does not change after publishing. Earlier consents are kept.'))}</span>
         <div class="row"><button class="btn yellow sm" type="button" id="pubyes">${esc(tt('Опубликовать', 'Publish'))}</button><button class="linkbtn" type="button" id="pubno">${esc(tt('Отмена', 'Cancel'))}</button></div></div>`;
       ask.querySelector('#pubno').onclick = () => { ask.innerHTML = ''; };
-      ask.querySelector('#pubyes').onclick = async () => { try { await api('/api/admin/terms/publish', { method: 'POST', body: { lang: b.dataset.pub, confirm: true } }); await refreshSession(); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+      ask.querySelector('#pubyes').onclick = async () => { try { await api('/api/admin/terms/publish', { method: 'POST', body: { lang: b.dataset.pub, confirm: true } }); await refreshSession(); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
     });
   },
   // Удаления карт: письма фасилитаторам и внешние материалы (соцсети, презентации, реклама) — срок 30 дней
@@ -286,7 +288,7 @@ const SECTIONS = {
         <span class="small muted">${esc(tt('Письма фасилитаторам', 'Emails to facilitators'))}: ${Object.entries(r.mail).map(([k, v]) => `${esc(MAIL[k] || k)} — ${v}`).join(', ') || '—'}</span>
         <ul class="rm-tasks">${r.tasks.map((t) => `<li><label class="check"><input type="checkbox" data-task="${t.id}" ${t.status !== 'open' ? 'checked' : ''} ${t.item === 'site' ? 'disabled' : ''}> <span>${esc(ITEM[t.item])}${t.status === 'open' ? ` · <span class="muted">${esc(tt('до', 'by'))} ${esc(fmtDate(t.dueAt, { day: 'numeric', month: 'long' }))}</span>` : ''}</span></label></li>`).join('')}</ul></div>`).join('') : `<p class="empty">${esc(tt('Удалений не было.', 'No removals yet.'))}</p>`}
       ${d.mailConnected ? `<button class="btn light sm" type="button" id="retry">${esc(tt('Повторить отправку писем', 'Retry sending emails'))}</button>` : ''}</div>`);
-    sec.addEventListener('change', async (e) => { const t = e.target.closest('[data-task]'); if (!t) return; try { await api(`/api/admin/removal-tasks/${t.dataset.task}`, { method: 'POST', body: { status: t.checked ? 'done' : 'open' } }); toast(tt('Отмечено', 'Saved')); } catch (x) { toast(errorText(x)); } });
+    sec.addEventListener('change', async (e) => { const t = e.target.closest('[data-task]'); if (!t) return; try { await api(`/api/admin/removal-tasks/${t.dataset.task}`, { method: 'POST', body: { status: t.checked ? 'done' : 'open' } }); actNote(tt('Отмечено', 'Saved')); } catch (x) { actNote(errorText(x), { error: true }); } });
     const rt = sec.querySelector('#retry'); if (rt) rt.onclick = async () => { await api('/api/admin/removals/retry-mail', { method: 'POST' }); ctx.rerender(); };
   },
   // Работы: «Одобрено кураторами» — только рекомендации, окончательное решение здесь; ниже — все решения (автор, дата, причины).
@@ -316,35 +318,86 @@ const SECTIONS = {
           ${x.comment ? `<span class="small">${esc(x.comment)}</span>` : ''}</div></a>`).join('')}</div>` : `<p class="empty">${esc(tt('Решений пока нет.', 'No decisions yet.'))}</p>`}`);
     sec.querySelectorAll('[data-publish]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
-      try { const r = await api(`/api/admin/works/${b.dataset.publish}/decide`, { method: 'POST', body: { action: 'publish' } }); toast(tt(`Опубликовано: ${r.cardCode}`, `Published: ${r.cardCode}`)); ctx.rerender(); }
-      catch (x) { b.disabled = false; toast(errorText(x)); }
+      try { const r = await api(`/api/admin/works/${b.dataset.publish}/decide`, { method: 'POST', body: { action: 'publish' } }); actNote(tt(`Опубликовано: ${r.cardCode}`, `Published: ${r.cardCode}`)); ctx.rerender(); }
+      catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
     }));
   },
   async users(ctx) {
-    const { users } = await api('/api/admin/users');
+    let [{ users }, { deletions }] = await Promise.all([api('/api/admin/users'), api('/api/admin/user-deletions').catch(() => ({ deletions: [] }))]);
     if (!ctx.alive()) return;
-    const sec = shell(ctx, 'users', tt('Люди и роли', 'People & roles'), `<p class="small muted">${esc(tt('Нажатие на роль выдаёт или снимает её после подтверждения. Изменение действует сразу: доступ к кабинету появится или пропадёт при следующем открытии страницы этим человеком. У одного человека может быть несколько ролей.', 'Tapping a role grants or removes it after confirmation. The change applies immediately: the person gains or loses the space the next time they open a page. One person may hold several roles.'))}</p>
-      <div class="list">${users.map((x) => `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(x.publicName)}${x.publicName !== x.name ? ` <span class="small muted">(${esc(x.name)})</span>` : ''} ${demoPill(x.isDemo)}</b>
+    const sec = shell(ctx, 'users', tt('Люди и роли', 'People & roles'), `<div class="list">${users.map((x) => `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(x.publicName)}${x.publicName !== x.name ? ` <span class="small muted">(${esc(x.name)})</span>` : ''} ${demoPill(x.isDemo)}</b>
         <span class="small">${esc(x.email || tt('без email', 'no email'))} · ${esc(rolesText(x.roles))}</span>
         <div class="chips" style="margin-top:6px">${['artist', 'curator', 'facilitator', 'admin'].map((r) => `<button class="chip ${x.roles.includes(r) ? 'on' : ''}" type="button" data-u="${x.id}" data-r="${r}" data-g="${x.roles.includes(r) ? 0 : 1}">${esc(ROLE_LABEL[r]())}</button>`).join('')}</div>
         ${x.cardCount && !x.isDemo ? `<form class="row" data-transfer="${x.id}" style="margin-top:6px"><span class="small">${esc(tt(`Автор карт: ${x.cardCount}. Передать карты аккаунту:`, `Author of ${x.cardCount} cards. Transfer them to:`))}</span>
           <select name="to" style="max-width:240px" aria-label="${esc(tt('Кому передать карты', 'Who receives the cards'))}"><option value="">${esc(tt('Выберите автора', 'Choose an author'))}</option>${users.filter((y) => y.id !== x.id && !y.isDemo).map((y) => `<option value="${y.id}">${esc(y.publicName)}${y.email ? ' · ' + esc(y.email) : ''}</option>`).join('')}</select><button class="btn sm" type="submit">${esc(tt('Передать карты выбранному автору', 'Transfer the cards to the selected author'))}</button></form>` : ''}
-        ${!x.email ? `<form class="row" data-email="${x.id}" style="margin-top:6px"><input type="email" name="email" placeholder="${esc(tt('Указать email для входа', 'Set an email for sign-in'))}" style="max-width:280px"><button class="btn sm" type="submit">${esc(tt('Сохранить email', 'Save email'))}</button></form>` : ''}</span></div>`).join('')}</div>`);
+        ${!x.email ? `<form class="row" data-email="${x.id}" style="margin-top:6px"><input type="email" name="email" placeholder="${esc(tt('Указать email для входа', 'Set an email for sign-in'))}" style="max-width:280px"><button class="btn sm" type="submit">${esc(tt('Сохранить email', 'Save email'))}</button></form>` : ''}
+        ${x.isDemo ? '' : `<div class="small muted" style="margin-top:4px">#${x.id}${x.isOwner ? ' · ' + esc(tt('вход по паролю владельца', 'owner-password sign-in')) : ''}${x.siteLinked ? ' · ' + esc(tt('привязан аккаунт портала', 'portal account linked')) : ''}</div>
+        <button class="linkbtn" type="button" data-delprev="${x.id}" aria-expanded="false" style="margin-top:4px">${esc(tt('Удалить тестовый аккаунт…', 'Delete test account…'))}</button>
+        <div data-delpanel="${x.id}" hidden></div>`}</span></div>`).join('')}</div>
+      ${deletions.length ? `<details style="margin-top:18px"><summary>${esc(tt('Журнал удалений', 'Deletion log'))} · ${deletions.length}</summary><ul class="small">${deletions.map((d) => `<li>${esc(fmtDate(d.createdAt))} — ${esc(d.name || '—')} (#${d.userId}) · ${esc(tt('удалил', 'by'))}: ${esc(d.byName || '—')}</li>`).join('')}</ul></details>` : ''}`);
+    const WORK_ST = { submitted: tt('отправлена', 'submitted'), discussion: tt('обсуждение', 'discussion'), needs_changes: tt('на доработке', 'needs changes'), rejected: tt('отклонена', 'rejected'), withdrawn: tt('отозвана', 'withdrawn'), published: tt('опубликована', 'published') };
+    const delPanel = (x, p) => {
+      const f = p.facts; const ws = Object.entries(f.works);
+      const rows = [
+        [tt('Роли', 'Roles'), f.roles.length ? rolesText(f.roles) : tt('нет', 'none')],
+        [tt('Активные сессии', 'Active sessions'), f.sessions],
+        [tt('Работы', 'Works'), ws.length ? ws.map(([k, n]) => `${WORK_ST[k] || k}: ${n}`).join(', ') : 0],
+        [tt('Опубликованные карты', 'Published cards'), f.publishedCards],
+        [tt('Истории у карт', 'Card stories'), f.stories],
+        [tt('Сообщения', 'Messages'), f.messages],
+        [tt('Обмены', 'Exchanges'), f.exchanges],
+        [tt('Подборки', 'Collections'), f.collections],
+        [tt('Встречи', 'Meetings'), f.meetings],
+        [tt('Аккаунт портала', 'Portal account'), f.portal ? tt('привязан', 'linked') : tt('нет', 'no')],
+        [tt('Вход по паролю владельца', 'Owner-password sign-in'), f.isOwner ? tt('да', 'yes') : tt('нет', 'no')],
+        [tt('Это вы', 'This is you'), String(x.id) === String(session.user && session.user.id) ? tt('да', 'yes') : tt('нет', 'no')],
+      ];
+      return `<div class="card-ui flat" style="margin-top:6px;padding:10px 12px" data-delbox="${x.id}">
+        <dl class="small" style="display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0">${rows.map(([k, v]) => `<dt class="muted">${esc(k)}</dt><dd style="margin:0">${esc(String(v))}</dd>`).join('')}</dl>
+        ${p.blockers.length ? `<div role="alert" style="margin-top:8px"><b class="small warn">${esc(tt('Удалить нельзя:', 'Cannot delete:'))}</b><ul class="small warn" style="margin:4px 0 0;padding-left:1.2em">${p.blockers.map((b) => `<li data-blocker="${esc(b.code)}">${esc(b.text)}</li>`).join('')}</ul></div>`
+          : `<p class="small" style="margin:8px 0 4px">${esc(tt('Будет удалено: роли, сессии, личные настройки и заметки, свои сообщения и истории, неотправленные и неопубликованные работы с версиями. Обмены, группы и выборы карт других людей останутся — без ссылки на эту запись.', 'Will be deleted: roles, sessions, personal settings and notes, own messages and stories, unpublished works with their versions. Other people’s exchanges, groups and card choices stay, without a link to this record.'))}</p>
+          <button class="btn sm danger" type="button" data-deldo="${x.id}">${esc(tt(`Удалить «${x.publicName}»`, `Delete “${x.publicName}”`))}</button>`}
+        <p class="small warn" data-delerr="${x.id}" role="status" style="margin:6px 0 0"></p></div>`;
+    };
     sec.addEventListener('click', async (e) => {
+      const pv = e.target.closest('[data-delprev]');
+      if (pv) {
+        const id = pv.dataset.delprev; const box = sec.querySelector(`[data-delpanel="${id}"]`); const x = users.find((y) => String(y.id) === id);
+        if (!box.hidden) { box.hidden = true; pv.setAttribute('aria-expanded', 'false'); return; }
+        pv.disabled = true;
+        try { box.innerHTML = delPanel(x, await api(`/api/admin/users/${id}/delete-preview`)); } catch (er) { box.innerHTML = `<p class="small warn">${esc(errorText(er))}</p>`; }
+        pv.disabled = false; box.hidden = false; pv.setAttribute('aria-expanded', 'true'); return;
+      }
+      const dd = e.target.closest('[data-deldo]');
+      if (dd) {
+        const id = dd.dataset.deldo; const x = users.find((y) => String(y.id) === id);
+        if (!confirm(tt(`Удалить запись «${x.publicName}» (#${x.id}) безвозвратно? Её роли, сессии, личные данные и неопубликованные работы будут удалены.`, `Permanently delete the record “${x.publicName}” (#${x.id})? Its roles, sessions, personal data and unpublished works will be deleted.`))) return;
+        dd.disabled = true; const err = sec.querySelector(`[data-delerr="${id}"]`);
+        try {
+          await api(`/api/admin/users/${id}/delete`, { method: 'POST', body: { confirmName: x.publicName } });
+          const item = dd.closest('.item'); item.innerHTML = `<span class="body" role="status" data-deleted="${esc(id)}"><b>${esc(x.publicName)}</b><span class="small">${esc(tt(`Запись #${id} удалена. Отметка — в журнале удалений.`, `Record #${id} deleted. It is logged in the deletion log.`))}</span></span>`;
+          users = users.filter((y) => y !== x);
+        } catch (er) {
+          dd.disabled = false;
+          const bl = er && er.data && er.data.blockers;
+          err.textContent = bl && bl.length ? bl.map((b) => b.text).join(' ') : errorText(er);
+        }
+        return;
+      }
       const b = e.target.closest('[data-r]'); if (!b) return;
       const who = (users.find((y) => String(y.id) === b.dataset.u) || {}).publicName || '';
       const rl = ROLE_LABEL[b.dataset.r]();
       if (!confirm(b.dataset.g === '1' ? tt(`Выдать роль «${rl}» — ${who}? Доступ появится сразу.`, `Grant the “${rl}” role to ${who}? Access starts immediately.`) : tt(`Снять роль «${rl}» — ${who}? Доступ пропадёт сразу.`, `Remove the “${rl}” role from ${who}? Access ends immediately.`))) return;
-      try { await api(`/api/admin/users/${b.dataset.u}/roles`, { method: 'POST', body: { role: b.dataset.r, grant: b.dataset.g === '1' } }); toast(tt('Роли обновлены', 'Roles updated')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/admin/users/${b.dataset.u}/roles`, { method: 'POST', body: { role: b.dataset.r, grant: b.dataset.g === '1' } }); actNote(tt('Роли обновлены', 'Roles updated')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
     sec.querySelectorAll('[data-transfer]').forEach((f) => f.addEventListener('submit', async (e) => {
-      e.preventDefault(); if (!f.to.value) { toast(tt('Выберите автора, которому передать карты', 'Choose the author to receive the cards')); return; }
+      e.preventDefault(); if (!f.to.value) { actNote(tt('Выберите автора, которому передать карты', 'Choose the author to receive the cards')); return; }
       const from = users.find((y) => String(y.id) === f.dataset.transfer) || {}; const to = users.find((y) => String(y.id) === f.to.value) || {};
       if (!confirm(tt(`Передать карты автора «${from.publicName}» (${from.cardCount}) аккаунту «${to.publicName}»${to.email ? ` (${to.email})` : ''}?`, `Transfer ${from.cardCount} card(s) by “${from.publicName}” to the account “${to.publicName}”${to.email ? ` (${to.email})` : ''}?`))) return;
-      try { const r = await api(`/api/admin/users/${f.dataset.transfer}/transfer-cards`, { method: 'POST', body: { to: Number(f.to.value) } }); toast(tt(`Карт передано: ${r.moved}`, `Cards transferred: ${r.moved}`)); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { const r = await api(`/api/admin/users/${f.dataset.transfer}/transfer-cards`, { method: 'POST', body: { to: Number(f.to.value) } }); actNote(tt(`Карт передано: ${r.moved}`, `Cards transferred: ${r.moved}`)); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
     sec.querySelectorAll('[data-email]').forEach((f) => f.addEventListener('submit', async (e) => {
-      e.preventDefault(); try { await api(`/api/admin/users/${f.dataset.email}`, { method: 'PATCH', body: { email: f.email.value } }); toast(tt('Email сохранён', 'Email saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      e.preventDefault(); try { await api(`/api/admin/users/${f.dataset.email}`, { method: 'PATCH', body: { email: f.email.value } }); actNote(tt('Email сохранён', 'Email saved')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
   },
 
@@ -386,7 +439,7 @@ const SECTIONS = {
       const kind = key[0]; const id = key.slice(1);
       const note = sec.querySelector(`[data-note="${key}"]`).value;
       const path = kind === 'c' ? 'curator-applications' : 'applications';
-      try { await api(`/api/admin/${path}/${id}/decide`, { method: 'POST', body: { approve: !!ok, note } }); toast(ok ? (kind === 'c' ? tt('Роль куратора выдана', 'Curator role granted') : tt('Роль фасилитатора выдана', 'Facilitator role granted')) : tt('Заявка отклонена', 'Application declined')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/admin/${path}/${id}/decide`, { method: 'POST', body: { approve: !!ok, note } }); actNote(ok ? (kind === 'c' ? tt('Роль куратора выдана', 'Curator role granted') : tt('Роль фасилитатора выдана', 'Facilitator role granted')) : tt('Заявка отклонена', 'Application declined')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -403,9 +456,9 @@ const SECTIONS = {
     sec.addEventListener('click', async (e) => {
       const rm = e.target.closest('[data-remove]'); const rs = e.target.closest('[data-restore]');
       try {
-        if (rm) { await api(`/api/admin/meetings/${rm.dataset.remove}/remove`, { method: 'POST', body: { reason: sec.querySelector(`[data-reason="${rm.dataset.remove}"]`).value } }); toast(tt('Встреча снята', 'Meeting taken down')); ctx.rerender(); }
+        if (rm) { await api(`/api/admin/meetings/${rm.dataset.remove}/remove`, { method: 'POST', body: { reason: sec.querySelector(`[data-reason="${rm.dataset.remove}"]`).value } }); actNote(tt('Встреча снята', 'Meeting taken down')); ctx.rerender(); }
         if (rs) { await api(`/api/admin/meetings/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); }
-      } catch (x) { toast(errorText(x)); }
+      } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -450,26 +503,26 @@ const SECTIONS = {
           <span class="small">${esc(tt('Карта исчезнет из галереи, игр и подборок, её файлы будут удалены — вернуть её будет нельзя. Всем фасилитаторам уйдёт уведомление и письмо с номером карты. Автору сообщите отдельно. Для временного скрытия используйте «Снять с публикации».', 'The card will disappear from the gallery, games and collections and its files will be deleted — it cannot be restored. All facilitators will get a notice and an email with the card number. Tell the author separately. To hide it temporarily, use “Remove”.'))}</span>
           <div class="row"><button class="btn danger sm" type="button" id="exyes">${esc(tt('Исключить окончательно', 'Exclude permanently'))}</button><button class="linkbtn" type="button" id="exno">${esc(tt('Отмена', 'Cancel'))}</button></div></div>`;
         ask.querySelector('#exno').onclick = () => { ask.innerHTML = ''; };
-        ask.querySelector('#exyes').onclick = async () => { try { await api(`/api/admin/cards/${ex.dataset.exclude}/exclude`, { method: 'POST', body: { confirm: true } }); toast(tt('Карта исключена, фасилитаторы уведомлены', 'Card excluded, facilitators notified')); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+        ask.querySelector('#exyes').onclick = async () => { try { await api(`/api/admin/cards/${ex.dataset.exclude}/exclude`, { method: 'POST', body: { confirm: true } }); actNote(tt('Карта исключена, фасилитаторы уведомлены', 'Card excluded, facilitators notified')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
         return;
       }
       if (rm) {
         ask.innerHTML = `<div class="notice red row" style="position:sticky;bottom:12px"><span class="grow">${esc(tt(`Снять ${rm.dataset.remove}? Карта исчезнет из библиотеки и всех подборок.`, `Remove ${rm.dataset.remove}? It disappears from the library and all selections.`))}</span><button class="btn danger sm" type="button" id="yes">${esc(tt('Снять', 'Remove'))}</button><button class="linkbtn" type="button" id="no">${esc(tt('Отмена', 'Cancel'))}</button></div>`;
         ask.querySelector('#no').onclick = () => { ask.innerHTML = ''; };
-        ask.querySelector('#yes').onclick = async () => { try { await api(`/api/admin/cards/${rm.dataset.remove}/remove`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+        ask.querySelector('#yes').onclick = async () => { try { await api(`/api/admin/cards/${rm.dataset.remove}/remove`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
       }
-      if (rs) { try { await api(`/api/admin/cards/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } }
+      if (rs) { try { await api(`/api/admin/cards/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } }
     });
     sec.querySelector('#rows').addEventListener('change', async (e) => {
       const a = e.target.closest('[data-author]'); const p = e.target.closest('[data-print]');
       try {
-        if (a) { await api(`/api/admin/cards/${a.dataset.author}`, { method: 'PATCH', body: { author: a.value } }); toast(tt('Автор сохранён', 'Author saved')); }
-        if (p) { await api(`/api/admin/cards/${p.dataset.print}/print`, { method: 'PATCH', body: { permission: p.value } }); toast(tt('Сохранено', 'Saved')); }
-      } catch (x) { toast(errorText(x)); }
+        if (a) { await api(`/api/admin/cards/${a.dataset.author}`, { method: 'PATCH', body: { author: a.value } }); actNote(tt('Автор сохранён', 'Author saved')); }
+        if (p) { await api(`/api/admin/cards/${p.dataset.print}/print`, { method: 'PATCH', body: { permission: p.value } }); actNote(tt('Сохранено', 'Saved')); }
+      } catch (x) { actNote(errorText(x), { error: true }); }
     });
     sec.querySelector('#up').addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { const r = await api('/api/admin/cards', { method: 'POST', form: new FormData(e.target) }); toast(tt(`Добавлено: ${r.created.length}`, `Added: ${r.created.length}`)); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { const r = await api('/api/admin/cards', { method: 'POST', form: new FormData(e.target) }); actNote(tt(`Добавлено: ${r.created.length}`, `Added: ${r.created.length}`)); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -484,7 +537,7 @@ const SECTIONS = {
     const sec = shell(ctx, 'comments', tt('Обсуждения и модерация', 'Discussions & moderation'), `<p class="small muted">${esc(tt('Последние сообщения под картами. Жалобы и правила модерации ещё уточняются; удалять может администратор и сам автор сообщения.', 'Latest messages under cards. Reports and moderation rules are being agreed; an admin or the author can delete a message.'))}</p>
       <div class="list">${comments.map((c) => `<div class="comment"><header><b>${esc(c.author)}</b><a href="${u('/cards/' + c.code)}">${esc(c.code)}</a><span>${esc(fmtDate(c.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>${demoPill(c.isDemo)}
         <button class="linkbtn danger" type="button" data-del="${c.id}">${esc(tt('Удалить', 'Delete'))}</button></header><p>${esc(c.text)}</p></div>`).join('') || `<p class="empty">${esc(tt('Сообщений нет.', 'No messages.'))}</p>`}</div>${logHtml}`);
-    sec.addEventListener('click', async (e) => { const d = e.target.closest('[data-del]'); if (!d) return; try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+    sec.addEventListener('click', async (e) => { const d = e.target.closest('[data-del]'); if (!d) return; try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   },
 
   async guide(ctx) {
@@ -516,12 +569,12 @@ const SECTIONS = {
         <p class="form-error" id="gaerr" role="alert"></p></div>`);
     sec.querySelectorAll('form.ga').forEach((f) => f.addEventListener('submit', async (e) => {
       e.preventDefault(); const [kind, n] = f.kind.value.split(':'); const fd = new FormData(); fd.append('file', f.file.files[0]);
-      try { await api(`/api/admin/guides/${f.dataset.g}/${kind}${n ? '?chapter=' + n : ''}`, { method: 'POST', form: fd }); toast(tt('Загружено', 'Uploaded')); f.reset(); } catch (x) { sec.querySelector('#gaerr').textContent = errorText(x); }
+      try { await api(`/api/admin/guides/${f.dataset.g}/${kind}${n ? '?chapter=' + n : ''}`, { method: 'POST', form: fd }); actNote(tt('Загружено', 'Uploaded')); f.reset(); } catch (x) { sec.querySelector('#gaerr').textContent = errorText(x); }
     }));
     sec.querySelector('#gf').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      try { const r = await api('/api/admin/guide', { method: 'POST', form: fd }); toast(tt(`Загружено глав: ${r.chapters}`, `Chapters loaded: ${r.chapters}`)); ctx.rerender(); } catch (x) { sec.querySelector('#gerr').textContent = errorText(x); }
+      try { const r = await api('/api/admin/guide', { method: 'POST', form: fd }); actNote(tt(`Загружено глав: ${r.chapters}`, `Chapters loaded: ${r.chapters}`)); ctx.rerender(); } catch (x) { sec.querySelector('#gerr').textContent = errorText(x); }
     });
   },
 
@@ -592,7 +645,7 @@ async function reviewsSection(ctx) {
     ${d.recent.length ? `<h2 style="margin:18px 0 6px">${esc(tt('Завершённые пересмотры', 'Completed re-reviews'))}</h2><div class="list">${d.recent.map((r) => `<a class="item" href="${u('/curator/works/' + r.workId)}"><span class="body"><b>${esc(tt('Работа', 'Work'))} №${r.workId} — ${esc(tt(...(RV_OUT[r.outcome] || ['—', '—'])))}</b><span class="small muted">${esc(r.decidedHow === 'auto' ? tt('по голосам кураторов', 'by curators’ votes') : tt('администратор', 'administrator'))} · ${esc(fmtDate(r.decidedAt, { day: 'numeric', month: 'short' }))}</span></span></a>`).join('')}</div>` : ''}`);
   sec.querySelector('#rvs').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api('/api/admin/review-settings', { method: 'PUT', body: { auto: f.auto.checked, threshold: Number(f.threshold.value) } }); toast(tt('Правила сохранены', 'Rules saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    try { await api('/api/admin/review-settings', { method: 'PUT', body: { auto: f.auto.checked, threshold: Number(f.threshold.value) } }); actNote(tt('Правила сохранены', 'Rules saved')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
   });
   sec.querySelectorAll('.rv-fin').forEach((f) => {
     const sync = () => { const o = (f.querySelector('input[name=o]:checked') || {}).value; f.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); f.querySelector('.rs-wrap').hidden = !o || o === 'accept'; const rt = f.querySelector('.rt'); if (rt) rt.hidden = o !== 'accept'; };
@@ -603,7 +656,112 @@ async function reviewsSection(ctx) {
       if (!outcome) { err.textContent = tt('Выберите итог.', 'Choose the outcome.'); return; }
       const body = { outcome, reasons: rui.pickedNumbers(f, 'fr'), explanation: f.explanation.value, replacementType: (f.querySelector('input[name=rt]:checked') || {}).value };
       const path = f.dataset.kind === 'review' ? `/api/admin/reviews/${f.dataset.id}/finish` : `/api/admin/appeals/${f.dataset.id}/decide`;
-      try { await api(path, { method: 'POST', body }); toast(tt('Решение сохранено, автор его увидит', 'Decision saved; the author will see it')); ctx.rerender(); } catch (x) { err.textContent = errorText(x); }
+      try { await api(path, { method: 'POST', body }); actNote(tt('Решение сохранено, автор его увидит', 'Decision saved; the author will see it')); ctx.rerender(); } catch (x) { err.textContent = errorText(x); }
     });
   });
+}
+
+// ---------- «Статистика» (12.12.2026) ----------
+// Период — целые дни в часовом поясе браузера администратора (у приложения нет своего пояса для отчётов); «Сегодня» по умолчанию.
+// «—» — нет данных (не фиксировалось в эти дни), 0 — реальный ноль. «Требует внимания сейчас» — без периода.
+const ST_PERIODS = [['today', 'Сегодня', 'Today'], ['yesterday', 'Вчера', 'Yesterday'], ['7', '7 дней', '7 days'], ['30', '30 дней', '30 days'], ['custom', 'Выбрать даты', 'Pick dates']];
+const ST_HEAD = [
+  ['newUsers', 'Новые участники', 'New members'], ['active', 'Активные участники', 'Active members'], ['messages', 'Написанные сообщения', 'Messages written'],
+  ['worksSubmitted', 'Поданные иллюстрации', 'Illustrations submitted'], ['cardsPublished', 'Карты, опубликованные в галерее', 'Cards published to the gallery'], ['launches', 'Запущенные встречи', 'Meetings launched'],
+];
+const stTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+const stToday = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const stShift = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const stDay = (d, opt = { day: 'numeric', month: 'short' }) => new Intl.DateTimeFormat(tt('ru-RU', 'en-GB'), { ...opt, timeZone: 'UTC' }).format(new Date(d + 'T00:00:00Z'));
+const stNum = (v) => (v == null ? '—' : new Intl.NumberFormat(tt('ru-RU', 'en-GB')).format(v));
+
+/** Столбики по дням: inline SVG без библиотек; подпись у каждого столбика (title) и таблица рядом. */
+function stChart(days, values, label) {
+  const W = 640; const H = 180; const L = 34; const B = 22; const T = 10; const n = days.length;
+  const max = Math.max(1, ...values); const step = (W - L) / n; const bw = Math.max(2, Math.min(36, step - 2));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const ticks = n <= 8 ? days.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1];
+  const bars = values.map((v, i) => {
+    const x = L + i * step + (step - bw) / 2; const top = y(v); const h = H - B - top;
+    const tip = `${stDay(days[i], { day: 'numeric', month: 'long' })}: ${stNum(v)}`;
+    return `<g class="st-bar"><title>${esc(tip)}</title><rect class="st-hit" x="${(L + i * step).toFixed(1)}" y="${T}" width="${step.toFixed(1)}" height="${H - B - T}"></rect>`
+      + (v > 0 ? `<path class="st-fill" d="M${x.toFixed(1)},${(H - B).toFixed(1)} V${(top + Math.min(4, h)).toFixed(1)} q0,-${Math.min(4, h).toFixed(1)} ${Math.min(4, h).toFixed(1)},-${Math.min(4, h).toFixed(1)} H${(x + bw - Math.min(4, h)).toFixed(1)} q${Math.min(4, h).toFixed(1)},0 ${Math.min(4, h).toFixed(1)},${Math.min(4, h).toFixed(1)} V${(H - B).toFixed(1)} Z"></path>` : '') + '</g>';
+  }).join('');
+  return `<svg class="st-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}: ${esc(tt('по дням, всего', 'by day, total'))} ${values.reduce((s, v) => s + v, 0)}">
+    <line class="st-grid" x1="${L}" x2="${W}" y1="${y(max)}" y2="${y(max)}"></line><line class="st-axis" x1="${L}" x2="${W}" y1="${H - B}" y2="${H - B}"></line>
+    <text class="st-tick" x="${L - 6}" y="${y(max) + 4}" text-anchor="end">${stNum(max)}</text><text class="st-tick" x="${L - 6}" y="${H - B + 4}" text-anchor="end">0</text>
+    ${bars}${ticks.map((i) => `<text class="st-tick" x="${(L + i * step + step / 2).toFixed(1)}" y="${H - 6}" text-anchor="${n > 8 && i === n - 1 ? 'end' : n > 8 && i === 0 ? 'start' : 'middle'}">${esc(stDay(days[i]))}</text>`).join('')}</svg>`;
+}
+
+async function statsSection(ctx) {
+  const q = new URLSearchParams(location.search); const tz = stTz(); const today = stToday(tz);
+  let p = ST_PERIODS.some((x) => x[0] === q.get('p')) ? q.get('p') : 'today';
+  const okDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  let from; let to;
+  if (p === 'custom' && okDay(q.get('from')) && okDay(q.get('to'))) { from = q.get('from'); to = q.get('to'); if (to < from) [from, to] = [to, from]; }
+  else if (p === 'custom') { from = stShift(today, -6); to = today; }
+  else if (p === 'yesterday') { from = to = stShift(today, -1); }
+  else if (p === '7' || p === '30') { from = stShift(today, -(Number(p) - 1)); to = today; }
+  else { from = to = today; }
+  const sec = shell(ctx, 'stats', tt('Статистика', 'Statistics'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
+  const d = await api(`/api/admin/stats?${new URLSearchParams({ from, to, tz })}`);
+  if (!ctx.alive()) return;
+  const H = d.headline; const S = d.sections; const A = d.attention;
+  const chartKeys = ST_HEAD.filter(([k]) => H[k].byDay);
+  let metric = chartKeys.some(([k]) => k === q.get('m')) ? q.get('m') : 'newUsers';
+  const go = (patch) => { const n = new URLSearchParams(location.search); for (const [k, v] of Object.entries(patch)) { if (v == null) n.delete(k); else n.set(k, v); } const qs = String(n); ctx.navigate('/admin/stats' + (qs ? '?' + qs : ''), { replace: true }); };
+  const sinceTxt = stDay(d.since.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' });
+  const row = (ru, en, v, hint) => `<div class="st-row"><span>${esc(tt(ru, en))}${hint ? `<span class="small muted"> · ${esc(hint)}</span>` : ''}</span><b>${stNum(v)}</b></div>`;
+  const block = (ru, en, rows, note) => `<section class="st-block"><h3>${esc(tt(ru, en))}</h3>${rows.join('')}${note ? `<p class="small muted st-note">${esc(note)}</p>` : ''}</section>`;
+  const fmtSplit = (sp, ru, en, names) => (sp.total == null ? [row(ru, en, null, tt('нет данных: ещё не записывается', 'no data: not recorded yet'))] : [...names.map(([k, r2, e2]) => row(r2, e2, sp.byKind[k])), ...(sp.byKind.unknown ? [row('— не указано (запуск до учёта или формат неизвестен)', '— not recorded (before tracking or format unknown)', sp.byKind.unknown)] : [])]);
+  const G = S.games; const M = S.meetings;
+  const periodTxt = from === to ? stDay(from, { day: 'numeric', month: 'long', year: 'numeric' }) : `${stDay(from, { day: 'numeric', month: 'long' })} — ${stDay(to, { day: 'numeric', month: 'long', year: 'numeric' })}`;
+  const chartVals = H[metric].byDay; const chartLbl = tt(...ST_HEAD.find(([k]) => k === metric).slice(1));
+  const att = [
+    [A.worksReview, '/admin/works', 'Работы у кураторов', 'Works with curators'], [A.worksToPublish, '/admin/works', 'Работы к публикации', 'Works to publish'],
+    [A.roleApplications, '/admin/applications', 'Заявки на роли', 'Role applications'], [A.workshops, '/admin/workshops', 'Новые заявки на онлайн-занятия', 'New workshop requests'],
+    [A.print, '/admin/decks', 'Новые заявки на печатные колоды', 'New printed deck requests'], [A.messages, '/admin/messages', 'Переписки с непрочитанными сообщениями', 'Conversations with unread messages'],
+  ];
+  sec.innerHTML = `
+    <div class="st-filter">
+      <div class="chips" role="group" aria-label="${esc(tt('Период', 'Period'))}">${ST_PERIODS.map(([k, ru, en]) => `<button class="chip" type="button" data-p="${k}" aria-pressed="${p === k}">${esc(tt(ru, en))}</button>`).join('')}</div>
+      ${p === 'custom' ? `<form class="st-dates" id="st-dates"><label>${esc(tt('С', 'From'))} <input type="date" name="from" value="${esc(from)}" max="${esc(today)}" required></label>
+        <label>${esc(tt('По', 'To'))} <input type="date" name="to" value="${esc(to)}" max="${esc(today)}" required></label><button class="btn small" type="submit">${esc(tt('Показать', 'Show'))}</button></form>` : ''}
+      <p class="small muted st-period">${esc(periodTxt)} · ${esc(tt('часовой пояс', 'time zone'))}: <b>${esc(d.tz)}</b></p>
+    </div>
+    <div class="st-kpis">${ST_HEAD.map(([k, ru, en]) => `<div class="st-kpi"><b>${stNum(H[k].total)}</b><span>${esc(tt(ru, en))}</span></div>`).join('')}</div>
+    <p class="small muted">${esc(tt('Активные — аккаунты, у которых за период есть хотя бы одно из действий:', 'Active — accounts with at least one of these actions in the period:'))} ${esc(d.activeIncludes.map((x) => tt(x.ru, x.en)).join('; '))}.</p>
+    <section class="st-chart card-ui flat">
+      <div class="st-chart-head"><h2>${esc(tt('По дням', 'By day'))}</h2>
+        <label class="small">${esc(tt('Показатель', 'Metric'))} <select id="st-metric">${chartKeys.map(([k, ru, en]) => `<option value="${k}" ${k === metric ? 'selected' : ''}>${esc(tt(ru, en))}</option>`).join('')}</select></label></div>
+      ${d.days.length > 1 ? stChart(d.days, chartVals, chartLbl) : `<p class="small muted">${esc(tt('График по дням — для периода от двух дней.', 'The daily chart needs a period of two days or more.'))}</p>`}
+      <details class="st-table"><summary>${esc(tt('Таблица по дням', 'Table by day'))}</summary>
+        <div class="table-wrap"><table><thead><tr><th scope="col">${esc(tt('День', 'Day'))}</th>${chartKeys.map(([, ru, en]) => `<th scope="col">${esc(tt(ru, en))}</th>`).join('')}</tr></thead>
+        <tbody>${d.days.map((day, i) => `<tr><th scope="row">${esc(stDay(day, { day: 'numeric', month: 'short', year: 'numeric' }))}</th>${chartKeys.map(([k]) => `<td>${stNum(H[k].byDay[i])}</td>`).join('')}</tr>`).join('')}
+        <tr class="st-sum"><th scope="row">${esc(tt('Итого', 'Total'))}</th>${chartKeys.map(([k]) => `<td>${stNum(H[k].total)}</td>`).join('')}</tr></tbody></table></div></details>
+    </section>
+    <div class="st-blocks">
+      ${block('Участники', 'Members', [row('Новые', 'New', S.people.newUsers), row('Активные', 'Active', S.people.active), row('Всего сейчас', 'Total now', S.people.total)])}
+      ${block('Иллюстрации и карты', 'Illustrations & cards', [row('Поданы', 'Submitted', S.works.submitted), row('Поданы повторно', 'Resubmitted', S.works.resubmitted), row('Возвращены на доработку', 'Returned for changes', S.works.returned), row('Отклонены', 'Rejected', S.works.rejected), row('Опубликованы в галерее', 'Published to the gallery', S.works.published)],
+        tt('Публикация — по дате появления карты в галерее; одобрение куратора и правка карты не считаются.', 'Publication is counted by the date the card appeared in the gallery; curator approval and edits are not counted.'))}
+      ${block('Встречи', 'Meetings', [row('Опубликованы', 'Published', M.published), row('— живые', '— in person', M.publishedLive), row('— онлайн', '— online', M.publishedOnline), row('Запущены', 'Launched', M.launches),
+        ...fmtSplit(M.launchFormat, '— запуски по формату', '— launches by format', [['live', '— запуски живых', '— in-person launches'], ['online', '— запуски онлайн', '— online launches']]),
+        ...fmtSplit(M.launchMethod, '— запуски по способу', '— launches by method', [['from_meeting', '— из встречи', '— from a meeting'], ['from_collection', '— из подборки', '— from a collection']]),
+        row('Участников подключилось', 'Participants joined', M.joined)])}
+      ${block('Общение', 'Communication', [row('Сообщений', 'Messages', S.talk.messages, `${stNum(S.talk.senders)} ${tt('авторов', 'senders')}`), row('— в чатах', '— in chats', S.talk.chat, `${stNum(S.talk.chatSenders)} ${tt('авт.', 'snd.')}`), row('— в обсуждениях карт', '— card discussions', S.talk.comments, `${stNum(S.talk.commentSenders)} ${tt('авт.', 'snd.')}`), row('— в переписке с администрацией', '— with the administration', S.talk.dm, `${stNum(S.talk.dmSenders)} ${tt('авт.', 'snd.')}`)])}
+      ${block('Истории', 'Stories', [row('Историй', 'Stories', S.stories.stories), row('Авторов', 'Authors', S.stories.authors)])}
+      ${block('Игры и обмены', 'Games & exchanges', [row('Одиночные игры начаты', 'Solo games started', G.soloStarted), row('Одиночные игры завершены', 'Solo games finished', G.soloFinished, tt('нет завершения', 'no end point')), row('Игры компанией начаты', 'Group games started', G.groupStarted), row('Игры компанией завершены', 'Group games finished', G.groupFinished),
+        row('Вопросы другу отправлены', 'Questions sent to friends', G.questionsSent), row('Обмены с ответом', 'Exchanges answered', G.exchangesAnswered), row('Ответы в групповых обменах', 'Group exchange answers', G.groupAnswers)],
+        `${tt('Игры считаются с', 'Games are counted since')} ${sinceTxt}${G.soloStarted == null ? tt(' — за выбранные дни данных нет.', ' — no data for the selected days.') : G.partial ? tt(' — период начинается раньше, часть дней без данных.', ' — the period starts earlier, some days have no data.') : '.'} ${tt('«Отправлено» — отправитель поделился ссылкой или скопировал её; отменённое меню не считается.', '“Sent” means the sender shared or copied the link; a cancelled share sheet is not counted.')}`)}
+      ${block('Подборки', 'Collections', [row('Личные', 'Personal', S.collections.personal), row('Для встреч', 'For meetings', S.collections.meeting), row('Использованы в запусках', 'Used in launches', S.collections.usedInLaunches)])}
+      ${block('Заявки и отзывы', 'Requests & feedback', [row('Онлайн-занятия', 'Online workshops', S.requests.workshops), row('Печатные колоды', 'Printed decks', S.requests.print), row('Отзывы о проекте', 'Project feedback', S.requests.feedbackProject), row('Отзывы о встречах', 'Meeting feedback', S.requests.feedbackMeeting)])}
+    </div>
+    <section class="st-attn"><h2>${esc(tt('Требует внимания сейчас', 'Needs attention now'))}</h2><p class="small muted">${esc(tt('Текущие очереди — не зависят от выбранного периода.', 'Current queues — independent of the selected period.'))}</p>
+      <div class="list adm-rows">${att.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${stNum(n)}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}
+      <div class="item"><span class="adm-count">—</span><span class="body"><b>${esc(tt('Непросмотренные отзывы', 'Unseen feedback'))}</b><span class="small muted">${esc(tt('У отзывов нет отметки «просмотрено» — посчитать нельзя.', 'Feedback has no “seen” mark, so this cannot be counted.'))}</span></span></div></div>
+    </section>`;
+  sec.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => go({ p: b.dataset.p === 'today' ? null : b.dataset.p, from: null, to: null })));
+  const f = sec.querySelector('#st-dates');
+  if (f) f.addEventListener('submit', (e) => { e.preventDefault(); const a = f.from.value; const b = f.to.value; if (okDay(a) && okDay(b)) go({ p: 'custom', from: a, to: b }); });
+  sec.querySelector('#st-metric').addEventListener('change', (e) => go({ m: e.target.value }));
 }

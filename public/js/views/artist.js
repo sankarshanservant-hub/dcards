@@ -1,7 +1,7 @@
 // Кабинет автора: подача работ (согласие → файлы), статусы каждой работы, причины решения, исправление в ту же заявку,
 // новая версия опубликованной карты, снятие своей карты.
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, upload, errorText, toast, fmtDate } from '../util.js';
+import { esc, tt, u, api, upload, errorText, actNote, fmtDate } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, needLogin, loading, failed, WORK_STATUS, statusPill, demoPill, timeline, stepsBar, ic, hasRole } from '../ui.js';
 import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullHtml } from '../author-terms.js';
@@ -85,28 +85,28 @@ export async function cabinet(ctx) {
     const ww = e.target.closest('[data-wwithdraw]');
     if (ww) {
       if (!confirm(tt('Снять работу с рассмотрения? Кураторы перестанут её видеть, изображение будет удалено.', 'Withdraw the work from review? Curators will no longer see it and the image will be deleted.'))) return;
-      try { await api(`/api/artist/works/${ww.dataset.wwithdraw}/withdraw`, { method: 'POST' }); toast(tt('Работа снята с рассмотрения', 'The work was withdrawn from review')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/artist/works/${ww.dataset.wwithdraw}/withdraw`, { method: 'POST' }); actNote(tt('Работа снята с рассмотрения', 'The work was withdrawn from review')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
       return;
     }
     const rv = e.target.closest('[data-revoke]');
     if (rv) {
       if (!confirm(tt(`Отозвать разрешение на версию ${rv.dataset.vl} карты ${rv.dataset.revoke}? Эта версия больше не будет использоваться, её файлы будут удалены, фасилитаторы получат уведомление. Текущая версия остаётся в галерее.`, `Withdraw permission for version ${rv.dataset.vl} of card ${rv.dataset.revoke}? This version will no longer be used, its files will be deleted and facilitators will be notified. The current version stays in the gallery.`))) return;
-      try { await api(`/api/artist/cards/${rv.dataset.revoke}/versions/${rv.dataset.vid}/revoke`, { method: 'POST' }); toast(tt('Разрешение на прежнюю версию отозвано', 'Permission for the earlier version withdrawn')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/artist/cards/${rv.dataset.revoke}/versions/${rv.dataset.vid}/revoke`, { method: 'POST' }); actNote(tt('Разрешение на прежнюю версию отозвано', 'Permission for the earlier version withdrawn')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     }
   });
   ctx.main.querySelectorAll('[data-fix]').forEach((f) => f.image.addEventListener('change', async () => {
     if (!f.image.files.length) return;
     const pr = await prepareImage(f.image.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
-    if (!pr || pr.error) { if (pr) toast(pr.error); f.image.value = ''; return; }
+    if (!pr || pr.error) { if (pr) actNote(pr.error); f.image.value = ''; return; }
     const fd = new FormData(); fd.append('image', pr.file); fd.append('note', f.note.value);
     if (termsEd) {
       const cb = f.querySelector(`#fixterms-${f.dataset.fix}`);
-      if (!cb.checked) { toast(termsEd.short.check); f.image.value = ''; cb.focus(); return; }
-      try { fd.append('consentId', String(await accept(termsEd.id, 'resubmit', 'work:' + f.dataset.fix))); } catch (x) { toast(errorText(x)); return; }
+      if (!cb.checked) { actNote(termsEd.short.check); f.image.value = ''; cb.focus(); return; }
+      try { fd.append('consentId', String(await accept(termsEd.id, 'resubmit', 'work:' + f.dataset.fix))); } catch (x) { actNote(errorText(x), { error: true }); return; }
     }
     f.querySelector('label.btn').classList.add('busy');
-    try { await api(`/api/artist/works/${f.dataset.fix}/versions`, { method: 'POST', form: fd }); toast(tt('Исправленная версия отправлена кураторам', 'Corrected version sent to curators')); ctx.rerender(); }
-    catch (x) { toast(errorText(x)); f.querySelector('label.btn').classList.remove('busy'); f.image.value = ''; }
+    try { await api(`/api/artist/works/${f.dataset.fix}/versions`, { method: 'POST', form: fd }); actNote(tt('Исправленная версия отправлена кураторам', 'Corrected version sent to curators')); ctx.rerender(); }
+    catch (x) { actNote(errorText(x), { error: true }); f.querySelector('label.btn').classList.remove('busy'); f.image.value = ''; }
   }));
   ctx.main.querySelector('#mycards').addEventListener('click', (e) => {
     // 12.12.2026 (UX-аудит): «Новая версия» — кнопка (фокус с клавиатуры, имя с номером карты); выбор файла — прежний обработчик change
@@ -125,14 +125,14 @@ export async function cabinet(ctx) {
     slot.scrollIntoView({ behavior: 'smooth', block: 'center' });
     slot.querySelector('[data-no]').onclick = () => { slot.innerHTML = ''; };
     slot.querySelector('[data-yes]').onclick = async () => {
-      try { await api(`/api/artist/cards/${code}/withdraw`, { method: 'POST' }); toast(tt('Карта убрана с сайта', 'Card removed')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/artist/cards/${code}/withdraw`, { method: 'POST' }); actNote(tt('Карта убрана с сайта', 'Card removed')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     };
   });
   ctx.main.querySelector('#mycards').addEventListener('change', async (e) => {
     const inp = e.target.closest('[data-replace]'); if (!inp || !inp.files[0]) return;
     const code = inp.dataset.replace;
     const pr = await prepareImage(inp.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
-    if (!pr || pr.error) { if (pr) toast(pr.error); inp.value = ''; return; }
+    if (!pr || pr.error) { if (pr) actNote(pr.error); inp.value = ''; return; }
     const picked = pr.file;
     ask.innerHTML = `<div class="notice stack"><b>${esc(tt(`Новая версия карты ${code}`, `New version of card ${code}`))}</b>
       <span>${esc(tt('Опубликованная версия остаётся видна, пока куратор не одобрит замену. Куратор решит: это исправление той же карты (номер и обсуждение сохранятся) или новая карта (новый номер и своё обсуждение).', 'The published version stays visible until a curator approves the replacement. The curator decides: a fix of the same card (number and discussion kept) or a new card (new number and its own discussion).'))}</span>
@@ -146,10 +146,10 @@ export async function cabinet(ctx) {
       fd.append('image', picked); fd.append('note', ask.querySelector('#rnote').value);
       fd.append('termsAccepted', String(ask.querySelector('#rterms').checked)); fd.append('termsVersion', session.config.termsVersion);
       if (termsEd) {
-        if (!ask.querySelector('#rterms').checked) { toast(termsEd.short.check); return; }
-        try { fd.append('consentId', String(await accept(termsEd.id, 'replacement', code))); } catch (x) { toast(errorText(x)); return; }
+        if (!ask.querySelector('#rterms').checked) { actNote(termsEd.short.check); return; }
+        try { fd.append('consentId', String(await accept(termsEd.id, 'replacement', code))); } catch (x) { actNote(errorText(x), { error: true }); return; }
       }
-      try { const r = await api(`/api/artist/cards/${code}/replace`, { method: 'POST', form: fd }); toast(tt('Новая версия отправлена', 'New version sent')); ctx.navigate('/artist/works/' + r.id); } catch (x) { toast(errorText(x)); }
+      try { const r = await api(`/api/artist/cards/${code}/replace`, { method: 'POST', form: fd }); actNote(tt('Новая версия отправлена', 'New version sent')); ctx.navigate('/artist/works/' + r.id); } catch (x) { actNote(errorText(x), { error: true }); }
     };
   });
 }
@@ -417,8 +417,8 @@ export async function work(ctx, id) {
       note: w.status === 'published' && w.card ? `${tt('Карта', 'Card')} ${w.card.code}` : '', href: w.status === 'published' && w.card ? u('/cards/' + w.card.code) : '',
       state: w.status === 'published' ? 'done' : ['needs_changes', 'rejected'].includes(w.status) ? 'bad' : 'todo' },
   ];
+  ctx.back = { href: u('/artist'), label: tt('Кабинет автора', 'Author space') };
   ctx.main.innerHTML = `<div class="wrap page stack">
-    <a href="${u('/artist')}" class="small">← ${esc(tt('Кабинет автора', 'Author space'))}</a>
     <div class="row" style="gap:8px">${statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill">${esc(tt('Новая версия карты', 'New version of card'))} ${esc(w.targetCard.code)}</span>` : ''}</div>
     <h1>${esc(tt('Работа', 'Work'))} №${w.id}</h1>
     <div class="cols-2">
@@ -444,9 +444,9 @@ export async function work(ctx, id) {
   if (vf) vf.addEventListener('submit', async (e) => {
     e.preventDefault();
     const pr = await prepareImage(vf.image.files[0]); // пропорции не 7 : 12 — выбор фрагмента (07.12.2026)
-    if (!pr || pr.error) { if (pr) toast(pr.error); return; }
+    if (!pr || pr.error) { if (pr) actNote(pr.error); return; }
     const fd = new FormData(vf); fd.set('image', pr.file);
-    try { await api(`/api/artist/works/${id}/versions`, { method: 'POST', form: fd }); toast(tt('Новая версия отправлена', 'New version sent')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    try { await api(`/api/artist/works/${id}/versions`, { method: 'POST', form: fd }); actNote(tt('Новая версия отправлена', 'New version sent')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
   });
 }
 
@@ -489,7 +489,7 @@ function wireAuthor(ctx, id) {
       try {
         const fileIds = await rui.uploadFiles(id, f.files.files);
         await api(path, { method: 'POST', body: { text: f.text.value, fileIds } });
-        toast(okText); ctx.rerender();
+        actNote(okText); ctx.rerender();
       } catch (x) { err.textContent = errorText(x); busy = false; btn.disabled = false; }
     });
   };
@@ -524,19 +524,24 @@ export function historyRow(h) {
 const AUTHOR_INTRO = null; // { ru: ['абзац', …], en: [...] } — вставить, когда текст будет готов
 export function about(ctx) {
   const intro = AUTHOR_INTRO ? (lang === 'en' ? AUTHOR_INTRO.en : AUTHOR_INTRO.ru).map((p) => `<p>${esc(p)}</p>`).join('') : '';
-  ctx.main.innerHTML = `<div class="wrap page narrow stack">
-    <div class="page-head"><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Стать автором карты', 'Become a card author'))}</h1></div>
-    <p class="lead" style="margin:0">${esc(tt('Есть работа, с которой может начаться разговор? Покажите её кураторам.', 'Have a work that could start a conversation? Show it to the curators.'))}</p>
+  // 12.12.2026 (третий пакет, п.1): тексты владельца дословно; порядок рассмотрения и права не меняются (публичный текст —
+  // о решениях кураторов, внутренний шаг публикации администратором не описываем).
+  ctx.main.innerHTML = `<div class="wrap page narrow stack ab-page">
+    <div class="page-head"><p class="eyebrow">Dialogue Cards</p><h1>${esc(tt('Стать автором Карт Диалога', 'Become an author of Dialogue Cards'))}</h1></div>
+    <p class="lead" style="margin:0">${esc(tt('Есть иллюстрация, с которой может начаться разговор? Покажите её кураторам.', 'Have an illustration that could start a conversation? Show it to the curators.'))}</p>
     ${intro}
-    <h2>${esc(tt('Как это устроено', 'How it works'))}</h2>
+    <h2>${esc(tt('Шаги', 'Steps'))}</h2>
     <ol class="steps">
-      <li>${esc(tt('Вы знакомитесь с условиями использования работы и руководством для автора.', 'You read the terms of use of the work and the guide for authors.'))}</li>
-      <li>${esc(tt('Загружаете иллюстрацию — после входа по email.', 'You upload the illustration — after signing in with email.'))}</li>
-      <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
-      <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
+      <li>${esc(tt('Ознакомьтесь с условиями использования работы и гайдом для автора.', 'Read the terms of use of the work and the guide for authors.'))}</li>
+      <li>${esc(tt('Загрузите иллюстрацию (необходимо войти по email).', 'Upload your illustration (you need to sign in with email).'))}</li>
+      <li>${esc(tt('После рассмотрения работы кураторы опубликуют её в онлайн-галерее, вернут на доработку или отклонят. В случае возврата или отказа вы увидите причину.', 'After reviewing the work, the curators will publish it in the online gallery, return it for revision or decline it. If it is returned or declined, you will see the reason.'))}</li>
+      <li>${esc(tt('Статус каждой работы будет отображён в кабинете автора.', 'The status of each work will be shown in the author space.'))}</li>
     </ol>
-    <div class="ab-acts"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
+    <div class="ab-acts"><a class="btn yellow ab-add" href="${u('/artist/submit')}">${ic.plus}<span>${esc(tt('Добавить работу', 'Add a work'))}</span></a>
       ${materialsRowHtml()}</div>
-    ${inviteHtml()}
+    <div class="ab-ws stack" style="gap:10px">
+      <p style="margin:0">${esc(tt('Хотите узнать больше о метафорическом мышлении и создании карт на онлайн-занятиях? Оставьте заявку.', 'Want to learn more about metaphorical thinking and creating cards at online workshops? Leave a request.'))}</p>
+      <div><a class="btn light" href="${u('/workshops')}">${esc(tt('Хочу на онлайн-занятие', 'I want to join an online workshop'))}</a></div>
+    </div>
   </div>`;
 }

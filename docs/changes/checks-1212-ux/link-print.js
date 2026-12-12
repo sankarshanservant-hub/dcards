@@ -1,5 +1,5 @@
 // 12.12.2026: пересланная личная ссылка обмена ведёт на форму ответа; «Запросить печатную колоду» в меню фасилитатора. Сервер на 3181 с ADMIN_PASSWORD=local-check-pass.
-const { chromium, devices } = require('playwright'); const B = 'http://localhost:3181'; const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
+const { chromium, devices } = require('playwright'); const B = process.env.B || 'http://localhost:3181'; const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
 (async () => { const br = await chromium.launch(); const H = { Origin: B, 'Content-Type': 'application/json' };
   for (const [n, o] of [['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1363, height: 936 } }]]) {
     // личная ссылка, пересланная другому

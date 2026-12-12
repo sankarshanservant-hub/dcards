@@ -61,7 +61,7 @@ const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
     await p.fill('#sf-text', `Без разрешения ${name}`); await p.fill('#sf-name', '');
     await p.check('#sf-pub'); await p.uncheck('#sf-pub');
     await p.click('#sff button[type=submit]'); await p.waitForURL(/\/feedback$/);
-    ok(/Спасибо, отзыв отправлен/.test(await p.locator('#toast').innerText()), `${name}: после отправки — «Отзывы» и «Спасибо, отзыв отправлен»`);
+    ok(/Спасибо, отзыв отправлен/.test(await p.locator('.act-note').innerText()), `${name}: после отправки — «Отзывы» и строка «Спасибо, отзыв отправлен» (не всплывает, 12.12.2026)`);
     // верхняя навигация из формы — к списку
     await p.click('.sf-add'); await p.waitForURL(/\/feedback\/new$/);
     await p.locator('#backbar .nav-ic').last().click(); await p.waitForURL(/\/feedback$/);
