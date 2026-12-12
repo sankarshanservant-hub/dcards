@@ -34,6 +34,8 @@ export async function page(ctx, token) {
     return failed(ctx.main, e, ctx.rerender);
   }
   if (!ctx.alive()) return;
+  // личную ссылку отправителя открыл другой человек (её переслали вместо приглашения) — показываем ему форму ответа
+  if (v.redirect) { ctx.navigate('/x/' + v.redirect, { replace: true }); return; }
   // старые ссылки «?story=1» (уведомления о сторис) ведут на отдельный экран сторис
   if (new URL(location.href).searchParams.get('story') === '1' && v.kind !== 'group' && v.story) { ctx.navigate(`/x/${token}/story`, { replace: true }); return; }
   const ui = { busy: false, err: '' };
@@ -173,6 +175,7 @@ export async function storyPage(ctx, token) {
   loading(ctx.main);
   let v;
   try { v = await api(`/api/x/${encodeURIComponent(token)}`); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (v.redirect) { ctx.navigate('/x/' + v.redirect, { replace: true }); return; }
   if (!ctx.alive()) return;
   const isGroup = v.kind === 'group';
   if (!isGroup && (!v.answered || !['a', 'b'].includes(v.role))) { ctx.navigate(`/x/${token}`, { replace: true }); return; }

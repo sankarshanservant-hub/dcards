@@ -287,4 +287,8 @@ function stats(days = 30, showDemo = false) {
     note: 'Гость между устройствами — разные люди для счёта; новый обмен не доказывает нового уникального человека.' };
 }
 
-module.exports = { create, resolve, view, answer, story, mine, claim, storyHash, reply, opened, sent, stats, event, questionOf, DEFAULT_QUESTION };
+/** 12.12.2026: личную ссылку отправителя (a_secret) открыл не он сам (другой браузер, не его аккаунт) — скорее всего, ссылку
+ *  переслали вместо приглашения. Такому человеку показываем приглашение (форму ответа), а не экран отправителя. */
+const inviteForStranger = (x, token, user, visitor) => (x.a_secret === token && !same(x, 'a', user, visitor) ? x.invite_token : null);
+
+module.exports = { inviteForStranger, create, resolve, view, answer, story, mine, claim, storyHash, reply, opened, sent, stats, event, questionOf, DEFAULT_QUESTION };

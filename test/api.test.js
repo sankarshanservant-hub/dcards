@@ -483,7 +483,11 @@ test('Обмен: два независимых браузера, скрытый
   assert.ok(bA.unread >= 1 && bA.items[0].url === `/x/${secA}`, 'А: «Друг ответил на карту» ведёт в его обмен');
   assert.equal((await call('GET', '/api/bell', null, { visitor: VC })).json.items.length, 0, 'другой гость чужих событий не видит');
   mine = (await call('GET', `/api/exchanges?card=${code}`, null, { visitor: VA })).json.exchanges; assert.ok(mine[0].answered, '«Друг ответил» на карте');
-  const va = (await call('GET', `/api/x/${secA}`)).json; assert.equal(va.otherText, 'Вижу утро и тишину', 'личная ссылка А работает из любого браузера');
+  const va = (await call('GET', `/api/x/${secA}`, null, { visitor: VA })).json; assert.equal(va.otherText, 'Вижу утро и тишину', 'личная ссылка А открывает его обмен');
+  // 12.12.2026: личную ссылку А открыл не он (переслал вместо приглашения) — ведём на приглашение, экран А не отдаём
+  const fw = (await call('GET', `/api/x/${secA}`, null, { visitor: VC })).json;
+  assert.deepEqual(fw, { redirect: inv }, 'чужой браузер по личной ссылке А — к приглашению');
+  assert.equal((await call('GET', `/api/x/${secA}`)).json.redirect, inv, 'без браузерного id — тоже к приглашению');
   // посторонний по пересланной ссылке-приглашению после использования — ничего личного
   const st = (await call('GET', `/api/x/${inv}`, null, { visitor: VC })).json;
   assert.equal(st.role, 'stranger'); assert.ok(!JSON.stringify(st).includes('утро') && !JSON.stringify(st).includes('дорогу'));
