@@ -7,9 +7,8 @@ import { session, needLogin, loading, failed, WORK_STATUS, statusPill, demoPill,
 import { loadTerms, resetTermsCache, stepHtml, miniHtml, openFull, accept, fullHtml } from '../author-terms.js';
 import { inviteHtml } from './workshops.js';
 import * as rui from '../reasons-ui.js';
-import { mountSections, downloadHtml, guideActionsHtml, wireGuideActions } from './author-guide.js';
+import { mountSections, downloadHtml, wireGuideActions, materialsRowHtml } from './author-guide.js';
 import { UPLOAD_HINT, withKindType } from '../author-image.js';
-import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 import { prepareImage, recrop } from '../cropper.js';
 import { loadSubmit, saveSubmit, clearSubmit } from '../submit-state.js';
 import { mountCreation } from './stories.js';
@@ -53,15 +52,14 @@ export async function cabinet(ctx) {
   const other = data.works.filter((w) => !['needs_changes', 'submitted', 'discussion', 'recommended', 'approved'].includes(w.status));
   const showAll = ctx.query.get('all') === '1';
   const group = (title, list, open = true) => (list.length ? `<section class="stack" style="gap:8px"><h2 style="margin:10px 0 0">${esc(title)} <span class="muted" style="font-size:1rem">· ${list.length}</span></h2>${list.map(workCard).join('')}</section>` : '');
-  // Порядок (11.12.2026): «Кабинет автора» → «Предложить иллюстрацию» → гайд и краткие критерии в одну строку → приглашение
+  // Порядок (11.12.2026): «Кабинет автора» → «Предложить иллюстрацию» (сразу подача) → «Полный гайд» и «Краткие критерии» в один
+  // ряд, как на «Стать автором карты» (12.12.2026; PDF — внутри полного гайда) → приглашение
   // на занятия → «На рассмотрении» (подсказка о причине возврата, затем работы: сначала возвращённые на доработку).
   const active = [...need, ...review];
   ctx.main.innerHTML = `<div class="wrap page stack ac-cab">
     <div class="page-head"><h1>${esc(tt('Кабинет автора', 'Author space'))}</h1><p class="sub">${esc(session.user.publicName)}</p></div>
     <div><a class="btn yellow" href="${u('/artist/submit')}">${ic.plus} ${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a></div>
-    <div class="ac-guide">
-      <div class="ac-guide-main"><a class="btn y-line sm" href="${u('/artist/guide')}">${esc(tt('Гайд для авторов', 'Author guide'))}</a>${pdfDownloadHtml(u('/guide/authors.pdf'), 'Dialogue_Cards_Author_Guide_RU.pdf', tt('Скачать PDF', 'Download PDF'), 'linkbtn small ac-pdf')}</div>
-      <a class="btn light sm" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии', 'Short criteria'))}</a></div>
+    ${materialsRowHtml()}
     <p class="ws-invite small">${esc(tt('Хотите развить творческое мышление и научиться создавать метафорические карты на онлайн-занятиях?', 'Want to develop creative thinking and learn to create metaphorical cards at online workshops?'))} <a href="${u('/workshops')}">${esc(tt('Оставьте заявку.', 'Leave a request.'))}</a></p>
     <section class="stack" style="gap:8px" id="works"><h2 style="margin:10px 0 0">${esc(tt('На рассмотрении', 'Under review'))}${active.length ? ` <span class="muted" style="font-size:1rem">· ${active.length}</span>` : ''}</h2>
       <p class="small muted" style="margin:0">${esc(tt('Если работу вернут на доработку, вы увидите причину.', 'If a work is returned for changes, you will see the reason.'))}</p>
@@ -80,7 +78,6 @@ export async function cabinet(ctx) {
       ${showAll ? group(tt('Отклонённые и снятые', 'Declined and withdrawn'), other) : other.length ? `<p class="small" style="margin:6px 0 0"><a href="${u('/artist?all=1')}">${esc(tt('Показать все работы, включая отклонённые', 'Show all works, including declined'))}</a></p>` : ''}
       <div id="ask"></div>
     </div>`;
-  wirePdfDownloads(ctx.main);
   const ask = ctx.main.querySelector('#ask');
   // полный текст соглашения, снятие работы с рассмотрения, отзыв разрешения на прежнюю версию карты
   ctx.main.addEventListener('click', async (e) => {
@@ -156,6 +153,9 @@ export async function cabinet(ctx) {
 // Отправка показывает ход загрузки и обработку; при сбое файлы остаются, «Повторить» безопасен — у отправки свой ключ,
 // и повтор не создаёт вторую подачу.
 const TERMS_KEY = 'dc_terms_ok';
+// Выбранные файлы подачи в памяти страницы (12.12.2026): ушли в гайд, профиль или по меню — стрелка «Назад» вернёт на тот же
+// шаг с теми же файлами, кадрами и рассказами. Только до перезагрузки вкладки и только для того же аккаунта.
+let keepFiles = null;
 // куда ведёт «Назад» с шага 1, если подача открыта по прямой ссылке
 const entryPath = () => (hasRole('artist') ? '/artist' : '/artist/about');
 export async function submit(ctx) {
@@ -178,6 +178,10 @@ export async function submit(ctx) {
   // возврат из полного гайда или профиля — на то же место (07.12.2026); файлы не сохраняются — после шага 3 вернёмся к загрузке
   const saved = loadSubmit();
   if (saved && !ctx.query.get('terms')) { step = Math.min(Math.max(1, saved.step | 0), 3); consentId = saved.consentId || null; checked = !!saved.checked; if (saved.accepted) accepted = true; }
+  if (saved && keepFiles && keepFiles.uid === session.user.id && keepFiles.files.length && !ctx.query.get('terms')) {
+    files = keepFiles.files.slice(); crops = keepFiles.crops.slice(); storyTexts = keepFiles.storyTexts.slice(); storyOpen = keepFiles.storyOpen;
+    step = Math.min(Math.max(1, saved.step | 0), 4);
+  } else if (!saved) keepFiles = null;
   if (newTerms || preview) {
     try {
       if (newTerms) ed = (await loadTerms()).edition;
@@ -278,7 +282,7 @@ export async function submit(ctx) {
           <button class="btn light" type="button" id="back" ${busy ? 'disabled' : ''}>${esc(tt('Назад', 'Back'))}</button></div>`;
     }
     ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="card-ui ${result ? 'navy' : ''} stack sb-flow">${body}</div></div>`;
-    if (result) clearSubmit(); else if (!preview) saveSubmit({ step, consentId, checked, accepted });
+    if (result) { clearSubmit(); keepFiles = null; } else if (!preview) { saveSubmit({ step, consentId, checked, accepted }); keepFiles = { uid: session.user.id, files, crops, storyTexts, storyOpen }; }
     wire();
   };
   const wire = () => {
@@ -340,7 +344,7 @@ export async function submit(ctx) {
     ctx.main.querySelectorAll('[data-sst]').forEach((t) => t.addEventListener('input', () => { storyTexts[Number(t.dataset.sst)] = t.value; }));
     const stT = $('#storyT');
     if (stT) stT.onclick = () => {
-      storyOpen = !storyOpen; stT.setAttribute('aria-expanded', String(storyOpen)); $('#storyBox').hidden = !storyOpen;
+      storyOpen = !storyOpen; if (keepFiles) keepFiles.storyOpen = storyOpen; stT.setAttribute('aria-expanded', String(storyOpen)); $('#storyBox').hidden = !storyOpen;
       if (storyOpen) { const t0 = $('[data-sst]'); if (t0) t0.focus({ preventScroll: false }); }
     };
     const sd = $('#send');
@@ -525,9 +529,8 @@ export function about(ctx) {
       <li>${esc(tt('Кураторы рассматривают работу: рекомендуют к публикации или возвращают с объяснением. Окончательно публикует администратор.', 'Curators review the work: they recommend it for publication or return it with an explanation. The administrator publishes it.'))}</li>
       <li>${esc(tt('Статус каждой работы виден в кабинете автора.', 'The status of each work is shown in the author space.'))}</li>
     </ol>
-    <div class="row"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
-      <a class="btn light" href="${u('/artist/criteria')}">${esc(tt('Краткие критерии для авторов', 'Short criteria for authors'))}</a></div>
-    <p class="small" style="margin:0"><a href="${u('/artist/guide')}">${esc(tt('Полный гайд для авторов', 'The full guide for authors'))}</a></p>
+    <div class="ab-acts"><a class="btn yellow" href="${u('/artist/submit')}">${esc(tt('Загрузить иллюстрацию', 'Upload an illustration'))}</a>
+      ${materialsRowHtml()}</div>
     ${inviteHtml()}
   </div>`;
 }

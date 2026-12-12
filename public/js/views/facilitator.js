@@ -654,7 +654,7 @@ export async function apply(ctx) {
   const block = (b) => {
     const t = String(b.text || '').trim();
     if (/^\[Ожидает списка вопросов/.test(t)) return pairQ();
-    if (/^\[Ссылка на группу иллюстраторов/.test(t)) return `<p><a href="${u('/artist/submit')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a> · <a href="${u('/team/general')}">${esc(tt('Общий чат сообщества', 'Community chat'))}</a></p>`;
+    if (/^\[Ссылка на группу иллюстраторов/.test(t)) return `<p><a href="${u('/artist/about')}">${esc(tt('Предложить иллюстрацию', 'Suggest an illustration'))}</a> · <a href="${u('/team/general')}">${esc(tt('Общий чат сообщества', 'Community chat'))}</a></p>`;
     if (/^\[Ожидает/.test(t)) return '';
     return b.t === 'h' ? `<h4>${esc(t)}</h4>` : b.t === 'li' ? `<ul><li>${esc(t)}</li></ul>` : `<p>${esc(t)}</p>`;
   };
