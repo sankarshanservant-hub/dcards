@@ -48,7 +48,7 @@ export async function postcard(ctx, code) {
   const ui = { tab: 'layout', overflow: false, box: null, sel: false, touched: !!saved, savedId: saved ? saved.id : null, savedMsg: '', hint: '', blob: null, blobFor: '' };
   // незаконченная открытка (аудит 28.11.2026, п. 25): смена языка, просмотр карты и возврат не сбрасывают надпись, макет и вкладку.
   // Черновик — в этой вкладке браузера, отдельно для каждой карты (и для каждой открытки из «Моих открыток»).
-  const DKEY = 'dc_pc_draft'; const dkey = `${card.code}|${pid || ''}`;
+  const DKEY = 'dc_pc_draft'; let dkey = `${card.code}|${pid || ''}`;
   try { const d = JSON.parse(sessionStorage.getItem(DKEY) || 'null'); if (d && d.key === dkey && d.st) { Object.assign(st, cleanDesign(d.st)); ui.tab = d.tab === 'text' ? 'text' : 'layout'; ui.touched = !!d.touched || ui.touched; } } catch { /* без черновика */ }
   const keepDraft = () => { try { sessionStorage.setItem(DKEY, JSON.stringify({ key: dkey, st: cleanDesign(st), tab: ui.tab, touched: ui.touched })); } catch { /* */ } };
 
@@ -97,9 +97,10 @@ export async function postcard(ctx, code) {
       <div class="pc-panel" role="tabpanel">${panel()}</div>
       <div class="pc-send">
         ${sendButton(`data-send ${ui.overflow ? 'disabled' : ''}`, tt('Отправить открытку', 'Send the postcard'))}
-        <div class="row pc-acts"><button class="btn light pc-two" type="button" data-keep aria-label="${esc(ui.savedId ? tt('Сохранить изменения', 'Save changes') : tt('Сохранить в мои открытки', 'Save to my postcards'))}" ${ui.overflow ? 'disabled' : ''}>${ui.savedId ? two(tt('Сохранить', 'Save'), tt('изменения', 'changes')) : two(tt('Сохранить', 'Save'), tt('в мои открытки', 'to my postcards'), tt('Сохранить в', 'Save to'), tt('Мои открытки', 'My postcards'))}</button>
+        <div class="row pc-acts"><button class="btn light pc-two" type="button" data-keep aria-label="${esc(ui.savedId ? tt('Сохранить изменения', 'Save changes') : tt('Сохранить в мои открытки', 'Save to my postcards'))}" ${ui.overflow || ui.busy ? 'disabled' : ''}${ui.busy === 'keep' ? ' aria-busy="true"' : ''}>${ui.savedId ? two(tt('Сохранить', 'Save'), tt('изменения', 'changes')) : two(tt('Сохранить', 'Save'), tt('в мои открытки', 'to my postcards'), tt('Сохранить в', 'Save to'), tt('Мои открытки', 'My postcards'))}</button>
           <button class="btn light pc-two" type="button" data-save aria-label="${esc(tt('Сохранить изображение', 'Save image'))}" ${ui.overflow ? 'disabled' : ''}>${two(tt('Сохранить', 'Save'), tt('изображение', 'image'))}</button></div>
-        <div class="pc-status" role="status">${ui.savedMsg ? `<b>${esc(ui.savedMsg)}</b> <a class="pc-open" href="${u('/me/postcards' + (ui.savedId ? '?new=' + encodeURIComponent(ui.savedId) : ''))}">${esc(tt('Открыть мои открытки', 'Open my postcards'))}</a>${ui.savedId ? ` · <button class="link-btn" type="button" data-asnew>${esc(tt('Сохранить как новую', 'Save as new'))}</button>` : ''}` : ''}${ui.hint ? `<p class="vb-note" style="margin:4px 0 0">${esc(ui.hint)}</p>` : ''}</div>
+        ${ui.savedId ? `<div class="pc-asnew"><button class="link-btn" type="button" data-asnew ${ui.overflow || ui.busy ? 'disabled' : ''}${ui.busy === 'new' ? ' aria-busy="true"' : ''}>${esc(ui.busy === 'new' ? tt('Сохраняем копию…', 'Saving a copy…') : tt('Сохранить как новую', 'Save as new'))}</button></div>` : ''}
+        <div class="pc-status" role="status">${ui.savedMsg ? `<b>${esc(ui.savedMsg)}</b> <a class="pc-open" href="${u('/me/postcards' + (ui.savedId ? '?new=' + encodeURIComponent(ui.savedId) : ''))}">${esc(tt('Открыть мои открытки', 'Open my postcards'))}</a>` : ''}${ui.hint ? `<p class="vb-note" style="margin:4px 0 0">${esc(ui.hint)}</p>` : ''}</div>
       </div></div>`;
     const y = window.scrollY;
     if (ctx.main.querySelector('.pc-page')) morph(ctx.main, html); else ctx.main.innerHTML = html;
@@ -186,13 +187,29 @@ export async function postcard(ctx, code) {
     const setHint = (t) => { ui.hint = t; const box = $('.pc-status'); if (box) { let p = box.querySelector('.vb-note'); if (!p) { p = document.createElement('p'); p.className = 'vb-note'; p.style.margin = '4px 0 0'; box.appendChild(p); } p.textContent = t; } };
     $('[data-save]').onclick = async () => { const b = await getBlob(); await saveImage(b, postcardFileName(card.code), setHint); };
     $('[data-send]').onclick = async () => { const r = await sendShared(card.code, design()); setHint(sendHint(r)); };
+    // 12.12.2026 (UX-аудит, п. 2): у сохранённой открытки сразу два действия — «Сохранить изменения» (та же запись) и
+    // «Сохранить как новую» (своя запись из текущего вида редактора; дальше правится копия). Пока идёт запись, обе кнопки
+    // выключены — двойное нажатие не создаёт дублей; номер новой записи держим до успеха, так что повтор после ошибки
+    // (ответ мог потеряться) перезапишет ту же копию, а не создаст вторую.
     const keep = async (asNew) => {
-      const id = asNew || !ui.savedId ? personal.newPostcardId() : ui.savedId;
-      try { await personal.savePostcard({ id, code: card.code, design: design() }); ui.savedId = id; ui.savedMsg = tt('Открытка сохранена', 'Postcard saved'); ui.hint = ''; }
-      catch { ui.savedMsg = ''; ui.hint = tt('Не удалось сохранить — проверьте соединение и попробуйте ещё раз.', 'Could not save — check the connection and try again.'); }
+      if (ui.busy) return;
+      // второе нажатие сразу после успешной копии (у гостя запись мгновенная) — не ещё одна копия
+      if (asNew && Date.now() - (ui.copiedAt || 0) < 1500) return;
+      const fresh = asNew || !ui.savedId;
+      const id = fresh ? (ui.pendingId || (ui.pendingId = personal.newPostcardId())) : ui.savedId;
+      ui.busy = asNew ? 'new' : 'keep'; ui.hint = ''; render();
+      let ok = false;
+      try { await personal.savePostcard({ id, code: card.code, design: design() }); ok = true; }
+      catch { ui.savedMsg = ''; ui.hint = tt('Не удалось сохранить — проверьте соединение и попробуйте ещё раз. Надпись и оформление на месте.', 'Could not save — check the connection and try again. Your text and design are kept.'); }
+      ui.busy = '';
+      if (ok) {
+        ui.pendingId = null; ui.savedId = id; if (asNew) ui.copiedAt = Date.now();
+        ui.savedMsg = asNew ? tt('Сохранена новая открытка', 'Saved as a new postcard') : tt('Открытка сохранена', 'Postcard saved');
+        // адрес и черновик — уже этой записи: «Назад», перезагрузка и дальнейшие правки относятся к ней
+        const q = new URL(location.href); q.searchParams.set('p', id); history.replaceState(history.state, '', q.pathname + q.search);
+        dkey = `${card.code}|${id}`; keepDraft();
+      }
       render();
-      // адрес открытки — чтобы «Назад» и перезагрузка открывали её же
-      const q = new URL(location.href); q.searchParams.set('p', id); history.replaceState(history.state, '', q.pathname + q.search);
     };
     $('[data-keep]').onclick = () => keep(false);
     const an = $('[data-asnew]'); if (an) an.onclick = () => keep(true);
