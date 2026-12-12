@@ -51,7 +51,7 @@ export async function page(ctx, dateId) {
         <textarea id="sf-text" name="text" rows="6" maxlength="${MAX}" placeholder="${esc(tt('Что вам понравилось? Что можно улучшить?', 'What did you like? What could be better?'))}" aria-describedby="h-sft e-sft">${esc(draft.text)}</textarea>
         <span class="small muted" id="h-sft">${esc(who)}</span><p class="field-error" id="e-sft"></p></div>
       <div class="stack" style="gap:6px"><label class="field" for="sf-name">${esc(tt('Имя', 'Name'))} <span class="hint">${esc(tt('необязательно', 'optional'))}</span></label>
-        <input id="sf-name" name="name" maxlength="80" autocomplete="name" value="${esc(draft.name)}"></div>
+        <input id="sf-name" type="text" name="name" maxlength="80" autocomplete="name" value="${esc(draft.name)}"></div>
       <p class="form-error" role="alert" id="sferr"></p>
       <div><button class="btn yellow" type="submit" ${sending ? 'disabled aria-busy="true"' : ''}>${esc(sending ? tt('Отправляем…', 'Sending…') : tt('Отправить', 'Send'))}</button></div>
       <p class="small muted" style="margin:0">${esc(tt('Регистрация не нужна.', 'No account needed.'))}</p></form>`;
