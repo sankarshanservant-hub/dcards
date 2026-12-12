@@ -1,5 +1,5 @@
 // Кураторы: работы на рассмотрении (общий список), проверка по критериям, сравнение версий, обсуждение с коллегами и голоса, история.
-import { esc, tt, u, api, errorText, toast, fmtDate } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtDate } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, WORK_STATUS, statusPill, demoPill, ic } from '../ui.js';
 import { historyRow } from './artist.js';
@@ -65,8 +65,8 @@ export async function review(ctx, id) {
     : prev ? { label: tt(`Предыдущая версия (${prev.n})`, `Previous version (${prev.n})`), ...prev } : null;
   const tally = ['approve', 'return', 'reject'].map((v) => [v, w.votes.filter((x) => x.vote === v).length]);
   const VOTE = { approve: tt('одобрить', 'approve'), return: tt('вернуть', 'return'), reject: tt('отклонить', 'decline') };
+  ctx.back = { href: u('/curator'), label: tt('К работам', 'To works') };
   ctx.main.innerHTML = `<div class="wrap page stack">
-    <a href="${u('/curator')}" class="small">← ${esc(tt('К работам', 'To works'))}</a>
     <div class="page-head"><h1>${esc(tt('Работа', 'Work'))} №${w.id}</h1><p class="sub">${esc(w.artist)} · ${esc(tt('версия', 'version'))} ${cur.n} · ${esc(tt('подана', 'submitted'))} ${esc(fmtDate(cur.createdAt || w.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }))}${w.targetCard ? ` · ${esc(tt('карта', 'card'))} ${esc(w.targetCard.code)}` : ''}</p></div>
     ${(() => { const ret = (w.history || []).filter((h) => h.action === 'return').pop(); return ret && versions.length > 1 ? `<div class="notice small"><b>${esc(tt(`Повторная подача. Причины прошлого возврата (версия ${ret.versionN}):`, `Resubmission. Reasons for the previous return (version ${ret.versionN}):`))}</b>${rui.reasonsHtml(ret.criteria)}${ret.comment ? `<p style="margin:6px 0 0">${esc(tt('Комментарий:', 'Comment:'))} ${esc(ret.comment)}</p>` : ''}</div>` : ''; })()}
     <div class="row" style="gap:8px">${statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill navy">${esc(tt('Новая версия опубликованной карты', 'New version of a published card'))}</span>` : ''}</div>
@@ -110,7 +110,7 @@ export async function review(ctx, id) {
           <div class="chips">${['approve', 'return', 'reject'].map((v) => `<button class="chip" type="button" data-vote="${v}">${esc(VOTE[v])}</button>`).join('')}</div>
           <input type="text" id="vcomment" placeholder="${esc(tt('Комментарий к голосу', 'Comment on your vote'))}">`}
     </div>
-` : own && ['submitted', 'discussion'].includes(w.status) ? `<div class="notice">${esc(tt('Это ваша работа: её рассматривают другие кураторы.', 'This is your own work: other curators review it.'))}</div>` : `<div class="notice">${esc(tt('Решение по работе уже принято — см. историю.', 'A decision has been made — see the history.'))}${w.card ? ` <a href="${u('/cards/' + w.card.code)}">${esc(w.card.code)}</a>` : ''}</div>`}
+` : own && ['submitted', 'discussion'].includes(w.status) ? `<div class="notice">${esc(tt('Это ваша работа: её рассматривают другие кураторы.', 'This is your own work: other curators review it.'))}</div>` : `<div class="notice" id="decided" role="status">${esc(['needs_changes', 'rejected'].includes(w.status) ? tt('Решение отправлено автору — он видит его и причины. Подробности — в истории ниже.', 'The decision has been sent to the author, who sees it with the reasons. Details are in the history below.') : tt('Решение по работе уже принято — см. историю.', 'A decision has been made — see the history.'))}${w.card ? ` <a href="${u('/cards/' + w.card.code)}">${esc(w.card.code)}</a>` : ''}</div>`}
     </div></div>
     <h2>${esc(tt('История решений', 'Decision history'))}</h2>
     <div class="list">${w.history.map(historyRow).join('')}</div>
@@ -162,7 +162,7 @@ export async function review(ctx, id) {
       if (reasons.includes(13)) details.visualNote = df.visualNote.value;
       const r = await api(`/api/curation/works/${id}/decide`, { method: 'POST', body: { action, reasons, details, comment: df.comment.value, replacementType } });
       try { sessionStorage.removeItem(DKEY); } catch { /* */ }
-      toast(action === 'approve' ? tt('Рекомендовано — работа ушла администратору', 'Recommended — the work went to the administrator') : tt('Решение сохранено, автор увидит причины', 'Decision saved; the author will see the reasons'));
+      // итог виден на самой странице (статус, «Решение отправлено автору», история) — без всплывающего сообщения (12.12.2026)
       ctx.rerender();
     } catch (x) { ctx.main.querySelector('#err').textContent = errorText(x); }
   });
@@ -177,11 +177,11 @@ export async function review(ctx, id) {
     box.querySelector('#dsend').onclick = async () => {
       const text = box.querySelector('#dq').value.trim();
       if (!text) { box.querySelector('#derr').textContent = tt('Напишите вопрос для коллег.', 'Write a question for your colleagues.'); return; }
-      try { await api(`/api/curation/works/${id}/discuss`, { method: 'POST', body: { question: text } }); toast(tt('Вопрос опубликован в чате кураторов', 'Question posted in the curators’ chat')); ctx.rerender(); } catch (x) { box.querySelector('#derr').textContent = errorText(x); }
+      try { await api(`/api/curation/works/${id}/discuss`, { method: 'POST', body: { question: text } }); actNote(tt('Вопрос опубликован в чате кураторов', 'Question posted in the curators’ chat')); ctx.rerender(); } catch (x) { box.querySelector('#derr').textContent = errorText(x); }
     };
   });
   ctx.main.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', async () => {
-    try { await api(`/api/curation/works/${id}/vote`, { method: 'POST', body: { vote: b.dataset.vote, comment: ctx.main.querySelector('#vcomment').value } }); toast(tt('Голос учтён', 'Vote recorded')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    try { await api(`/api/curation/works/${id}/vote`, { method: 'POST', body: { vote: b.dataset.vote, comment: ctx.main.querySelector('#vcomment').value } }); actNote(tt('Голос учтён', 'Vote recorded')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
   }));
 }
 
@@ -238,7 +238,7 @@ function wireReview(ctx, w) {
       const vote = (f.querySelector('input[name=rvv]:checked') || {}).value;
       try {
         const res = await api(`/api/curation/reviews/${r.id}/vote`, { method: 'POST', body: { vote, reasons: rui.pickedNumbers(f, 'rvreason'), comment: f.comment.value, replacementType: (f.querySelector('input[name=rvrt]:checked') || {}).value } });
-        toast(res.finished ? tt('Голос учтён — пересмотр завершён', 'Vote recorded — the review is complete') : res.escalated ? tt('Голос учтён — без большинства, решает администратор', 'Vote recorded — no majority, the administrator decides') : tt('Голос учтён', 'Vote recorded'));
+        actNote(res.finished ? tt('Голос учтён — пересмотр завершён', 'Vote recorded — the review is complete') : res.escalated ? tt('Голос учтён — без большинства, решает администратор', 'Vote recorded — no majority, the administrator decides') : tt('Голос учтён', 'Vote recorded'));
         ctx.rerender();
       } catch (x) { btn.disabled = false; f.querySelector('.form-error').textContent = errorText(x); }
     });
@@ -246,6 +246,6 @@ function wireReview(ctx, w) {
   const n = ctx.main.querySelector('#rvn');
   if (n) n.addEventListener('submit', async (e) => {
     e.preventDefault(); if (!n.text.value.trim()) return;
-    try { await api(`/api/curation/reviews/${r.id}/note`, { method: 'POST', body: { text: n.text.value } }); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    try { await api(`/api/curation/reviews/${r.id}/note`, { method: 'POST', body: { text: n.text.value } }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
   });
 }

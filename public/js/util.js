@@ -221,14 +221,84 @@ export function visitorId() {
 /** Общее устройство: после выхода — новый идентификатор браузера, чтобы следующий человек не видел чужие обмены и события. */
 export function resetVisitor() { try { localStorage.removeItem('dc_visitor'); } catch { /* */ } }
 
-let toastTimer;
-export function toast(msg) {
-  const el = document.getElementById('toast');
-  el.textContent = msg;
-  el.classList.add('is-visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-visible'), 2800);
+// 12.12.2026 (владелец): никаких всплывающих сообщений, которые исчезают сами. Результат действия виден на самом экране;
+// если сказать всё же нужно (ошибка, «ссылка скопирована», подсказка), — строка рядом с действием: actNote(). Она не исчезает
+// сама, остаётся до следующего действия или перехода. Рядом — с последним нажатым элементом (или с тем, что передали в at);
+// если его уже нет на экране (страница перерисовалась, меню закрылось), — строкой наверху текущей страницы.
+let lastCtl = null; let lastPt = null; let pendingNote = null; // pendingNote — последнее сообщение, пока его можно вернуть
+if (typeof document !== 'undefined') {
+  for (const t of ['pointerdown', 'keydown', 'click', 'submit', 'change']) {
+    document.addEventListener(t, (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('button, a, input, select, textarea, label, form, [role=button], [role=radio], [tabindex]') : null;
+      if (el) { lastCtl = el; const r = el.getBoundingClientRect(); if (r.width || r.height) lastPt = { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 }; }
+    }, true);
+  }
 }
+const visible = (x) => !!(x && x.isConnected && x.getClientRects().length > 0 && !x.closest('[hidden]'));
+const STOP = 'main, body, .st-pop-in, .viewer, dialog, [role=dialog], .panel, #main';
+function noteHost(a) {
+  let h = a.tagName === 'FORM' ? (a.querySelector('button[type=submit]') || a) : a;
+  // выше по дереву, пока элемент стоит в строке (inline, flex-строка, сетка в несколько колонок, подпись поля)
+  for (let i = 0; i < 6; i++) {
+    const p = h.parentElement; if (!p || p.matches(STOP)) break;
+    const cs = getComputedStyle(h); const ps = getComputedStyle(p);
+    const inRow = cs.display.startsWith('inline') || (ps.display.includes('flex') && ps.flexDirection.startsWith('row'))
+      || (ps.display.includes('grid') && ps.gridTemplateColumns.trim().split(/\s+/).length > 1) || h.tagName === 'INPUT' || h.tagName === 'SELECT' || h.tagName === 'TEXTAREA' || p.tagName === 'LABEL';
+    if (!inRow) break;
+    h = p;
+  }
+  return h;
+}
+function pageTop() { const m = document.getElementById('main') || document.querySelector('main'); return m && (m.querySelector('.page, .wrap, article, section') || m.firstElementChild); }
+function placeNote(msg, error, at, atTop = false) {
+  document.querySelectorAll('.act-note').forEach((n) => n.remove());
+  const p = document.createElement('p');
+  p.className = 'act-note' + (error ? ' err' : ''); p.setAttribute('role', error ? 'alert' : 'status'); p.textContent = msg;
+  let a = atTop ? null : visible(at) ? at : visible(lastCtl) ? lastCtl : null;
+  // нажатый элемент уже перерисован — берём то, что теперь стоит на его месте в странице (там, куда человек смотрит)
+  if (!a && !atTop && lastPt) {
+    const m = document.getElementById('main');
+    const under = document.elementFromPoint(Math.max(1, lastPt.x), Math.min(Math.max(1, lastPt.y), window.innerHeight - 2));
+    const blk = under && m && m.contains(under) && under !== m ? under.closest('p, li, .item, .row, form, h1, h2, h3, div, section') : null;
+    if (blk && m.contains(blk) && blk !== m) a = blk;
+  }
+  if (a) { const h = noteHost(a); h.after(p); return p; }
+  const top = pageTop(); if (!top) return null;
+  p.classList.add('page-note'); top.prepend(p); return p;
+}
+/** Строка рядом с действием, не исчезает сама. error — ошибка (role="alert"); at — элемент, рядом с которым показать. */
+// Сразу за сообщением экран часто перерисовывается (draw(), await load(), переход на другую страницу) — поэтому строка
+// ставится в следующем кадре, а если перерисовка в ближайшие секунды её стёрла, ставится снова: на той же странице — на
+// месте нажатого, на новой — наверху страницы. Следующее сообщение или уход по ссылке / «Назад» заменяют прежнее.
+const KEEP_MS = 8000;
+let mo = null;
+function place(rec) {
+  const moved = location.pathname !== rec.path;
+  rec.el = placeNote(rec.msg, rec.error, moved ? null : rec.at, moved) || null;
+}
+function watch() {
+  if (mo || typeof MutationObserver === 'undefined') return;
+  const m = document.getElementById('main'); if (!m) return;
+  mo = new MutationObserver(() => {
+    const rec = pendingNote;
+    if (!rec || Date.now() - rec.t > KEEP_MS) { mo.disconnect(); mo = null; return; }
+    if (rec.placed && !(rec.el && rec.el.isConnected)) place(rec);
+  });
+  mo.observe(m, { childList: true, subtree: true });
+}
+export function actNote(msg, { error = false, at = null } = {}) {
+  if (!msg) return;
+  const rec = { msg: String(msg), error, at, el: null, placed: false, t: Date.now(), path: location.pathname };
+  pendingNote = rec;
+  requestAnimationFrame(() => { if (pendingNote !== rec) return; rec.placed = true; place(rec); watch(); });
+}
+/** Для роутера: страница отрисована — вернуть строку, если перерисовка её стёрла (сообщение написано прямо перед ней). */
+export function flushNote() {
+  const rec = pendingNote;
+  if (rec && Date.now() - rec.t < KEEP_MS && !(rec.el && rec.el.isConnected)) { rec.placed = true; place(rec); watch(); }
+}
+/** Человек сам ушёл на другую страницу (ссылка, «Назад») — прежнее сообщение не переносить. */
+export function dropNote() { pendingNote = null; }
 
 const loc = () => (lang === 'en' ? 'en-GB' : 'ru-RU');
 export const fmtDate = (iso, opts = { day: 'numeric', month: 'long', year: 'numeric' }) => new Intl.DateTimeFormat(loc(), opts).format(new Date(iso));

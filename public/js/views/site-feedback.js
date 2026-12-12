@@ -2,7 +2,7 @@
 // /feedback/new — форма отзыва о проекте; /feedback/m/<id> — отзыв о прошедшей встрече (кнопка на странице встречи, ссылка и QR
 // у фасилитатора). Без регистрации: текст и, по желанию, имя. Отзыв о проекте видит администратор; с разрешения участника
 // администратор может его опубликовать. Отзыв о встрече видят её фасилитатор и администратор.
-import { esc, tt, u, api, errorText, fmtTz, shareLink, toast } from '../util.js';
+import { esc, tt, u, api, errorText, fmtTz, shareLink, actNote } from '../util.js';
 import { loading, failed, showQr, ic } from '../ui.js';
 
 const MAX = 4000;
@@ -94,8 +94,8 @@ export async function page(ctx, dateId) {
       try {
         await api('/api/site-feedback', { method: 'POST', body: { dateId: meeting ? meeting.dateId : null, name: f.name.value, text: ta.value, publicOk: !meeting && !!(pub && pub.checked) } });
         sending = false;
-        if (!meeting) { ctx.navigate('/feedback'); toast(tt('Спасибо, отзыв отправлен', 'Thank you, your feedback has been sent')); return; }
-        done = true; draw(); toast(tt('Спасибо, отзыв отправлен', 'Thank you, your feedback has been sent'));
+        if (!meeting) { ctx.navigate('/feedback'); actNote(tt('Спасибо, отзыв отправлен', 'Thank you, your feedback has been sent')); return; }
+        done = true; draw(); actNote(tt('Спасибо, отзыв отправлен', 'Thank you, your feedback has been sent'));
       } catch (err) { // форма остаётся открытой, введённое — на месте
         sending = false; btn.disabled = false; btn.removeAttribute('aria-busy'); btn.textContent = tt('Отправить', 'Send');
         box.querySelector('#sferr').textContent = errorText(err);
@@ -123,7 +123,7 @@ export function ownerBlockHtml(dateId, items) {
 export function wireOwnerBlock(root, dateId, title) {
   const url = feedbackLink(dateId);
   const c = root.querySelector('[data-sf-copy]');
-  if (c) c.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); } catch { const i = root.querySelector('#sf-url'); if (i) { i.focus(); i.select(); } } });
+  if (c) c.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка скопирована', 'Link copied')); } catch { const i = root.querySelector('#sf-url'); if (i) { i.focus(); i.select(); } } });
   const q = root.querySelector('[data-sf-qr]');
   if (q) q.addEventListener('click', () => showQr(null, tt('Оставьте отзыв', 'Leave feedback') + ' · ' + title, url, u(`/api/site-feedback/meeting/${dateId}/qr.svg`)));
 }

@@ -1,5 +1,5 @@
 // Общие части интерфейса: сессия, значки, статусы, шаги, ленты, сетка карт, меню.
-import { esc, tt, u, api, toast } from './util.js';
+import { esc, tt, u, api, actNote } from './util.js';
 
 export const session = { user: null, config: {}, showDemo: false };
 export const hasRole = (...roles) => !!session.user && (session.user.roles.includes('admin') || roles.some((r) => session.user.roles.includes(r)));
@@ -191,7 +191,7 @@ export function showQr(slug, title, url, qrSrc) {
   document.addEventListener('keydown', onKey);
   el.querySelector('.qr-close').addEventListener('click', close);
   el.querySelector('[data-copy]').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
+    try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
   });
   el.querySelector('.qr-close').focus();
 }

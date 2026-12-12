@@ -1,6 +1,6 @@
 // Вход по email без пароля (код в письме), вход владельца по паролю, демо-роли; профиль.
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, toast } from '../util.js';
+import { esc, tt, u, api, errorText, actNote } from '../util.js';
 import { session, refreshSession, rolesText, needLogin, stepsBar, ic, siteSession, siteProfileName, loginWithSite, skipSiteAutoLogin } from '../ui.js';
 import { loadSubmit } from '../submit-state.js';
 
@@ -15,7 +15,7 @@ export function demoRoles(ctx) {
     <div class="demo-roles">${DEMO_ROLES.map(demoBtn).join('')}</div></div>`;
   ctx.main.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
-    try { await api('/api/demo/login', { method: 'POST', body: { as: b.dataset.demo } }); await refreshSession(); goAfterLogin(ctx); } catch (x) { toast(errorText(x)); b.disabled = false; }
+    try { await api('/api/demo/login', { method: 'POST', body: { as: b.dataset.demo } }); await refreshSession(); goAfterLogin(ctx); } catch (x) { actNote(errorText(x), { error: true }); b.disabled = false; }
   }));
 }
 
@@ -36,7 +36,7 @@ export function login(ctx) {
   // Вход общим аккаунтом сайта: если человек войдёт в другой вкладке, эта страница подхватит вход сама.
   const onStorage = async (e) => {
     if (e.key !== 'amSession' || !e.newValue || !document.body.contains(ctx.main)) return;
-    if (await loginWithSite({ force: true })) { await refreshSession(); toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
+    if (await loginWithSite({ force: true })) { await refreshSession(); actNote(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
   };
   if (siteOn) window.addEventListener('storage', onStorage);
   const siteBlock = () => {
@@ -81,7 +81,7 @@ export function login(ctx) {
     const err = (m) => { const e = ctx.main.querySelector('#err'); if (e) e.textContent = m; };
     const sg = ctx.main.querySelector('#site-go');
     if (sg) sg.addEventListener('click', async () => {
-      if (await loginWithSite({ force: true })) { await refreshSession(); toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
+      if (await loginWithSite({ force: true })) { await refreshSession(); actNote(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
       else ctx.main.querySelector('#serr').textContent = loginWithSite.lastError && loginWithSite.lastError.code === 'site_link_required' ? errorText(loginWithSite.lastError) : tt('Сессия сайта устарела — войдите на сайте заново.', 'The site session has expired — sign in on the site again.');
     });
     const so = ctx.main.querySelector('#site-open');
@@ -103,7 +103,7 @@ export function login(ctx) {
           await refreshSession();
           // имени в профиле нет (новый аккаунт или прежний без имени) — один раз спросим; иначе сразу к исходному действию
           if (r.needName) { step = 3; draw(); return; }
-          toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx);
+          actNote(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx);
         } catch (x) { err(errorText(x)); }
       });
       ctx.main.querySelector('#back').addEventListener('click', () => { step = 1; draw(); });
@@ -115,7 +115,7 @@ export function login(ctx) {
     });
     ctx.main.querySelectorAll('[data-demo]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true; b.classList.add('busy');
-      try { await api('/api/demo/login', { method: 'POST', body: { as: b.dataset.demo } }); await refreshSession(); goAfterLogin(ctx); } catch (x) { toast(errorText(x)); b.disabled = false; b.classList.remove('busy'); }
+      try { await api('/api/demo/login', { method: 'POST', body: { as: b.dataset.demo } }); await refreshSession(); goAfterLogin(ctx); } catch (x) { actNote(errorText(x), { error: true }); b.disabled = false; b.classList.remove('busy'); }
     }));
   };
   // Шаг «Имя»: только если в профиле имени нет. Сохраняется в аккаунт (видно на других устройствах); изменить — в профиле.
@@ -131,7 +131,7 @@ export function login(ctx) {
       e.preventDefault(); const name = f3.name.value.trim(); const er = ctx.main.querySelector('#err');
       if (!name) { er.textContent = tt('Напишите имя.', 'Please enter a name.'); f3.name.focus(); return; }
       const b = f3.querySelector('button'); b.disabled = true;
-      try { await api('/api/me', { method: 'PATCH', body: { name } }); await refreshSession(); toast(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
+      try { await api('/api/me', { method: 'PATCH', body: { name } }); await refreshSession(); actNote(tt('Вы вошли', 'Signed in')); goAfterLogin(ctx); }
       catch (x) { b.disabled = false; er.textContent = `${errorText(x)} ${tt('Попробуйте ещё раз.', 'Please try again.')}`; }
     });
   };
@@ -165,8 +165,8 @@ export function profile(ctx) {
   wireSecurity(ctx);
   ctx.main.querySelector('#pf').addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/me', { method: 'PATCH', body: { name: e.target.name.value, publicName: e.target.publicName.value } }); await refreshSession(); toast(tt('Сохранено', 'Saved')); ctx.rerender(); }
-    catch (x) { toast(errorText(x)); }
+    try { await api('/api/me', { method: 'PATCH', body: { name: e.target.name.value, publicName: e.target.publicName.value } }); await refreshSession(); actNote(tt('Сохранено', 'Saved')); ctx.rerender(); }
+    catch (x) { actNote(errorText(x), { error: true }); }
   });
 }
 
@@ -196,14 +196,14 @@ function wireSecurity(ctx) {
       window.open('/me/', '_blank', 'opener'); return;
     }
     lk.disabled = true;
-    try { await api('/api/auth/site/link', { method: 'POST', body: { session: s } }); await refreshSession(); toast(tt('Аккаунт сайта привязан', 'Site account linked')); ctx.rerender(); }
+    try { await api('/api/auth/site/link', { method: 'POST', body: { session: s } }); await refreshSession(); actNote(tt('Аккаунт сайта привязан', 'Site account linked')); ctx.rerender(); }
     catch (x) { err.textContent = errorText(x); lk.disabled = false; }
   });
   const la = ctx.main.querySelector('#logout-all');
   if (la) la.addEventListener('click', async () => {
     if (!confirm(tt('Выйти на всех устройствах, включая это?', 'Sign out on all devices, including this one?'))) return;
     la.disabled = true;
-    try { skipSiteAutoLogin(); await api('/api/auth/logout-all', { method: 'POST' }); await refreshSession(); toast(tt('Вы вышли на всех устройствах', 'Signed out on all devices')); ctx.navigate('/'); }
-    catch (x) { toast(errorText(x)); la.disabled = false; }
+    try { skipSiteAutoLogin(); await api('/api/auth/logout-all', { method: 'POST' }); await refreshSession(); actNote(tt('Вы вышли на всех устройствах', 'Signed out on all devices')); ctx.navigate('/'); }
+    catch (x) { actNote(errorText(x), { error: true }); la.disabled = false; }
   });
 }

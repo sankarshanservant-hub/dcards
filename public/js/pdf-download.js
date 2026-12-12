@@ -5,7 +5,7 @@
 //     файл подгружается заранее, чтобы меню открылось сразу по нажатию (иначе iOS теряет «жест пользователя»);
 //     нет меню «Поделиться» — документ открывается в отдельном окне Safari с кнопкой «Готово» (возврат в приложение);
 //   • Safari и остальные браузеры — обычная загрузка (сервер отдаёт Content-Disposition: attachment), страница остаётся на месте.
-import { esc, tt, toast } from './util.js';
+import { esc, tt, actNote } from './util.js';
 
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
@@ -42,7 +42,7 @@ export function wirePdfDownloads(root) {
       }
       // нет меню «Поделиться» или файл ещё не загрузился — отдельное окно Safari (кнопка «Готово» возвращает в приложение)
       const w = window.open(url, '_blank'); // свой адрес; с 'noopener' браузер возвращает null и ошибку не отличить
-      if (!w) toast(tt('Не получилось открыть файл. Попробуйте ещё раз.', 'Could not open the file. Please try again.'));
+      if (!w) actNote(tt('Не получилось открыть файл. Попробуйте ещё раз.', 'Could not open the file. Please try again.'));
     });
   });
 }

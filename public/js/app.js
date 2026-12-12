@@ -1,5 +1,5 @@
 import { lang, setLang } from './i18n.js';
-import { esc, tt, u, shareLink, api, BASE, toast, errorText, storage } from './util.js';
+import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
 import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route } from './ui.js';
 import * as pub from './views/public.js';
@@ -173,15 +173,19 @@ function addBackLink(path, ctx) {
   if (!ctx.alive() || path === '/' || document.body.classList.contains('live-mode') || main.querySelector('[data-back], [data-home], [data-local]')) return;
   // Единая стрелка «Назад» (26.11.2026): своя ссылка страницы «← …» наверху заменяется стандартной стрелкой без подписи
   // (подпись остаётся для экранного диктора) и ведёт туда же; при переходе внутри приложения — шаг назад по истории.
-  const ownEl = [...main.querySelectorAll('a, button')].slice(0, 4).find((x) => x.tagName === 'A' && x.textContent.trim().startsWith('←'));
-  const own = !!ownEl;
+  // 12.12.2026: страница может сама назвать, куда ведёт «Назад», — ctx.back = { href, label } (без текстовой ссылки
+  // «← …» на странице: при перерисовке своей области она появлялась снова рядом со стрелкой).
+  const decl = ctx.back && ctx.back.href ? ctx.back : null;
+  const ownEl = decl ? null : [...main.querySelectorAll('a, button')].slice(0, 4).find((x) => x.tagName === 'A' && x.textContent.trim().startsWith('←'));
   const par = PARENTS.find(([re]) => re.test(path));
   let back = '';
-  if (ownEl) {
-    const label = ownEl.textContent.trim().replace(/^←\s*/, '') || tt('Назад', 'Back');
-    back = `<a class="nav-ic" ${depth() > 0 ? 'data-back' : 'data-local'} href="${esc(ownEl.getAttribute('href'))}" aria-label="${esc(label)}">${ic.arrowLeft}</a>`;
-    const host = ownEl.parentElement; ownEl.remove();
-    if (host && host !== main && !host.textContent.trim() && !host.querySelector('img, button, input')) host.remove();
+  if (decl || ownEl) {
+    const label = decl ? decl.label || tt('Назад', 'Back') : ownEl.textContent.trim().replace(/^←\s*/, '') || tt('Назад', 'Back');
+    back = `<a class="nav-ic" ${depth() > 0 ? 'data-back' : 'data-local'} href="${esc(decl ? decl.href : ownEl.getAttribute('href'))}" aria-label="${esc(label)}">${ic.arrowLeft}</a>`;
+    if (ownEl) {
+      const host = ownEl.parentElement; ownEl.remove();
+      if (host && host !== main && !host.textContent.trim() && !host.querySelector('img, button, input')) host.remove();
+    }
   } else if (depth() > 0) back = `<a class="nav-ic" data-back href="${u(par ? par[1] : '/')}" aria-label="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a>`;
   else if (par) back = `<a class="nav-ic" data-local href="${u(par[1])}" aria-label="${esc(tt(par[2], par[3]))}">${ic.arrowLeft}</a>`;
   // «Назад» ведёт туда же, куда домик (на главную), — оставляем только «Назад» (22.11.2026)
@@ -221,7 +225,7 @@ async function render() {
   for (const [re, view] of routes) {
     const m = path.match(re);
     if (m) {
-      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
+      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (ctx.alive()) flushNote(); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
       return;
     }
   }
@@ -254,12 +258,12 @@ document.addEventListener('click', (e) => {
   const p = url.pathname.slice(BASE.length);
   if (p.startsWith('/api/') || p.startsWith('/media/')) return;
   e.preventDefault();
-  closeMenu();
+  closeMenu(); dropNote();
   if (url.pathname === location.pathname && url.search === location.search && url.hash) { location.hash = url.hash; return; }
   navigate(p + url.search + url.hash);
 });
 window.addEventListener('popstate', () => {
-  handleViewerPopState();
+  handleViewerPopState(); dropNote();
   if (location.pathname !== renderedPath || (viewSearch(location.search) !== viewSearch(renderedSearch) && SEARCH_DRIVEN.test(appPath()))) {
     const sy = history.state && history.state.scroll;
     render().then(() => { if (typeof sy === 'number') requestAnimationFrame(() => window.scrollTo(0, sy)); });
@@ -390,7 +394,7 @@ async function shareApp() {
   // без повторов названия: адрес и превью уже показывают «Dialogue Cards» (23.11.2026)
   const text = tt('Повод для интересного разговора', 'A reason for an interesting conversation');
   if (navigator.share) { try { await navigator.share({ text, url }); } catch { /* отмена */ } return; }
-  try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); }
+  try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка скопирована', 'Link copied')); }
   catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
 }
 function openMenu() {
@@ -451,8 +455,8 @@ function openMenu() {
     if (e.target === el || e.target.closest('[data-close]')) { closeMenu(); return; }
     const d = e.target.closest('[data-demo]');
     if (d) {
-      try { await api('/api/demo/login', { method: 'POST', body: { as: d.dataset.demo } }); await refreshSession(); closeMenu(); toast(tt('Вы вошли как: ', 'Signed in as: ') + session.user.publicName); navigate(homeFor()); }
-      catch (err) { toast(errorText(err)); }
+      try { await api('/api/demo/login', { method: 'POST', body: { as: d.dataset.demo } }); await refreshSession(); closeMenu(); actNote(tt('Вы вошли как: ', 'Signed in as: ') + session.user.publicName); navigate(homeFor()); }
+      catch (err) { actNote(errorText(err), { error: true }); }
     }
     if (e.target.closest('[data-share-app]')) { shareApp(); return; }
     if (e.target.closest('[data-install-app]')) { closeMenu(); openInstall(); return; }

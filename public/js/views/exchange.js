@@ -1,6 +1,6 @@
 // Обмен с другом (/x/<ссылка>), колокольчик (/bell), «Мои обмены», «Мои подборки» (18.11.2026).
 import { lang } from '../i18n.js';
-import { esc, tt, u, shareLink, api, errorText, toast, storage, fmtDate, cityCase, ruPlural } from '../util.js';
+import { esc, tt, u, shareLink, api, errorText, actNote, storage, fmtDate, cityCase, ruPlural } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
 import { howtoButton } from '../install.js';
 import { openViewer } from '../viewer.js';
@@ -256,7 +256,7 @@ export async function storyPage(ctx, token) {
   async function act(action, extra = {}) {
     ui.busy = true;
     try { const r = await api(`/api/x/${encodeURIComponent(token)}/story`, { method: 'POST', body: { action, hash: v.story.hash, ...extra } }); v = r.exchange; }
-    catch (x) { toast(x.code === 'story_changed' ? tt('Макет изменился — посмотрите его ещё раз', 'The layout changed — please look at it again') : errorText(x)); v = await api(`/api/x/${encodeURIComponent(token)}`); initFrag(); }
+    catch (x) { actNote(x.code === 'story_changed' ? tt('Макет изменился — посмотрите его ещё раз', 'The layout changed — please look at it again') : errorText(x)); v = await api(`/api/x/${encodeURIComponent(token)}`); initFrag(); }
     ui.busy = false;
   }
   function wire() {
@@ -333,8 +333,8 @@ function wireNotify(root) {
   const b = root.querySelector('[data-notify-on]'); if (!b) return;
   b.onclick = async () => {
     b.disabled = true;
-    try { const k = await api('/api/push'); const r = await enablePush(k.publicKey); if (r !== 'on') toast(tt('Уведомления не включены', 'Notifications not enabled')); }
-    catch { toast(tt('Не удалось включить уведомления', 'Could not turn on notifications')); }
+    try { const k = await api('/api/push'); const r = await enablePush(k.publicKey); if (r !== 'on') actNote(tt('Уведомления не включены', 'Notifications not enabled')); }
+    catch { actNote(tt('Не удалось включить уведомления', 'Could not turn on notifications')); }
     const bx = b.closest('[data-notify-box]'); const on = await pushOn(); if (bx && bx.isConnected) { bx.outerHTML = notifyHtml(on); wireNotify(root); }
   };
 }
@@ -471,7 +471,7 @@ export async function bellPage(ctx) {
   if (ar) ar.onclick = async () => {
     ar.disabled = true;
     try { await api('/api/bell/read', { method: 'POST', body: { all: true } }); }
-    catch (x) { ar.disabled = false; toast(errorText(x)); return; }
+    catch (x) { ar.disabled = false; actNote(errorText(x), { error: true }); return; }
     ctx.main.querySelectorAll('.bell-item.unread[data-n]').forEach(markRow);
     ar.textContent = tt('Все прочитаны', 'All read'); // кнопка остаётся на месте — строки ниже не сдвигаются
     window.dcRefreshBell && window.dcRefreshBell(true);
@@ -503,10 +503,10 @@ export async function myExchanges(ctx) {
     if (!confirm(tt('Удалить обмен из вашего списка? У друга он останется.', 'Delete the exchange from your list? Your friend will still have it.'))) return;
     b.disabled = true;
     try { await api(`/api/x/${encodeURIComponent(b.dataset.del)}/hide`, { method: 'POST' }); }
-    catch (x) { b.disabled = false; toast(errorText(x)); return; }
+    catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); return; }
     const row = b.closest('[data-row]'); const list = row.parentElement; row.remove();
     if (!list.querySelector('[data-row]')) list.outerHTML = EMPTY_X();
-    toast(tt('Обмен удалён из списка', 'Exchange removed from the list'));
+    actNote(tt('Обмен удалён из списка', 'Exchange removed from the list'));
   }));
 }
 // 07.12.2026: пустое состояние — заголовок и кнопка по ширине текста; ведёт в галерею без параметров
@@ -532,7 +532,8 @@ export async function myCollections(ctx) {
       tt(`${c.codes.length} ${ruPlural(c.codes.length, 'карта', 'карты', 'карт')}`, `${c.codes.length} ${c.codes.length === 1 ? 'card' : 'cards'}`)) : '');
     if (cur) {
       const list = cur.codes.map((k) => by.get(k)).filter(Boolean);
-      ctx.main.innerHTML = `<div class="wrap page stack"><a class="small" href="${u('/me/collections')}">← ${esc(tt('Мои подборки', 'My collections'))}</a>
+      ctx.back = { href: u('/me/collections'), label: tt('Мои подборки', 'My collections') };
+      ctx.main.innerHTML = `<div class="wrap page stack">
         <div class="row between"><h1 style="margin:0">${esc(cur.favorites ? tt('Избранное', 'Favourites') : cur.title)}</h1><span class="muted">${list.length} / ${personal.MAX_CARDS}</span></div>
         <div class="row">${list.length >= 2 ? `<a class="btn yellow sm" href="${u('/group?collection=' + encodeURIComponent(cur.id))}">${ic.people} ${esc(tt('Играть компанией', 'Play with friends'))}</a>` : ''}
           ${cur.favorites ? '' : `<button class="btn sm light" type="button" id="ren">${esc(tt('Переименовать', 'Rename'))}</button><button class="btn sm light" type="button" id="del">${esc(tt('Удалить подборку', 'Delete collection'))}</button>`}</div>
@@ -540,7 +541,7 @@ export async function myCollections(ctx) {
           <button class="mini-btn r" type="button" data-rm="${esc(c.code)}" aria-label="${esc(cur.favorites ? tt('Убрать из избранного', 'Remove from favourites') : tt('Убрать из этой подборки', 'Remove from this collection'))}" title="${esc(cur.favorites ? tt('Убрать из избранного', 'Remove from favourites') : tt('Убрать из подборки', 'Remove from collection'))}">${ic.x}</button></div>`).join('')}</div>`
           : `<p class="empty">${esc(tt('Здесь пока пусто. Нажми на сердце у карты в галерее.', 'Empty for now. Tap the heart on a card in the gallery.'))}</p>`}</div>`;
       ctx.main.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => openViewer({ cards: list, index: Number(b.dataset.i), mode: 'library' }));
-      ctx.main.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { await personal.toggle(cur.id, b.dataset.rm, false).catch((x) => toast(errorText(x))); draw(); });
+      ctx.main.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { await personal.toggle(cur.id, b.dataset.rm, false).catch((x) => actNote(errorText(x), { error: true })); draw(); });
       const rn = ctx.main.querySelector('#ren'); if (rn) rn.onclick = async () => { const t0 = prompt(tt('Новое название', 'New name'), cur.title); if (t0 && t0.trim()) { await personal.renameCollection(cur.id, t0); draw(); } };
       const dl = ctx.main.querySelector('#del'); if (dl) dl.onclick = async () => { if (confirm(tt('Удалить подборку? Карты останутся в галерее и в избранном.', 'Delete the collection? The cards stay in the gallery and in favourites.'))) { await personal.deleteCollection(cur.id); ctx.navigate('/me/collections'); } };
       return;

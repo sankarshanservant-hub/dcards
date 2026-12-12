@@ -1,6 +1,6 @@
 // «Общение»: общий чат и закрытые чаты команды. Список чатов (слева / сверху), непрочитанные, замок у закрытых,
 // ответы и упоминания, изображения и «Медиа», модерация (скрыть / восстановить) и режим уведомлений для чата.
-import { shareLink, esc, tt, u, api, errorText, toast, fmtDate } from '../util.js';
+import { shareLink, esc, tt, u, api, errorText, actNote, fmtDate } from '../util.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, ic } from '../ui.js';
 
 const ROOM_TITLE = { general: ['Общий чат', 'General chat'], curators: ['Чат кураторов', 'Curators’ chat'], facilitators: ['Чат фасилитаторов', 'Facilitators’ chat'] };
@@ -152,7 +152,7 @@ export async function chat(ctx, room) {
     box.addEventListener('click', async (e) => {
       const at = e.target.closest('[data-att]');
       if (at) { const [mid, aid] = at.dataset.att.split(':').map(Number); const m = d.messages.find((x) => x.id === mid); const a = m.attachments.find((x) => x.id === aid); openImage(u(a.full), a.width, a.height, null, `<b>${esc(m.author)}</b> · ${esc(when(m.createdAt))}`); return; }
-      const gt = e.target.closest('[data-goto]'); if (gt) { if (!flash(gt.dataset.goto)) toast(tt('Исходное сообщение старше показанных.', 'The original message is older than those shown.')); return; }
+      const gt = e.target.closest('[data-goto]'); if (gt) { if (!flash(gt.dataset.goto)) actNote(tt('Исходное сообщение старше показанных.', 'The original message is older than those shown.')); return; }
       const rp = e.target.closest('[data-reply]'); if (rp) { draft.replyTo = Number(rp.dataset.reply); await draw(); ctx.main.querySelector('#ct').focus(); return; }
       const mn = e.target.closest('[data-mention]'); if (mn) { addMention(Number(mn.dataset.mention)); return; }
       const fw = e.target.closest('[data-fwd]');
@@ -166,21 +166,21 @@ export async function chat(ctx, room) {
       if (ft) {
         const m = d.messages.find((x) => x.id === Number(ft.dataset.fwdId));
         if (!confirm(tt(`Переслать сообщение ${m ? m.author : ''} в «${rt(ft.dataset.fwdTo)}»? Оригинал останется здесь.`, `Forward ${m ? m.author : ''}’s message to “${rt(ft.dataset.fwdTo)}”? The original stays here.`))) return;
-        try { await api(`/api/chats/${room}/messages/${ft.dataset.fwdId}/forward`, { method: 'POST', body: { to: ft.dataset.fwdTo } }); toast(tt(`Переслано в «${rt(ft.dataset.fwdTo)}»`, `Forwarded to “${rt(ft.dataset.fwdTo)}”`)); ft.closest('.fwd-pick').remove(); }
-        catch (x) { toast(errorText(x)); }
+        try { await api(`/api/chats/${room}/messages/${ft.dataset.fwdId}/forward`, { method: 'POST', body: { to: ft.dataset.fwdTo } }); actNote(tt(`Переслано в «${rt(ft.dataset.fwdTo)}»`, `Forwarded to “${rt(ft.dataset.fwdTo)}”`)); ft.closest('.fwd-pick').remove(); }
+        catch (x) { actNote(errorText(x), { error: true }); }
         return;
       }
       const del = e.target.closest('[data-del]');
-      if (del) { if (!confirm(tt('Удалить сообщение? Текст и изображения скроются у всех.', 'Delete the message? Its text and images will be hidden for everyone.'))) return; try { await api(`/api/chats/${room}/messages/${del.dataset.del}`, { method: 'DELETE' }); await load(); draw(); } catch (x) { toast(errorText(x)); } return; }
+      if (del) { if (!confirm(tt('Удалить сообщение? Текст и изображения скроются у всех.', 'Delete the message? Its text and images will be hidden for everyone.'))) return; try { await api(`/api/chats/${room}/messages/${del.dataset.del}`, { method: 'DELETE' }); await load(); draw(); } catch (x) { actNote(errorText(x), { error: true }); } return; }
       const hide = e.target.closest('[data-hide]');
       if (hide) {
         const reason = prompt(tt('Скрыть сообщение как модератор? Автор и время останутся, текст увидит только администратор; можно восстановить. Причина (необязательно):', 'Hide this message as a moderator? Author and time stay, only admins see the text; it can be restored. Reason (optional):'), '');
         if (reason === null) return;
-        try { await api(`/api/chats/${room}/messages/${hide.dataset.hide}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' }); toast(tt('Скрыто. Действие записано в журнал.', 'Hidden. The action is logged.')); await load(); draw(); } catch (x) { toast(errorText(x)); }
+        try { await api(`/api/chats/${room}/messages/${hide.dataset.hide}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' }); actNote(tt('Скрыто. Действие записано в журнал.', 'Hidden. The action is logged.')); await load(); draw(); } catch (x) { actNote(errorText(x), { error: true }); }
         return;
       }
       const rs = e.target.closest('[data-restore]');
-      if (rs) { try { await api(`/api/chats/${room}/messages/${rs.dataset.restore}/restore`, { method: 'POST' }); toast(tt('Сообщение восстановлено', 'Message restored')); await load(); draw(); } catch (x) { toast(errorText(x)); } }
+      if (rs) { try { await api(`/api/chats/${room}/messages/${rs.dataset.restore}/restore`, { method: 'POST' }); actNote(tt('Сообщение восстановлено', 'Message restored')); await load(); draw(); } catch (x) { actNote(errorText(x), { error: true }); } }
     });
     const f = ctx.main.querySelector('#cf');
     const ta = f.text; const pop = ctx.main.querySelector('#cment-pop');
@@ -256,7 +256,7 @@ export async function chat(ctx, room) {
   // Упоминание: участник попадает в список упомянутых, в текст добавляется @Имя.
   function addMention(id) {
     const p = (d.people || []).find((x) => x.id === id);
-    if (!p) { toast(tt('Этого участника нельзя упомянуть в этом чате.', 'This person cannot be mentioned in this chat.')); return; }
+    if (!p) { actNote(tt('Этого участника нельзя упомянуть в этом чате.', 'This person cannot be mentioned in this chat.')); return; }
     if (!draft.mentions.includes(id)) draft.mentions.push(id);
     const tag = '@' + p.name;
     if (!draft.text.includes(tag)) draft.text = (draft.text ? draft.text.replace(/\s*$/, ' ') : '') + tag + ' ';

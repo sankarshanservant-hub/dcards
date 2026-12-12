@@ -1,6 +1,6 @@
 // Администрирование: обзор состояний, роли, заявки фасилитаторов, встречи (снятие), карты и статистика,
 // модерация обсуждений, критерии кураторов, журнал писем, демо-данные.
-import { esc, tt, u, api, errorText, toast, fmtDate, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtDate, storage } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
 import { langName, whereText } from './meetings.js';
@@ -115,8 +115,8 @@ async function settingsSection(ctx) {
   }).catch(() => {});
   const sd = sec.querySelector('#seed');
   if (sd) {
-    sd.addEventListener('click', async () => { sd.disabled = true; try { const r = await api('/api/admin/demo/seed', { method: 'POST' }); toast(r.already ? tt('Демо-данные уже есть', 'Demo data already exists') : tt('Демо-данные добавлены', 'Demo data added')); ctx.rerender(); } catch (x) { toast(errorText(x)); sd.disabled = false; } });
-    sec.querySelector('#clear').addEventListener('click', async () => { try { await api('/api/admin/demo/clear', { method: 'POST' }); toast(tt('Демо-данные удалены', 'Demo data deleted')); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+    sd.addEventListener('click', async () => { sd.disabled = true; try { const r = await api('/api/admin/demo/seed', { method: 'POST' }); actNote(r.already ? tt('Демо-данные уже есть', 'Demo data already exists') : tt('Демо-данные добавлены', 'Demo data added')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); sd.disabled = false; } });
+    sec.querySelector('#clear').addEventListener('click', async () => { try { await api('/api/admin/demo/clear', { method: 'POST' }); actNote(tt('Демо-данные удалены', 'Demo data deleted')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   }
 }
 
@@ -162,17 +162,17 @@ async function curatorsSection(ctx) {
     e.preventDefault(); const f = e.currentTarget; const b = f.querySelector('button'); b.disabled = true;
     try {
       const r = await api('/api/admin/curator-invites', { method: 'POST', body: { email: f.email.value } });
-      toast(r.failed ? tt('Письмо не отправилось — попробуйте «Выслать заново»', 'The email failed — try “Send again”') : tt('Приглашение отправлено', 'Invitation sent'));
+      actNote(r.failed ? tt('Письмо не отправилось — попробуйте «Выслать заново»', 'The email failed — try “Send again”') : tt('Приглашение отправлено', 'Invitation sent'));
       await ctx.rerender(); showDemoAfter(r);
-    } catch (x) { toast(errorText(x)); b.disabled = false; }
+    } catch (x) { actNote(errorText(x), { error: true }); b.disabled = false; }
   });
     sec.addEventListener('click', async (e) => {
     const rs = e.target.closest('[data-resend]'); const cn = e.target.closest('[data-cancel]'); const ur = e.target.closest('[data-unrole]');
     try {
-      if (rs) { const r = await api(`/api/admin/curator-invites/${rs.dataset.resend}/resend`, { method: 'POST' }); toast(tt('Приглашение отправлено заново', 'Invitation sent again')); await ctx.rerender(); showDemoAfter(r); }
-      else if (cn) { if (!confirm(tt('Отменить приглашение? Ссылка из письма перестанет действовать.', 'Cancel the invitation? The link in the email will stop working.'))) return; await api(`/api/admin/curator-invites/${cn.dataset.cancel}/cancel`, { method: 'POST' }); toast(tt('Приглашение отменено', 'Invitation cancelled')); ctx.rerender(); }
-      else if (ur) { if (!confirm(tt(`Снять роль куратора — ${ur.dataset.name}? Доступ к кабинету куратора пропадёт сразу, остальные роли останутся.`, `Remove the curator role from ${ur.dataset.name}? Access to the curator space ends immediately; other roles stay.`))) return; await api(`/api/admin/users/${ur.dataset.unrole}/roles`, { method: 'POST', body: { role: 'curator', grant: false } }); toast(tt('Роль снята', 'Role removed')); ctx.rerender(); }
-    } catch (x) { toast(errorText(x)); }
+      if (rs) { const r = await api(`/api/admin/curator-invites/${rs.dataset.resend}/resend`, { method: 'POST' }); actNote(tt('Приглашение отправлено заново', 'Invitation sent again')); await ctx.rerender(); showDemoAfter(r); }
+      else if (cn) { if (!confirm(tt('Отменить приглашение? Ссылка из письма перестанет действовать.', 'Cancel the invitation? The link in the email will stop working.'))) return; await api(`/api/admin/curator-invites/${cn.dataset.cancel}/cancel`, { method: 'POST' }); actNote(tt('Приглашение отменено', 'Invitation cancelled')); ctx.rerender(); }
+      else if (ur) { if (!confirm(tt(`Снять роль куратора — ${ur.dataset.name}? Доступ к кабинету куратора пропадёт сразу, остальные роли останутся.`, `Remove the curator role from ${ur.dataset.name}? Access to the curator space ends immediately; other roles stay.`))) return; await api(`/api/admin/users/${ur.dataset.unrole}/roles`, { method: 'POST', body: { role: 'curator', grant: false } }); actNote(tt('Роль снята', 'Role removed')); ctx.rerender(); }
+    } catch (x) { actNote(errorText(x), { error: true }); }
   });
 }
 
@@ -206,11 +206,11 @@ const SECTIONS = {
               : `<span class="small muted">${esc(tt('Без разрешения на публикацию — виден только администратору', 'No permission to publish — visible to the administrator only'))}</span>`}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
       sec.querySelectorAll('[data-sfpub]').forEach((b) => b.addEventListener('click', async () => {
         b.disabled = true; const on = b.dataset.on === '1';
-        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); toast(on ? tt('Отзыв опубликован', 'Feedback published') : tt('Снят с публикации', 'Unpublished')); await load(); }
-        catch (x) { b.disabled = false; toast(errorText(x)); }
+        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); await load(); } // итог — метка «Опубликован» у отзыва
+        catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
       }));
       sec.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
-        kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => toast(errorText(e)));
+        kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => actNote(errorText(e), { error: true }));
       }));
     };
     await load();
@@ -231,7 +231,7 @@ const SECTIONS = {
         <button class="btn light sm" type="button" data-ws="${r.id}" data-to="${r.status === 'new' ? 'seen' : 'new'}">${esc(r.status === 'new' ? tt('Просмотрена', 'Mark reviewed') : tt('Вернуть в новые', 'Mark as new'))}</button></div>`).join('')}</div>`
       : `<p class="empty">${esc(tt('Заявок пока нет.', 'No requests yet.'))}</p>`}`);
     sec.addEventListener('click', async (e) => { const b = e.target.closest('[data-ws]'); if (!b) return; b.disabled = true;
-      try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; toast(errorText(x)); } });
+      try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); } });
   },
   // Предварительные заявки фасилитаторов на печатные колоды: сколько, куда; связь — в приложении
   async decks(ctx) {
@@ -248,7 +248,7 @@ const SECTIONS = {
           ${r.status === 'new' ? `<button class="btn light sm" type="button" data-pdone="${r.id}">${esc(tt('Отметить обработанной', 'Mark as done'))}</button>` : ''}</div></span></div>`).join('')}</div>`
       : `<p class="empty">${esc(tt('Заявок пока нет.', 'No requests yet.'))}</p>`}`);
     sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
-      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   },
   // Условия для авторов (25.11.2026): черновик → предпросмотр → публикация по явному решению администрации
   async terms(ctx) {
@@ -272,7 +272,7 @@ const SECTIONS = {
         <span class="small">${esc(tt('С этого момента новые работы принимаются только с согласием по этой редакции. В текст подставится сегодняшняя дата, после публикации текст не меняется. Прежние согласия сохраняются.', 'From now on new works are accepted only with consent to this version. Today’s date is added to the text; it does not change after publishing. Earlier consents are kept.'))}</span>
         <div class="row"><button class="btn yellow sm" type="button" id="pubyes">${esc(tt('Опубликовать', 'Publish'))}</button><button class="linkbtn" type="button" id="pubno">${esc(tt('Отмена', 'Cancel'))}</button></div></div>`;
       ask.querySelector('#pubno').onclick = () => { ask.innerHTML = ''; };
-      ask.querySelector('#pubyes').onclick = async () => { try { await api('/api/admin/terms/publish', { method: 'POST', body: { lang: b.dataset.pub, confirm: true } }); await refreshSession(); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+      ask.querySelector('#pubyes').onclick = async () => { try { await api('/api/admin/terms/publish', { method: 'POST', body: { lang: b.dataset.pub, confirm: true } }); await refreshSession(); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
     });
   },
   // Удаления карт: письма фасилитаторам и внешние материалы (соцсети, презентации, реклама) — срок 30 дней
@@ -286,7 +286,7 @@ const SECTIONS = {
         <span class="small muted">${esc(tt('Письма фасилитаторам', 'Emails to facilitators'))}: ${Object.entries(r.mail).map(([k, v]) => `${esc(MAIL[k] || k)} — ${v}`).join(', ') || '—'}</span>
         <ul class="rm-tasks">${r.tasks.map((t) => `<li><label class="check"><input type="checkbox" data-task="${t.id}" ${t.status !== 'open' ? 'checked' : ''} ${t.item === 'site' ? 'disabled' : ''}> <span>${esc(ITEM[t.item])}${t.status === 'open' ? ` · <span class="muted">${esc(tt('до', 'by'))} ${esc(fmtDate(t.dueAt, { day: 'numeric', month: 'long' }))}</span>` : ''}</span></label></li>`).join('')}</ul></div>`).join('') : `<p class="empty">${esc(tt('Удалений не было.', 'No removals yet.'))}</p>`}
       ${d.mailConnected ? `<button class="btn light sm" type="button" id="retry">${esc(tt('Повторить отправку писем', 'Retry sending emails'))}</button>` : ''}</div>`);
-    sec.addEventListener('change', async (e) => { const t = e.target.closest('[data-task]'); if (!t) return; try { await api(`/api/admin/removal-tasks/${t.dataset.task}`, { method: 'POST', body: { status: t.checked ? 'done' : 'open' } }); toast(tt('Отмечено', 'Saved')); } catch (x) { toast(errorText(x)); } });
+    sec.addEventListener('change', async (e) => { const t = e.target.closest('[data-task]'); if (!t) return; try { await api(`/api/admin/removal-tasks/${t.dataset.task}`, { method: 'POST', body: { status: t.checked ? 'done' : 'open' } }); actNote(tt('Отмечено', 'Saved')); } catch (x) { actNote(errorText(x), { error: true }); } });
     const rt = sec.querySelector('#retry'); if (rt) rt.onclick = async () => { await api('/api/admin/removals/retry-mail', { method: 'POST' }); ctx.rerender(); };
   },
   // Работы: «Одобрено кураторами» — только рекомендации, окончательное решение здесь; ниже — все решения (автор, дата, причины).
@@ -316,8 +316,8 @@ const SECTIONS = {
           ${x.comment ? `<span class="small">${esc(x.comment)}</span>` : ''}</div></a>`).join('')}</div>` : `<p class="empty">${esc(tt('Решений пока нет.', 'No decisions yet.'))}</p>`}`);
     sec.querySelectorAll('[data-publish]').forEach((b) => b.addEventListener('click', async () => {
       b.disabled = true;
-      try { const r = await api(`/api/admin/works/${b.dataset.publish}/decide`, { method: 'POST', body: { action: 'publish' } }); toast(tt(`Опубликовано: ${r.cardCode}`, `Published: ${r.cardCode}`)); ctx.rerender(); }
-      catch (x) { b.disabled = false; toast(errorText(x)); }
+      try { const r = await api(`/api/admin/works/${b.dataset.publish}/decide`, { method: 'POST', body: { action: 'publish' } }); actNote(tt(`Опубликовано: ${r.cardCode}`, `Published: ${r.cardCode}`)); ctx.rerender(); }
+      catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
     }));
   },
   async users(ctx) {
@@ -335,16 +335,16 @@ const SECTIONS = {
       const who = (users.find((y) => String(y.id) === b.dataset.u) || {}).publicName || '';
       const rl = ROLE_LABEL[b.dataset.r]();
       if (!confirm(b.dataset.g === '1' ? tt(`Выдать роль «${rl}» — ${who}? Доступ появится сразу.`, `Grant the “${rl}” role to ${who}? Access starts immediately.`) : tt(`Снять роль «${rl}» — ${who}? Доступ пропадёт сразу.`, `Remove the “${rl}” role from ${who}? Access ends immediately.`))) return;
-      try { await api(`/api/admin/users/${b.dataset.u}/roles`, { method: 'POST', body: { role: b.dataset.r, grant: b.dataset.g === '1' } }); toast(tt('Роли обновлены', 'Roles updated')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/admin/users/${b.dataset.u}/roles`, { method: 'POST', body: { role: b.dataset.r, grant: b.dataset.g === '1' } }); actNote(tt('Роли обновлены', 'Roles updated')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
     sec.querySelectorAll('[data-transfer]').forEach((f) => f.addEventListener('submit', async (e) => {
-      e.preventDefault(); if (!f.to.value) { toast(tt('Выберите автора, которому передать карты', 'Choose the author to receive the cards')); return; }
+      e.preventDefault(); if (!f.to.value) { actNote(tt('Выберите автора, которому передать карты', 'Choose the author to receive the cards')); return; }
       const from = users.find((y) => String(y.id) === f.dataset.transfer) || {}; const to = users.find((y) => String(y.id) === f.to.value) || {};
       if (!confirm(tt(`Передать карты автора «${from.publicName}» (${from.cardCount}) аккаунту «${to.publicName}»${to.email ? ` (${to.email})` : ''}?`, `Transfer ${from.cardCount} card(s) by “${from.publicName}” to the account “${to.publicName}”${to.email ? ` (${to.email})` : ''}?`))) return;
-      try { const r = await api(`/api/admin/users/${f.dataset.transfer}/transfer-cards`, { method: 'POST', body: { to: Number(f.to.value) } }); toast(tt(`Карт передано: ${r.moved}`, `Cards transferred: ${r.moved}`)); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { const r = await api(`/api/admin/users/${f.dataset.transfer}/transfer-cards`, { method: 'POST', body: { to: Number(f.to.value) } }); actNote(tt(`Карт передано: ${r.moved}`, `Cards transferred: ${r.moved}`)); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
     sec.querySelectorAll('[data-email]').forEach((f) => f.addEventListener('submit', async (e) => {
-      e.preventDefault(); try { await api(`/api/admin/users/${f.dataset.email}`, { method: 'PATCH', body: { email: f.email.value } }); toast(tt('Email сохранён', 'Email saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      e.preventDefault(); try { await api(`/api/admin/users/${f.dataset.email}`, { method: 'PATCH', body: { email: f.email.value } }); actNote(tt('Email сохранён', 'Email saved')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
   },
 
@@ -386,7 +386,7 @@ const SECTIONS = {
       const kind = key[0]; const id = key.slice(1);
       const note = sec.querySelector(`[data-note="${key}"]`).value;
       const path = kind === 'c' ? 'curator-applications' : 'applications';
-      try { await api(`/api/admin/${path}/${id}/decide`, { method: 'POST', body: { approve: !!ok, note } }); toast(ok ? (kind === 'c' ? tt('Роль куратора выдана', 'Curator role granted') : tt('Роль фасилитатора выдана', 'Facilitator role granted')) : tt('Заявка отклонена', 'Application declined')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/admin/${path}/${id}/decide`, { method: 'POST', body: { approve: !!ok, note } }); actNote(ok ? (kind === 'c' ? tt('Роль куратора выдана', 'Curator role granted') : tt('Роль фасилитатора выдана', 'Facilitator role granted')) : tt('Заявка отклонена', 'Application declined')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -403,9 +403,9 @@ const SECTIONS = {
     sec.addEventListener('click', async (e) => {
       const rm = e.target.closest('[data-remove]'); const rs = e.target.closest('[data-restore]');
       try {
-        if (rm) { await api(`/api/admin/meetings/${rm.dataset.remove}/remove`, { method: 'POST', body: { reason: sec.querySelector(`[data-reason="${rm.dataset.remove}"]`).value } }); toast(tt('Встреча снята', 'Meeting taken down')); ctx.rerender(); }
+        if (rm) { await api(`/api/admin/meetings/${rm.dataset.remove}/remove`, { method: 'POST', body: { reason: sec.querySelector(`[data-reason="${rm.dataset.remove}"]`).value } }); actNote(tt('Встреча снята', 'Meeting taken down')); ctx.rerender(); }
         if (rs) { await api(`/api/admin/meetings/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); }
-      } catch (x) { toast(errorText(x)); }
+      } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -450,26 +450,26 @@ const SECTIONS = {
           <span class="small">${esc(tt('Карта исчезнет из галереи, игр и подборок, её файлы будут удалены — вернуть её будет нельзя. Всем фасилитаторам уйдёт уведомление и письмо с номером карты. Автору сообщите отдельно. Для временного скрытия используйте «Снять с публикации».', 'The card will disappear from the gallery, games and collections and its files will be deleted — it cannot be restored. All facilitators will get a notice and an email with the card number. Tell the author separately. To hide it temporarily, use “Remove”.'))}</span>
           <div class="row"><button class="btn danger sm" type="button" id="exyes">${esc(tt('Исключить окончательно', 'Exclude permanently'))}</button><button class="linkbtn" type="button" id="exno">${esc(tt('Отмена', 'Cancel'))}</button></div></div>`;
         ask.querySelector('#exno').onclick = () => { ask.innerHTML = ''; };
-        ask.querySelector('#exyes').onclick = async () => { try { await api(`/api/admin/cards/${ex.dataset.exclude}/exclude`, { method: 'POST', body: { confirm: true } }); toast(tt('Карта исключена, фасилитаторы уведомлены', 'Card excluded, facilitators notified')); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+        ask.querySelector('#exyes').onclick = async () => { try { await api(`/api/admin/cards/${ex.dataset.exclude}/exclude`, { method: 'POST', body: { confirm: true } }); actNote(tt('Карта исключена, фасилитаторы уведомлены', 'Card excluded, facilitators notified')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
         return;
       }
       if (rm) {
         ask.innerHTML = `<div class="notice red row" style="position:sticky;bottom:12px"><span class="grow">${esc(tt(`Снять ${rm.dataset.remove}? Карта исчезнет из библиотеки и всех подборок.`, `Remove ${rm.dataset.remove}? It disappears from the library and all selections.`))}</span><button class="btn danger sm" type="button" id="yes">${esc(tt('Снять', 'Remove'))}</button><button class="linkbtn" type="button" id="no">${esc(tt('Отмена', 'Cancel'))}</button></div>`;
         ask.querySelector('#no').onclick = () => { ask.innerHTML = ''; };
-        ask.querySelector('#yes').onclick = async () => { try { await api(`/api/admin/cards/${rm.dataset.remove}/remove`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } };
+        ask.querySelector('#yes').onclick = async () => { try { await api(`/api/admin/cards/${rm.dataset.remove}/remove`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } };
       }
-      if (rs) { try { await api(`/api/admin/cards/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } }
+      if (rs) { try { await api(`/api/admin/cards/${rs.dataset.restore}/restore`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } }
     });
     sec.querySelector('#rows').addEventListener('change', async (e) => {
       const a = e.target.closest('[data-author]'); const p = e.target.closest('[data-print]');
       try {
-        if (a) { await api(`/api/admin/cards/${a.dataset.author}`, { method: 'PATCH', body: { author: a.value } }); toast(tt('Автор сохранён', 'Author saved')); }
-        if (p) { await api(`/api/admin/cards/${p.dataset.print}/print`, { method: 'PATCH', body: { permission: p.value } }); toast(tt('Сохранено', 'Saved')); }
-      } catch (x) { toast(errorText(x)); }
+        if (a) { await api(`/api/admin/cards/${a.dataset.author}`, { method: 'PATCH', body: { author: a.value } }); actNote(tt('Автор сохранён', 'Author saved')); }
+        if (p) { await api(`/api/admin/cards/${p.dataset.print}/print`, { method: 'PATCH', body: { permission: p.value } }); actNote(tt('Сохранено', 'Saved')); }
+      } catch (x) { actNote(errorText(x), { error: true }); }
     });
     sec.querySelector('#up').addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { const r = await api('/api/admin/cards', { method: 'POST', form: new FormData(e.target) }); toast(tt(`Добавлено: ${r.created.length}`, `Added: ${r.created.length}`)); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+      try { const r = await api('/api/admin/cards', { method: 'POST', form: new FormData(e.target) }); actNote(tt(`Добавлено: ${r.created.length}`, `Added: ${r.created.length}`)); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 
@@ -484,7 +484,7 @@ const SECTIONS = {
     const sec = shell(ctx, 'comments', tt('Обсуждения и модерация', 'Discussions & moderation'), `<p class="small muted">${esc(tt('Последние сообщения под картами. Жалобы и правила модерации ещё уточняются; удалять может администратор и сам автор сообщения.', 'Latest messages under cards. Reports and moderation rules are being agreed; an admin or the author can delete a message.'))}</p>
       <div class="list">${comments.map((c) => `<div class="comment"><header><b>${esc(c.author)}</b><a href="${u('/cards/' + c.code)}">${esc(c.code)}</a><span>${esc(fmtDate(c.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>${demoPill(c.isDemo)}
         <button class="linkbtn danger" type="button" data-del="${c.id}">${esc(tt('Удалить', 'Delete'))}</button></header><p>${esc(c.text)}</p></div>`).join('') || `<p class="empty">${esc(tt('Сообщений нет.', 'No messages.'))}</p>`}</div>${logHtml}`);
-    sec.addEventListener('click', async (e) => { const d = e.target.closest('[data-del]'); if (!d) return; try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ctx.rerender(); } catch (x) { toast(errorText(x)); } });
+    sec.addEventListener('click', async (e) => { const d = e.target.closest('[data-del]'); if (!d) return; try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   },
 
   async guide(ctx) {
@@ -516,12 +516,12 @@ const SECTIONS = {
         <p class="form-error" id="gaerr" role="alert"></p></div>`);
     sec.querySelectorAll('form.ga').forEach((f) => f.addEventListener('submit', async (e) => {
       e.preventDefault(); const [kind, n] = f.kind.value.split(':'); const fd = new FormData(); fd.append('file', f.file.files[0]);
-      try { await api(`/api/admin/guides/${f.dataset.g}/${kind}${n ? '?chapter=' + n : ''}`, { method: 'POST', form: fd }); toast(tt('Загружено', 'Uploaded')); f.reset(); } catch (x) { sec.querySelector('#gaerr').textContent = errorText(x); }
+      try { await api(`/api/admin/guides/${f.dataset.g}/${kind}${n ? '?chapter=' + n : ''}`, { method: 'POST', form: fd }); actNote(tt('Загружено', 'Uploaded')); f.reset(); } catch (x) { sec.querySelector('#gaerr').textContent = errorText(x); }
     }));
     sec.querySelector('#gf').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      try { const r = await api('/api/admin/guide', { method: 'POST', form: fd }); toast(tt(`Загружено глав: ${r.chapters}`, `Chapters loaded: ${r.chapters}`)); ctx.rerender(); } catch (x) { sec.querySelector('#gerr').textContent = errorText(x); }
+      try { const r = await api('/api/admin/guide', { method: 'POST', form: fd }); actNote(tt(`Загружено глав: ${r.chapters}`, `Chapters loaded: ${r.chapters}`)); ctx.rerender(); } catch (x) { sec.querySelector('#gerr').textContent = errorText(x); }
     });
   },
 
@@ -592,7 +592,7 @@ async function reviewsSection(ctx) {
     ${d.recent.length ? `<h2 style="margin:18px 0 6px">${esc(tt('Завершённые пересмотры', 'Completed re-reviews'))}</h2><div class="list">${d.recent.map((r) => `<a class="item" href="${u('/curator/works/' + r.workId)}"><span class="body"><b>${esc(tt('Работа', 'Work'))} №${r.workId} — ${esc(tt(...(RV_OUT[r.outcome] || ['—', '—'])))}</b><span class="small muted">${esc(r.decidedHow === 'auto' ? tt('по голосам кураторов', 'by curators’ votes') : tt('администратор', 'administrator'))} · ${esc(fmtDate(r.decidedAt, { day: 'numeric', month: 'short' }))}</span></span></a>`).join('')}</div>` : ''}`);
   sec.querySelector('#rvs').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target;
-    try { await api('/api/admin/review-settings', { method: 'PUT', body: { auto: f.auto.checked, threshold: Number(f.threshold.value) } }); toast(tt('Правила сохранены', 'Rules saved')); ctx.rerender(); } catch (x) { toast(errorText(x)); }
+    try { await api('/api/admin/review-settings', { method: 'PUT', body: { auto: f.auto.checked, threshold: Number(f.threshold.value) } }); actNote(tt('Правила сохранены', 'Rules saved')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
   });
   sec.querySelectorAll('.rv-fin').forEach((f) => {
     const sync = () => { const o = (f.querySelector('input[name=o]:checked') || {}).value; f.querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.querySelector('input').checked)); f.querySelector('.rs-wrap').hidden = !o || o === 'accept'; const rt = f.querySelector('.rt'); if (rt) rt.hidden = o !== 'accept'; };
@@ -603,7 +603,7 @@ async function reviewsSection(ctx) {
       if (!outcome) { err.textContent = tt('Выберите итог.', 'Choose the outcome.'); return; }
       const body = { outcome, reasons: rui.pickedNumbers(f, 'fr'), explanation: f.explanation.value, replacementType: (f.querySelector('input[name=rt]:checked') || {}).value };
       const path = f.dataset.kind === 'review' ? `/api/admin/reviews/${f.dataset.id}/finish` : `/api/admin/appeals/${f.dataset.id}/decide`;
-      try { await api(path, { method: 'POST', body }); toast(tt('Решение сохранено, автор его увидит', 'Decision saved; the author will see it')); ctx.rerender(); } catch (x) { err.textContent = errorText(x); }
+      try { await api(path, { method: 'POST', body }); actNote(tt('Решение сохранено, автор его увидит', 'Decision saved; the author will see it')); ctx.rerender(); } catch (x) { err.textContent = errorText(x); }
     });
   });
 }

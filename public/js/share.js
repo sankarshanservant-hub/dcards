@@ -2,7 +2,7 @@
 // даёт само устройство (системное меню). Где системного меню нет (компьютер) — небольшой выбор: Telegram, WhatsApp,
 // скопировать. Человек сам подтверждает отправку — открытие меню не означает доставку. Возвращает true, если человек
 // воспользовался действием (для аналитики); отменённое системное меню — false.
-import { tt, toast, esc, u, shareLink } from './util.js';
+import { tt, actNote, esc, u, shareLink } from './util.js';
 
 // Подпись проекта (21.11.2026, окончательная): одна строка для интерфейса, сообщений и метаданных.
 export const TAGLINE = () => tt('Повод для интересного разговора', 'A reason for an interesting conversation');
@@ -34,7 +34,7 @@ async function sendWithText(text, url) {
   if (kind === 'tg') window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   else if (kind === 'wa') window.open(`https://wa.me/?text=${encodeURIComponent(full)}`, '_blank', 'noopener');
   else if (kind === 'sys' && navigator.share) { try { await navigator.share({ text: full }); } catch { return null; } }
-  else { try { await navigator.clipboard.writeText(full); toast(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), full); } }
+  else { try { await navigator.clipboard.writeText(full); actNote(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), full); } }
   return kind;
 }
 
@@ -47,7 +47,7 @@ export async function shareInvite(kind, url, text, copiedMsg) {
   if (kind === 'tg') { window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text || '')}`, '_blank', 'noopener'); return true; }
   if (kind === 'wa') { window.open(`https://wa.me/?text=${encodeURIComponent(full)}`, '_blank', 'noopener'); return true; }
   if (kind === 'sys' && navigator.share) { try { await navigator.share({ title: 'Dialogue Cards', text: text || undefined, url }); return true; } catch { return false; } }
-  try { await navigator.clipboard.writeText(full); toast(copiedMsg || tt('Ссылка скопирована', 'Link copied')); return true; }
+  try { await navigator.clipboard.writeText(full); actNote(copiedMsg || tt('Ссылка скопирована', 'Link copied')); return true; }
   catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), full); return true; }
 }
 
@@ -96,7 +96,7 @@ export async function sendRoomInvite(url, game) {
   if (kind === 'tg') window.open(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(full.replace(`\n${url}`, ''))}`, '_blank', 'noopener');
   else if (kind === 'wa') window.open(`https://wa.me/?text=${encodeURIComponent(full)}`, '_blank', 'noopener');
   else if (kind === 'sys' && navigator.share) { try { await navigator.share({ text: full }); } catch { return null; } }
-  else { try { await navigator.clipboard.writeText(full); toast(tt('Приглашение скопировано', 'Invitation copied')); } catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), full); } }
+  else { try { await navigator.clipboard.writeText(full); actNote(tt('Приглашение скопировано', 'Invitation copied')); } catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), full); } }
   return kind;
 }
 /** Системное меню «Поделиться»: 'ok' — человек выбрал, куда отправить; 'cancel' — закрыл меню; 'error' — меню не сработало. */
@@ -106,7 +106,7 @@ export async function sysShare(data) {
 }
 export async function copyInvite(url) {
   const full = inviteMessage(url);
-  try { await navigator.clipboard.writeText(full); toast(tt('Приглашение скопировано', 'Invitation copied')); return true; }
+  try { await navigator.clipboard.writeText(full); actNote(tt('Приглашение скопировано', 'Invitation copied')); return true; }
   catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), full); return true; }
 }
 function chooser() {
@@ -156,7 +156,7 @@ export async function saveImage(blob, name, hint) {
   if (touch && !android) { imageOverlay(blob); return 'overlay'; }
   const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  toast(tt('Картинка скачана', 'Image downloaded'));
+  actNote(tt('Картинка скачана', 'Image downloaded'));
   return 'download';
 }
 /** Картинка во весь экран: долгое нажатие → «Сохранить в Фото». Закрытие возвращает к прежнему экрану. */

@@ -1,6 +1,6 @@
 // «Играть компанией»: форматы для друзей без фасилитатора. Комната по QR/коду, каждый — со своего телефона.
 import { lang } from '../i18n.js';
-import { morph, listen, esc, tt, u, shareLink, api, errorText, toast, visitorId, storage } from '../util.js';
+import { morph, listen, esc, tt, u, shareLink, api, errorText, actNote, visitorId, storage } from '../util.js';
 import { ic, loading, failed } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { subscribe, signHtml, unlockSound, soundsReady, play, clock, left, mmss, bellsFor, keepAwake } from '../live-common.js';
@@ -73,7 +73,7 @@ export async function choose(ctx) {
     if (!n) { ctx.main.querySelector('#gerr').textContent = tt('Напишите имя — его увидят друзья.', 'Enter your name — your friends will see it.'); ctx.main.querySelector('#gname').focus(); return; }
     storage.set('dc_live_name', n); b.disabled = true;
     const src = ctx.main.querySelector('#gsrc'); const col = src && src.value ? cols.find((c) => String(c.id) === src.value) : null;
-    try { const r = await api('/api/group', { method: 'POST', body: { format: picked.key, deviceId: visitorId(), name: n, codes: col ? col.codes : undefined, from: from || undefined } }); if (from && r.offerError) toast(errorText({ code: r.offerError })); ctx.navigate('/g/' + r.code); }
+    try { const r = await api('/api/group', { method: 'POST', body: { format: picked.key, deviceId: visitorId(), name: n, codes: col ? col.codes : undefined, from: from || undefined } }); if (from && r.offerError) actNote(errorText({ code: r.offerError })); ctx.navigate('/g/' + r.code); }
     catch (x) { b.disabled = false; ctx.main.querySelector('#gerr').textContent = errorText(x); }
   });
 }
@@ -98,7 +98,7 @@ export async function room(ctx, code) {
   subscribe(`/api/group/${s.code}/events`, refresh, ctx.alive);
   const act = async (action, body = {}) => {
     ui.busy = true; draw();
-    try { await api(`/api/group/${s.code}/act`, { method: 'POST', body: { deviceId: dev, action, ...body } }); } catch (x) { toast(errorText(x)); }
+    try { await api(`/api/group/${s.code}/act`, { method: 'POST', body: { deviceId: dev, action, ...body } }); } catch (x) { actNote(errorText(x), { error: true }); }
     ui.busy = false; await refresh();
   };
   const hostBtn = (action, label, cls = 'yellow') => (s.host ? `<button class="btn ${cls}" type="button" data-act="${action}" ${ui.busy ? 'disabled' : ''}>${esc(label)}</button>` : '');
@@ -286,7 +286,7 @@ export async function room(ctx, code) {
     const gj = $('#gj');
     if (gj) gj.onsubmit = async (e) => { e.preventDefault(); if (s.format === 'pairs') unlockSound(); keepAwake(true); const n = $('#gjn').value.trim(); if (!n) return; storage.set('dc_live_name', n); try { await api(`/api/group/${s.code}/join`, { method: 'POST', body: { deviceId: dev, name: n } }); await refresh(); } catch (x) { $('#gjerr').textContent = errorText(x); } };
     const gq = $('#gq');
-    if (gq) { listen(gq.gqt, 'input', () => { ui.text = gq.gqt.value; }); gq.onsubmit = async (e) => { e.preventDefault(); const t = gq.gqt.value.trim(); if (!t) return; await act('write', { text: t }); ui.text = ''; toast(tt('Вопрос принят', 'Question saved')); }; }
+    if (gq) { listen(gq.gqt, 'input', () => { ui.text = gq.gqt.value; }); gq.onsubmit = async (e) => { e.preventDefault(); const t = gq.gqt.value.trim(); if (!t) return; await act('write', { text: t }); ui.text = ''; actNote(tt('Вопрос принят', 'Question saved')); }; }
     ctx.main.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => { ui.preview = b.dataset.pick; draw(); });
     const pc = $('[data-pv-close]'); if (pc) { pc.onclick = () => { ui.preview = null; draw(); }; pc.focus(); }
     const po = $('[data-pv-ok]'); if (po) po.onclick = async () => { const code0 = ui.preview; const slot = ui.slot; ui.preview = null; ui.slot = null; ui.change = false; if (slot) await act('partner', { slotId: slot }); else await act('pick', { code: code0 }); };
