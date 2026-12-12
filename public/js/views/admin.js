@@ -187,7 +187,7 @@ const SECTIONS = {
     if (uid) await msgs.adminThread(ctx, sec, uid); else await msgs.adminList(ctx, sec);
     fillBadges(ctx.main);
   },
-  // Отзывы о проекте и о прошедших встречах (12.12.2026): закрытые, только текст; публикации пока нет.
+  // Отзывы о проекте и о прошедших встречах (12.12.2026). Отзыв о проекте с разрешением участника можно опубликовать в «Отзывы» (/feedback).
   async feedback(ctx) {
     let kind = new URLSearchParams(location.search).get('kind') === 'meeting' ? 'meeting' : 'project';
     const sec = shell(ctx, 'feedback', tt('Отзывы', 'Feedback'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
@@ -195,11 +195,20 @@ const SECTIONS = {
       const d = await api('/api/admin/site-feedback?kind=' + kind); if (!ctx.alive()) return;
       const tab = (k, ru, en) => `<button class="chip ${kind === k ? 'on' : ''}" type="button" data-kind="${k}" aria-pressed="${kind === k}">${esc(tt(ru, en))} · ${d.counts[k]}</button>`;
       sec.innerHTML = `<div class="chips" role="group" aria-label="${esc(tt('Какие отзывы', 'Which feedback'))}">${tab('project', 'О проекте', 'About the project')}${tab('meeting', 'О встречах', 'About meetings')}</div>
-        <p class="small muted">${esc(kind === 'meeting' ? tt('Отзывы о встрече видят её фасилитатор и администратор.', 'Meeting feedback is seen by its facilitator and the administrator.') : tt('Отзывы о проекте видит только администратор. Пункт «Оставить отзыв» — в главном меню.', 'Project feedback is seen only by the administrator. “Leave feedback” is in the main menu.'))}</p>
+        <p class="small muted">${esc(kind === 'meeting' ? tt('Отзывы о встрече видят её фасилитатор и администратор.', 'Meeting feedback is seen by its facilitator and the administrator.') : tt('Отзывы о проекте приходят из раздела «Отзывы» (главное меню). Опубликовать можно только отзыв, для которого участник дал разрешение.', 'Project feedback comes from the “Feedback” section (main menu). Only feedback the participant allowed to be made public can be published.'))}</p>
         ${d.items.length ? `<div class="list adm-rows sf-admin">${d.items.map((x) => `<div class="item" style="align-items:flex-start"><span class="body">
           <b>${esc(x.name || tt('Без имени', 'No name'))} ${demoPill(x.isDemo)}</b>
           <span class="small">${esc(fmtDate(x.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))}${x.dateId ? ` · <a href="${u('/m/' + x.dateId)}">${esc(x.meetingTitle || '')}</a>` : ''}</span>
-          <p class="sf-text">${esc(x.text)}</p></span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
+          <p class="sf-text">${esc(x.text)}</p>
+          ${x.kind === 'project' ? `<span class="row sf-pubrow" style="gap:8px;flex-wrap:wrap;align-items:center">${x.publishedAt
+            ? `<span class="pill yellow">${esc(tt('Опубликован', 'Published'))}</span><button class="linkbtn small" type="button" data-sfpub="${x.id}" data-on="0">${esc(tt('Снять с публикации', 'Unpublish'))}</button>`
+            : x.publicOk ? `<span class="pill">${esc(tt('Участник разрешил публикацию', 'Participant allowed publishing'))}</span><button class="btn sm yellow" type="button" data-sfpub="${x.id}" data-on="1">${esc(tt('Опубликовать', 'Publish'))}</button>`
+              : `<span class="small muted">${esc(tt('Без разрешения на публикацию — виден только администратору', 'No permission to publish — visible to the administrator only'))}</span>`}</span>` : ''}</span></div>`).join('')}</div>` : `<p class="empty">${esc(tt('Отзывов пока нет.', 'No feedback yet.'))}</p>`}`;
+      sec.querySelectorAll('[data-sfpub]').forEach((b) => b.addEventListener('click', async () => {
+        b.disabled = true; const on = b.dataset.on === '1';
+        try { await api(`/api/admin/site-feedback/${b.dataset.sfpub}/publish`, { method: 'POST', body: { on } }); toast(on ? tt('Отзыв опубликован', 'Feedback published') : tt('Снят с публикации', 'Unpublished')); await load(); }
+        catch (x) { b.disabled = false; toast(errorText(x)); }
+      }));
       sec.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
         kind = b.dataset.kind; history.replaceState(history.state, '', u('/admin/feedback' + (kind === 'meeting' ? '?kind=meeting' : ''))); load().catch((e) => toast(errorText(e)));
       }));

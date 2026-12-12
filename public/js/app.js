@@ -106,7 +106,8 @@ const routes = [
   [/^\/group\/solo\/eagle\/?$/, solo.eagle],
   [/^\/e\/([A-Za-z0-9_-]{22,40})\/?$/, solo.eagleX],
   [/^\/group\/solo\/imagine\/?$/, solo.imagine],
-  [/^\/feedback\/?$/, (ctx) => sfb.page(ctx, null)],
+  [/^\/feedback\/?$/, sfb.list],
+  [/^\/feedback\/new\/?$/, (ctx) => sfb.page(ctx, null)],
   [/^\/feedback\/m\/(\d{1,9})\/?$/, (ctx, id) => sfb.page(ctx, Number(id))],
   [/^\/about\/?$/, pub.about],
   [/^\/about\/flow\/?$/, pub.aboutFlow],
@@ -149,6 +150,7 @@ const PARENTS = [
   [/^\/me\/(exchanges|collections)/, '/me', 'Профиль', 'Profile'],
   [/^\/cards\//, '/library', 'Галерея', 'Gallery'],
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
+  [/^\/feedback\/new/, '/feedback', 'Отзывы', 'Feedback'],
   [/^\/admin\/messages\/\d/, '/admin/messages', 'Сообщения', 'Messages'],
   [/^\/admin\/./, '/admin', 'Кабинет администратора', 'Admin space'],
   [/^\/me\/messages/, '/me', 'Профиль', 'Profile'],
@@ -418,7 +420,7 @@ function openMenu() {
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
-    ${mi('/feedback', ic.chat, 'Оставить отзыв', 'Leave feedback')}
+    ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}

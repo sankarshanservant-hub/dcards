@@ -171,6 +171,7 @@ const ERRORS = {
   live_not_member: ['Отзыв оставляют участники этой встречи.', 'Feedback can be left by participants of this meeting.'],
   live_feedback_closed: ['Отзывы на эту встречу больше не принимаются.', 'Feedback for this meeting is closed.'],
   site_feedback_empty: ['Напишите пару слов.', 'Write a few words.'],
+  site_feedback_private: ['Участник не разрешил публиковать этот отзыв.', 'The participant did not allow this feedback to be published.'],
   site_feedback_long: ['Отзыв длиннее 4000 знаков — сократите его, пожалуйста.', 'The feedback is longer than 4000 characters — please shorten it.'],
   feedback_limit: ['Вы уже оставили несколько отзывов. Спасибо!', 'You have already left several pieces of feedback. Thank you!'],
   push_demo: ['В демо-ролях уведомления не включаются. Войдите под своим email.', 'Notifications are not available for demo roles. Sign in with your own email.'],
