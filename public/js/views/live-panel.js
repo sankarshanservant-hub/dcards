@@ -1,5 +1,5 @@
 // Пульт фасилитатора для встречи по телефонам: QR для входа, участники, раунды, пары, таймер, перерыв, завершение, отзывы.
-import { esc, tt, u, shareLink, api, errorText, toast, visitorId, fmtDate } from '../util.js';
+import { esc, tt, u, shareLink, api, errorText, actNote, visitorId, fmtDate } from '../util.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ic, showQr, ROLE_LABEL } from '../ui.js';
 import { participant } from './live.js';
 import { signHtml, signWords, unlockSound, soundsReady, play, clock, left, mmss, bellsFor, keepAwake, subscribe } from '../live-common.js';
@@ -18,7 +18,7 @@ export async function startFor(ctx, collectionId, { meetingDateId = null, errEl 
   try {
     const r = await api('/api/fac/live', { method: 'POST', body: meetingDateId ? { collectionId, meetingDateId } : { collectionId } });
     ctx.navigate('/facilitator/live/' + r.id);
-  } catch (x) { if (errEl) errEl.textContent = errorText(x); else throw x; }
+  } catch (x) { if (errEl) errEl.textContent = errorText(x); else actNote(errorText(x), { error: true }); }
 }
 
 /** Блок «Начать встречу» на странице своей опубликованной встречи: кнопка → выбор своей подборки → инструмент проведения. */
@@ -68,7 +68,7 @@ export async function panel(ctx, id) {
   const act = async (a, body = {}, confirmText = '') => {
     if (confirmText && !confirm(confirmText)) return;
     unlockSound(); busy = true; draw();
-    try { p = await api(`/api/fac/live/${id}/${a}`, { method: 'POST', body }); skew = clock(p.serverNow); } catch (x) { toast(errorText(x)); }
+    try { p = await api(`/api/fac/live/${id}/${a}`, { method: 'POST', body }); skew = clock(p.serverNow); } catch (x) { actNote(errorText(x), { error: true }); }
     busy = false; draw();
   };
 

@@ -2,7 +2,7 @@
 // Гость — в этом браузере (localStorage, ключ dc_personal); вошедший — на сервере, видно на всех его устройствах.
 // После входа: обмены и колокольчик этого браузера переходят в аккаунт сами (/api/me/claim), а личные заметки и подборки —
 // по согласию человека (/api/me/merge: без дублей и без перезаписи разных заметок). После выхода личное гостя стирается.
-import { api, tt, toast, storage, resetVisitor } from './util.js';
+import { api, tt, actNote, storage, resetVisitor } from './util.js';
 import { session } from './ui.js';
 
 const KEY = 'dc_personal';
@@ -42,7 +42,7 @@ let hinted = false;
 function guestHint() {
   if (session.user || hinted || storage.get('dc_saved_hint')) return;
   hinted = true; storage.set('dc_saved_hint', '1');
-  toast(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see it on other devices.'));
+  actNote(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see it on other devices.'));
 }
 
 export async function setNote(code, text) {
@@ -129,8 +129,8 @@ export async function afterLogin() {
   if (!ok) return;
   try {
     await api('/api/me/merge', { method: 'POST', body: { notes: v.notes, favorites: v.favorites, collections: v.collections.map((x) => ({ title: x.title, codes: x.codes })), postcards: v.postcards || [], images: v.images || [] } });
-    storage.set(KEY, ''); toast(tt('Перенесено в аккаунт', 'Moved to your account'));
-  } catch { toast(tt('Не удалось перенести — данные остались в браузере.', 'Could not move — the data stays in this browser.')); }
+    storage.set(KEY, ''); actNote(tt('Перенесено в аккаунт', 'Moved to your account'));
+  } catch { actNote(tt('Не удалось перенести — данные остались в браузере.', 'Could not move — the data stays in this browser.')); }
 }
 /** Выход: на общем устройстве следующий человек не видит личного предыдущего (новый идентификатор браузера). */
 export function afterLogout() { cache = null; resetVisitor(); try { sessionStorage.clear(); } catch { /* */ } }

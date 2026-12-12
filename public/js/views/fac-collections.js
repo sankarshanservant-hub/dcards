@@ -1,6 +1,6 @@
 import { lang } from '../i18n.js';
 // Подборки фасилитатора: «Мои подборки» → редактор одной подборки → окно выбора карт → «Готово» → ссылка и QR.
-import { esc, tt, u, api, errorText, toast, ruPlural } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, ruPlural } from '../util.js';
 import { openViewer, icons } from '../viewer.js';
 import { startFor } from './live-panel.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, ic, showQr } from '../ui.js';
@@ -142,12 +142,12 @@ export async function editor(ctx, id) {
       $('#delwrap').innerHTML = `<div class="notice red row"><span class="grow">${esc(tt('Удалить подборку? Ссылка и QR перестанут работать, статистика этой подборки удалится.', 'Delete the selection? Its link and QR stop working and its statistics are deleted.'))}</span>
         <button class="btn danger sm" type="button" id="yes">${esc(tt('Удалить', 'Delete'))}</button><button class="linkbtn" type="button" id="no">${esc(tt('Назад', 'Back'))}</button></div>`;
       $('#no').onclick = draw;
-      $('#yes').onclick = async () => { try { await api(`/api/collections/${id}`, { method: 'DELETE' }); ctx.navigate('/facilitator/collections'); } catch (x) { toast(errorText(x)); } };
+      $('#yes').onclick = async () => { try { await api(`/api/collections/${id}`, { method: 'DELETE' }); ctx.navigate('/facilitator/collections'); } catch (x) { actNote(errorText(x), { error: true }); } };
     });
   }
   function wireShare() {
     const cp = $('#copy'); if (!cp) return;
-    cp.onclick = async () => { try { await navigator.clipboard.writeText(detail.url); toast(tt('Ссылка скопирована', 'Link copied')); } catch { const i = $('#ed-url'); i.focus(); i.select(); toast(tt('Скопируйте выделенную ссылку', 'Copy the selected link')); } };
+    cp.onclick = async () => { try { await navigator.clipboard.writeText(detail.url); actNote(tt('Ссылка скопирована', 'Link copied')); } catch { const i = $('#ed-url'); i.focus(); i.select(); actNote(tt('Скопируйте выделенную ссылку', 'Copy the selected link')); } };
     $('#qr').onclick = () => showQr(detail.slug, detail.title, detail.url);
     const cl = $('#share-close'); if (cl) cl.onclick = () => { readyBanner = false; history.replaceState({}, '', u('/facilitator/c/' + id)); draw(); };
   }

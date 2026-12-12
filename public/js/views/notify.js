@@ -1,5 +1,5 @@
 // «Уведомления»: push на телефон и компьютер по согласию; категории; режим для каждого чата. Email о сообщениях не отправляется.
-import { esc, tt, api, errorText, toast } from '../util.js';
+import { esc, tt, api, errorText, actNote } from '../util.js';
 import { session, needLogin, loading, failed, ic } from '../ui.js';
 import { pushSupport, currentSubscription, enablePush, disablePush } from '../push.js';
 import { howtoButton } from '../install.js';
@@ -60,7 +60,7 @@ export async function settings(ctx) {
       busy = true; msg = ''; draw();
       try {
         const r = await enablePush(st.publicKey);
-        if (r === 'on') { sub = await currentSubscription(); st = await api('/api/push'); toast(tt('Уведомления включены', 'Notifications are on')); }
+        if (r === 'on') { sub = await currentSubscription(); st = await api('/api/push'); actNote(tt('Уведомления включены', 'Notifications are on')); }
         else if (r === 'default') msg = tt('Разрешение не дано. Можно включить позже.', 'Permission was not given. You can turn it on later.');
       } catch (e) {
         // Ошибка браузера (не сервера): чаще всего недоступен сервис уведомлений браузера или он отклонил подписку.
@@ -71,20 +71,20 @@ export async function settings(ctx) {
       onHere = !!sub && st.subscriptions.some((x) => x.endpoint === sub.endpoint);
       draw();
     });
-    if ($('#poff')) $('#poff').addEventListener('click', async () => { busy = true; draw(); try { await disablePush(); toast(tt('Уведомления на этом устройстве выключены', 'Notifications are off for this device')); } catch (e) { toast(errorText(e)); } busy = false; ctx.rerender(); });
+    if ($('#poff')) $('#poff').addEventListener('click', async () => { busy = true; draw(); try { await disablePush(); actNote(tt('Уведомления на этом устройстве выключены', 'Notifications are off for this device')); } catch (e) { actNote(errorText(e), { error: true }); } busy = false; ctx.rerender(); });
     if ($('#ptest')) $('#ptest').addEventListener('click', async () => {
-      try { const r = await api('/api/push/test', { method: 'POST' }); toast(r.sent ? tt('Отправлено. Уведомление должно появиться в течение минуты.', 'Sent. The notification should appear within a minute.') : tt('Не удалось доставить: подписка не принята сервисом уведомлений.', 'Could not deliver: the notification service did not accept the subscription.')); }
-      catch (e) { toast(errorText(e)); }
+      try { const r = await api('/api/push/test', { method: 'POST' }); actNote(r.sent ? tt('Отправлено. Уведомление должно появиться в течение минуты.', 'Sent. The notification should appear within a minute.') : tt('Не удалось доставить: подписка не принята сервисом уведомлений.', 'Could not deliver: the notification service did not accept the subscription.')); }
+      catch (e) { actNote(errorText(e), { error: true }); }
     });
     const all = $('#pall'); const cats = st.categories || [];
     if (all) { const n = cats.filter((k) => st.prefs.enabled && st.prefs[k]).length; all.indeterminate = n > 0 && n < cats.length; }
-    const save = async (body, revert) => { try { ({ prefs: st.prefs } = await api('/api/push/prefs', { method: 'PUT', body })); draw(); } catch (e) { revert(); toast(errorText(e)); } };
+    const save = async (body, revert) => { try { ({ prefs: st.prefs } = await api('/api/push/prefs', { method: 'PUT', body })); draw(); } catch (e) { revert(); actNote(errorText(e), { error: true }); } };
     if (all) all.addEventListener('change', () => { const v = all.checked; save({ enabled: true, ...Object.fromEntries(cats.map((k) => [k, v])) }, () => { all.checked = !v; }); });
     ctx.main.querySelectorAll('[data-pref]').forEach((c) => c.addEventListener('change', () => {
       save({ enabled: true, ...Object.fromEntries(cats.map((k) => [k, st.prefs.enabled && st.prefs[k]])), [c.dataset.pref]: c.checked }, () => { c.checked = !c.checked; });
     }));
     ctx.main.querySelectorAll('[data-room]').forEach((s) => s.addEventListener('change', async () => {
-      try { await api(`/api/chats/${s.dataset.room}/notify`, { method: 'PUT', body: { mode: s.value } }); toast(tt('Сохранено', 'Saved')); } catch (e) { toast(errorText(e)); }
+      try { await api(`/api/chats/${s.dataset.room}/notify`, { method: 'PUT', body: { mode: s.value } }); actNote(tt('Сохранено', 'Saved')); } catch (e) { actNote(errorText(e), { error: true }); }
     }));
   };
   draw();

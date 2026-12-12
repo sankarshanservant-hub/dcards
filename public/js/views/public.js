@@ -1,5 +1,5 @@
 import { t, lang } from '../i18n.js';
-import { esc, tt, u, api, toast, errorText, fmtDate, ruPlural } from '../util.js';
+import { esc, tt, u, api, actNote, errorText, fmtDate, ruPlural } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { SLOGAN, TAGLINE } from '../share.js';
 import { ABOUT_CARDS, ABOUT_FLOW, ABOUT_CLOSING } from '../content.js';
@@ -170,11 +170,11 @@ export async function cardPage(ctx, code) {
     return failed(ctx.main, e, ctx.rerender);
   }
   if (!ctx.alive()) return;
+  ctx.back = { href: u('/library'), label: tt('Галерея', 'Gallery') };
   const draw = () => {
     ctx.main.innerHTML = `<div class="wrap page"><div class="card-page">
       <div><button class="art" type="button" id="art" aria-label="${esc(tt('Рассмотреть', 'View'))}"><img src="${esc(card.full)}" alt="${esc(card.code)}" width="${card.width}" height="${card.height}"></button></div>
       <div class="stack">
-        <a href="${u('/library')}" class="small">← ${esc(tt('Галерея', 'Gallery'))}</a>
         <h1>${esc(card.code)} ${card.isDemo ? '<span class="pill demo">демо</span>' : ''}</h1>
         <div class="card-ui flat"><dl class="sheet-list" style="margin:0">
           <div><dt>${esc(tt('Автор', 'Author'))}</dt><dd>${esc(card.author || tt('будет указан', 'to be added'))}</dd></div>
@@ -196,12 +196,12 @@ export async function cardPage(ctx, code) {
     const f = ctx.main.querySelector('#cform');
     if (f) f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api(`/api/cards/${code}/comments`, { method: 'POST', body: { text: f.text.value } }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); toast(tt('Сообщение опубликовано', 'Message posted')); }
-      catch (err) { toast(errorText(err)); }
+      try { await api(`/api/cards/${code}/comments`, { method: 'POST', body: { text: f.text.value } }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); actNote(tt('Сообщение опубликовано', 'Message posted')); }
+      catch (err) { actNote(errorText(err), { error: true }); }
     });
     ctx.main.querySelector('#comments').addEventListener('click', async (e) => {
       const d = e.target.closest('[data-del]'); if (!d) return;
-      try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); } catch (err) { toast(errorText(err)); }
+      try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); } catch (err) { actNote(errorText(err), { error: true }); }
     });
   };
   draw();
@@ -362,7 +362,7 @@ export async function curatorApply(ctx) {
   const f = ctx.main.querySelector('#cf');
   if (f) f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/curator/application', { method: 'POST', body: { name: f.name.value, contact: f.contact.value, motivation: f.motivation.value } }); toast(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
+    try { await api('/api/curator/application', { method: 'POST', body: { name: f.name.value, contact: f.contact.value, motivation: f.motivation.value } }); actNote(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
     catch (x) { ctx.main.querySelector('#err').textContent = errorText(x); }
   });
 }

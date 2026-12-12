@@ -1,7 +1,7 @@
 // Экран участника встречи по телефонам: вход по имени → ожидание → выбор карты (держатель) или карты держателя (собеседник)
 // → знак пары во весь экран → разговор с вопросами и таймером → перерыв → … → благодарность, отзыв, приглашение в сообщество.
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, toast, visitorId, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, visitorId, storage } from '../util.js';
 import { ic } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { QUESTION_FORMATS, MEMO } from '../content.js';
@@ -176,7 +176,7 @@ export function participant(ctx, slug, col, first) {
         ui.preview = null;
       } catch (x) {
         ui.preview = null;
-        toast(x.code === 'live_taken' ? tt('Эту карту только что выбрал другой собеседник — выберите другую.', 'Another partner has just taken this card — please choose another.') : errorText(x));
+        actNote(x.code === 'live_taken' ? tt('Эту карту только что выбрал другой собеседник — выберите другую.', 'Another partner has just taken this card — please choose another.') : errorText(x));
       }
       ui.sending = false; await refresh();
     };
