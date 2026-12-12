@@ -2279,3 +2279,15 @@ html:has(.pc-page.editing) { scroll-padding-top: max(var(--pc-stick, 0px), calc(
 .lp-acts { width: 100%; }
 .live-card { max-width: 100%; object-fit: contain; }
 .live-card-btn { max-width: 100%; overflow: visible; }
+
+/* ---------- 12.12 F4: «Мои подборки» (строки с пиктограммой, без стрелок) и «Написать историю» ---------- */
+.my-folder { gap: 14px; }
+.my-folder .body { min-width: 0; }
+.my-folder .body b { overflow-wrap: anywhere; }
+/* крупная карта целиком в своих пропорциях; на телефоне под ней видно начало поля ввода */
+.st-card { display: block; justify-self: center; height: min(44dvh, 440px); max-width: 100%; padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; cursor: zoom-in; }
+.st-card img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.st-form { gap: 8px; }
+.st-pop-in textarea#st-text { resize: none; overflow-y: hidden; line-height: 1.45; min-height: 0; }
+.st-other { padding-top: 4px; }
+.st-form .form-error:empty { display: none; }
