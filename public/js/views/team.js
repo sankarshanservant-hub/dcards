@@ -118,10 +118,12 @@ export async function chat(ctx, room) {
         ${d.rooms.length > 1 ? roomLinks(d.rooms, room) : '<div></div>'}
         <div class="stack" style="min-width:0">
           <div class="page-head"><h1>${ROOM_TITLE[room] && room !== 'general' ? `${ic.lock} ` : ''}${esc(rt(room))}</h1>${room === 'general' ? `<p class="sub">${esc(tt(...ROOM_NOTE[room]))}</p>` : ''}</div>
+          ${room === 'general' ? `<a class="ann-entry" href="${u('/team/general/announcements')}">${ic.bell}<span class="grow"><b>${esc(tt('Объявления', 'Announcements'))}</b><span class="small muted">${esc(tt('Новости команды проекта', 'News from the project team'))}</span></span><span class="room-badge" data-ann-unread hidden></span></a>` : ''}
           <div class="chat-tools">${tabs}</div>
           ${canShareZoom ? `<details class="small zoom-link"><summary>${esc(tt('Ссылка на общий чат для участников Zoom', 'General chat link for Zoom participants'))}</summary><input type="text" readonly value="${esc(zoomUrl)}" id="zoomurl"><span class="muted">${esc(tt('Гость увидит вход и после него вернётся в общий чат.', 'A guest sees sign-in and returns to the general chat afterwards.'))}</span></details>` : ''}
           ${body}</div></div></div>`;
     wire();
+    if (room === 'general') annUnread(ctx);
   };
   function openImage(src, w, h, msgId, caption) {
     const el = document.createElement('div'); el.className = 'picker-wrap'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', tt('Изображение', 'Image'));
@@ -285,4 +287,61 @@ export async function print(ctx) {
         <span class="pill ${PERM[c.printPermission][1]}">${esc(PERM[c.printPermission][0])}</span>
         <button class="btn sm" type="button" disabled title="${esc(tt('Выдача файлов выключена', 'File access is off'))}">${esc(tt('Файл для печати', 'Print file'))}</button></div>`).join('')}</div>
     </div>`;
+}
+
+// ---------- «Объявления» общего чата (13.12.2026) ----------
+// число новых у входа «Объявления» — отдельным запросом, не задерживает чат
+let annCount = null;
+async function annUnread(ctx) {
+  const put = (n) => { const b = ctx.main.querySelector('[data-ann-unread]'); if (!b) return; b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n || ''); b.setAttribute('aria-label', tt(`новых: ${n}`, `new: ${n}`)); };
+  if (annCount != null) put(annCount);
+  try { annCount = (await api('/api/announcements')).unread; if (ctx.alive()) put(annCount); } catch { /* без счётчика */ }
+}
+// Лента — от новых к старым; открыть ленту ≠ прочитать: отметка ставится, только когда человек открыл саму запись
+// (из колокольчика или отсюда) — это одна отметка уведомления на сервере.
+const annDate = (iso) => fmtDate(iso, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+// текст людей — только как текст: абзацы по пустой строке, переносы строк внутри абзаца — <br> между экранированными кусками
+const annBody = (t) => String(t || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
+  .map((p) => `<p>${p.split('\n').map(esc).join('<br>')}</p>`).join('');
+
+export async function announcements(ctx) {
+  if (!session.user) return needLogin(ctx.main, tt('Объявления проекта доступны после входа. После входа вы вернётесь сюда.', 'Project announcements are available after signing in. You will come back here after signing in.'));
+  loading(ctx.main);
+  let d;
+  try { d = await api('/api/announcements'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  ctx.main.innerHTML = `<div class="wrap page narrow stack ann-page">
+    <div class="page-head"><h1>${esc(tt('Объявления', 'Announcements'))}</h1><p class="sub">${esc(tt('Новости команды проекта, от новых к старым.', 'News from the project team, newest first.'))}</p></div>
+    ${d.items.length ? `<ol class="ann-list">${d.items.map((a) => `<li><article class="ann-item ${a.read ? '' : 'unread'}" aria-labelledby="ann-t-${a.id}">
+        <a class="ann-link" href="${u(a.url)}" id="ann-t-${a.id}">${a.read ? '' : `<span class="x-dot on" aria-hidden="true"></span><span class="sr-only">${esc(tt('новое', 'new'))}</span>`}<b>${esc(a.title)}</b></a>
+        <time class="small muted" datetime="${esc(a.createdAt)}">${esc(annDate(a.createdAt))}</time>
+        ${a.body ? `<div class="ann-body">${annBody(a.body)}</div>` : ''}</article></li>`).join('')}</ol>`
+      : `<div class="empty"><b>${esc(tt('Объявлений пока нет', 'No announcements yet'))}</b></div>`}
+  </div>`;
+}
+
+export async function announcement(ctx, id) {
+  if (!session.user) return needLogin(ctx.main, tt('Объявления проекта доступны после входа. После входа вы вернётесь сюда.', 'Project announcements are available after signing in. You will come back here after signing in.'));
+  loading(ctx.main);
+  let d;
+  try { d = await api(`/api/announcements/${encodeURIComponent(id)}`); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  const a = d.announcement;
+  ctx.main.innerHTML = `<div class="wrap page narrow stack ann-page"><article class="stack ann-one">
+    <p class="eyebrow">${esc(tt('Объявление проекта', 'Project announcement'))}</p>
+    <h1 style="margin:0">${esc(a.title)}</h1>
+    <time class="small muted" datetime="${esc(a.createdAt)}">${esc(annDate(a.createdAt))}</time>
+    ${a.body ? `<div class="ann-body">${annBody(a.body)}</div>` : ''}
+    <div class="row"><a class="btn light sm" href="${u('/team/general/announcements')}">${esc(tt('Все объявления', 'All announcements'))}</a>
+      <button class="btn light sm" type="button" data-copy>${ic.share}<span>${esc(tt('Скопировать ссылку', 'Copy link'))}</span></button></div>
+    <p class="small muted" data-copied role="status" style="margin:0"></p></article></div>`;
+  const cp = ctx.main.querySelector('[data-copy]');
+  cp.onclick = async () => {
+    const st = ctx.main.querySelector('[data-copied]');
+    try { await navigator.clipboard.writeText(location.origin + u(a.url)); st.textContent = tt('Ссылка скопирована', 'Link copied'); }
+    catch { st.textContent = location.origin + u(a.url); }
+  };
+  if (!a.read) {
+    try { await api(`/api/announcements/${a.id}/read`, { method: 'POST' }); if (window.dcRefreshBell) window.dcRefreshBell(true); } catch { /* отметка — при следующем открытии */ }
+  }
 }
