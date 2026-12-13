@@ -2507,3 +2507,24 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .ann-body p { margin: .5em 0 0; line-height: 1.55; }
 .ann-one h1 { overflow-wrap: anywhere; }
 .ann-done { margin: 0; overflow-wrap: anywhere; }
+/* Участники в кабинете администратора (15.12.2026): строка раскрывается, внизу — «Удалить аккаунт» с последствиями */
+.adm-user { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; min-width: 0; }
+.adm-user-s { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 48px; cursor: pointer; border-radius: 20px; }
+.adm-user-s::-webkit-details-marker { display: none; }
+.adm-user-s::after { content: ''; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 4px 0 0; flex: none; opacity: .6; }
+.adm-user[open] > .adm-user-s::after { transform: rotate(-135deg); margin-top: 4px; }
+.adm-user-s:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.adm-user-s:active { background: var(--surface-3, var(--surface-2)); }
+@media (hover: hover) { .adm-user:hover { border-color: var(--accent); } }
+.adm-user-s .au-t { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.adm-user-s .au-t b, .adm-user-s .au-mail { overflow-wrap: anywhere; }
+.adm-user-s .small { color: var(--text-2); }
+.adm-user-b { padding: 0 14px 14px; display: grid; min-width: 0; }
+.adm-user-b form.row { flex-wrap: wrap; }
+.adm-user-del { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; justify-items: start; }
+.adm-user-del > div { justify-self: stretch; }
+.adm-del { padding: 12px 14px; }
+.adm-facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+.adm-facts dd { margin: 0; overflow-wrap: anywhere; }
+.adm-del-ok { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }
+.adm-del-ok input { margin-top: 3px; flex: none; }

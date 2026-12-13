@@ -142,6 +142,7 @@ export async function overview(ctx) {
 // «Добавить иллюстрацию» (13.12.2026): прямая публикация администратором. Загрузка и кадр 7 : 12 — те же, что у авторской
 // подачи (cropper.js), публикация — server/direct-publish.js. Повтор отправки — с тем же ключом операции: одна карта.
 const DP_PRINT = () => ({ not_set: tt('Нет разрешения (как у новых карт)', 'No permission (as for new cards)'), allowed: tt('Разрешена', 'Allowed'), denied: tt('Запрещена', 'Denied') });
+const openUsers = new Set(); // «Участники»: какие карточки раскрыты (на время открытой вкладки)
 const opKey = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
 export async function cardNew(ctx) {
   if (!guard(ctx)) return;
@@ -501,20 +502,60 @@ const SECTIONS = {
   async users(ctx) {
     let [{ users }, { deletions }] = await Promise.all([api('/api/admin/users'), api('/api/admin/user-deletions').catch(() => ({ deletions: [] }))]);
     if (!ctx.alive()) return;
-    const sec = shell(ctx, 'users', tt('Люди и роли', 'People & roles'), `<div class="list">${users.map((x) => `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(x.publicName)}${x.publicName !== x.name ? ` <span class="small muted">(${esc(x.name)})</span>` : ''} ${demoPill(x.isDemo)}</b>
-        <span class="small">${esc(x.email || tt('без email', 'no email'))} · ${esc(rolesText(x.roles))}</span>
-        <div class="chips" style="margin-top:6px">${['artist', 'curator', 'facilitator', 'print', 'admin'].map((r) => `<button class="chip ${x.roles.includes(r) ? 'on' : ''}" type="button" data-u="${x.id}" data-r="${r}" data-g="${x.roles.includes(r) ? 0 : 1}">${esc(ROLE_LABEL[r]())}</button>`).join('')}</div>
-        ${x.cardCount && !x.isDemo ? `<form class="row" data-transfer="${x.id}" style="margin-top:6px"><span class="small">${esc(tt(`Автор карт: ${x.cardCount}. Передать карты аккаунту:`, `Author of ${x.cardCount} cards. Transfer them to:`))}</span>
+    // «Участники» (15.12.2026): строка — имя, email, роли; раскрытая карточка — роли, передача карт, email и внизу «Удалить аккаунт».
+    // Роль «Печатные колоды» здесь не переключается (выдаётся в разделе «Печатные колоды»; на сервере выдача по-прежнему работает).
+    const ROLES = ['artist', 'curator', 'facilitator', 'admin'];
+    // раскрытые карточки остаются раскрытыми после смены роли, передачи карт, сохранения email (перерисовка раздела)
+    const meId = String(session.user && session.user.id);
+    const nameOf = (x) => `${esc(x.publicName)}${x.publicName !== x.name ? ` <span class="small muted">(${esc(x.name)})</span>` : ''}`;
+    const row = (x) => `<details class="adm-user" data-user="${x.id}"${openUsers.has(String(x.id)) ? ' open' : ''}><summary class="adm-user-s">
+        <span class="au-t"><b>${nameOf(x)} ${demoPill(x.isDemo)}</b>
+        ${x.isOwner ? `<span class="small" data-owner-label>${esc(tt('Служебная запись владельца', 'Owner service record'))}</span>` : ''}
+        ${x.email ? `<span class="small au-mail">${esc(x.email)}</span>` : ''}
+        <span class="small muted">${esc(x.roles.length ? rolesText(x.roles) : tt('Без ролей', 'No roles'))}</span></span></summary>
+      <div class="adm-user-b">
+        ${x.isOwner ? `<p class="small muted" style="margin:0 0 8px">${esc(tt('Запись входа по паролю владельца. Она создаётся заново при каждом входе по паролю, поэтому не удаляется.', 'The owner-password sign-in record. It is recreated at every password sign-in, so it cannot be deleted.'))}</p>` : ''}
+        <span class="small muted">${esc(tt('Роли', 'Roles'))}</span>
+        <div class="chips" style="margin-top:4px">${ROLES.map((r) => `<button class="chip ${x.roles.includes(r) ? 'on' : ''}" type="button" aria-pressed="${x.roles.includes(r)}" data-u="${x.id}" data-r="${r}" data-g="${x.roles.includes(r) ? 0 : 1}">${esc(ROLE_LABEL[r]())}</button>`).join('')}</div>
+        ${x.cardCount && !x.isDemo ? `<form class="row" data-transfer="${x.id}" style="margin-top:10px"><span class="small">${esc(tt(`Автор карт: ${x.cardCount}. Передать карты аккаунту:`, `Author of ${x.cardCount} cards. Transfer them to:`))}</span>
           <select name="to" style="max-width:240px" aria-label="${esc(tt('Кому передать карты', 'Who receives the cards'))}"><option value="">${esc(tt('Выберите автора', 'Choose an author'))}</option>${users.filter((y) => y.id !== x.id && !y.isDemo).map((y) => `<option value="${y.id}">${esc(y.publicName)}${y.email ? ' · ' + esc(y.email) : ''}</option>`).join('')}</select><button class="btn sm" type="submit">${esc(tt('Передать карты выбранному автору', 'Transfer the cards to the selected author'))}</button></form>` : ''}
-        ${!x.email ? `<form class="row" data-email="${x.id}" style="margin-top:6px"><input type="email" name="email" placeholder="${esc(tt('Указать email для входа', 'Set an email for sign-in'))}" style="max-width:280px"><button class="btn sm" type="submit">${esc(tt('Сохранить email', 'Save email'))}</button></form>` : ''}
-        ${x.isDemo ? '' : `<div class="small muted" style="margin-top:4px">#${x.id}${x.isOwner ? ' · ' + esc(tt('вход по паролю владельца', 'owner-password sign-in')) : ''}${x.siteLinked ? ' · ' + esc(tt('привязан аккаунт портала', 'portal account linked')) : ''}</div>
-        <button class="linkbtn" type="button" data-delprev="${x.id}" aria-expanded="false" style="margin-top:4px">${esc(tt('Удалить тестовый аккаунт…', 'Delete test account…'))}</button>
-        <div data-delpanel="${x.id}" hidden></div>`}</span></div>`).join('')}</div>
+        ${!x.email && !x.isOwner ? `<form class="row" data-email="${x.id}" style="margin-top:10px"><input type="email" name="email" aria-label="${esc(tt('Email для входа', 'Sign-in email'))}" placeholder="${esc(tt('Указать email для входа', 'Set an email for sign-in'))}" style="max-width:280px"><button class="btn sm" type="submit">${esc(tt('Сохранить email', 'Save email'))}</button></form>` : ''}
+        ${x.isDemo ? '' : `<div class="small muted" style="margin-top:8px">#${x.id}${x.siteLinked ? ' · ' + esc(tt('привязан аккаунт портала', 'portal account linked')) : ''}${String(x.id) === meId ? ' · ' + esc(tt('это вы', 'this is you')) : ''}</div>`}
+        ${x.isDemo || x.isOwner ? '' : `<div class="adm-user-del"><button class="btn sm danger" type="button" data-delprev="${x.id}" aria-expanded="false">${esc(tt('Удалить аккаунт', 'Delete account'))}</button>
+          <div data-delpanel="${x.id}" hidden></div></div>`}
+      </div></details>`;
+    const sec = shell(ctx, 'users', tt('Люди и роли', 'People & roles'), `<div class="list" data-users>${users.map(row).join('')}</div>
       ${deletions.length ? `<details style="margin-top:18px"><summary>${esc(tt('Журнал удалений', 'Deletion log'))} · ${deletions.length}</summary><ul class="small">${deletions.map((d) => `<li>${esc(fmtDate(d.createdAt))} — ${esc(d.name || '—')} (#${d.userId}) · ${esc(tt('удалил', 'by'))}: ${esc(d.byName || '—')}</li>`).join('')}</ul></details>` : ''}`);
     const WORK_ST = { submitted: tt('отправлена', 'submitted'), discussion: tt('обсуждение', 'discussion'), needs_changes: tt('на доработке', 'needs changes'), rejected: tt('отклонена', 'rejected'), withdrawn: tt('отозвана', 'withdrawn'), published: tt('опубликована', 'published') };
+    // Подписи к шагам плана удаления (server/user-delete.js → willChange): что удаляется и что остаётся без ссылки на человека.
+    const GONE = {
+      workStories: ['истории у работ', 'work stories'], appeals: ['обжалования работ', 'work appeals'], reviews: ['пересмотры решений по работам', 'decision reviews'],
+      works: ['неопубликованные работы с версиями и файлами', 'unpublished works with versions and files'], submissions: ['отправки работ', 'work submissions'],
+      chatAttachments: ['вложения в сообщениях', 'message attachments'], chatModLog: ['отметки модерации сообщений', 'message moderation entries'],
+      messages: ['свои сообщения и личная переписка с администрацией', 'own messages and the private thread with the team'], chatReads: ['отметки о прочтении', 'read markers'], chatNotify: ['настройки уведомлений чата', 'chat notification settings'],
+      storyLog: ['журнал модерации историй', 'story moderation log'], storyComplaints: ['жалобы на эти истории', 'complaints about these stories'], stories: ['свои истории у карт', 'own card stories'],
+      ownComplaints: ['свои жалобы', 'own complaints'], comments: ['комментарии', 'comments'], userCollections: ['личные подборки', 'personal collections'], userNotes: ['заметки', 'notes'],
+      userImages: ['свои изображения', 'own images'], userPostcards: ['открытки', 'postcards'], hidden: ['скрытое', 'hidden items'], notifications: ['уведомления', 'notifications'],
+      notifyPrefs: ['настройки уведомлений', 'notification settings'], push: ['подписки на push', 'push subscriptions'], pushLog: ['журнал push', 'push log'], pushWorkLog: ['журнал push о работах', 'work push log'],
+      terms: ['согласия с условиями', 'terms consents'], printRequests: ['заявки на печать', 'print requests'], facApplication: ['заявка фасилитатора', 'facilitator application'],
+      curatorApplication: ['заявка куратора', 'curator application'], facMail: ['письма фасилитатору', 'facilitator mail'], collectionSeen: ['отметки просмотра подборок', 'collection views'], registrationRequests: ['заявки на регистрацию', 'registration requests'],
+    };
+    const KEPT = {
+      workMessagesUnlinked: ['сообщения о работах', 'messages about works'], cardsUnlinked: ['неопубликованные карты', 'unpublished cards'], collectionsUnlinked: ['подборки', 'collections'],
+      selectionsUnlinked: ['выборы карт', 'card choices'], libraryUnlinked: ['выборы в библиотеке', 'library choices'], talkUnlinked: ['выборы для разговора', 'talk choices'],
+      exchangesAUnlinked: ['обмены (начатые им)', 'exchanges (started)'], exchangesBUnlinked: ['обмены (ответы)', 'exchanges (replies)'], exchangesTargetUnlinked: ['обмены, адресованные ему', 'exchanges addressed to them'],
+      groupsUnlinked: ['группы', 'groups'], groupMembersUnlinked: ['участие в группах', 'group membership'], eagleUnlinked: ['сообщения «с высоты»', 'eagle messages'], eagleRepliesUnlinked: ['ответы «с высоты»', 'eagle replies'],
+      liveMembersUnlinked: ['участие во встречах в живом режиме', 'live meeting participation'], registrationsUnlinked: ['записи на встречи', 'meeting registrations'], sharedPostcardsUnlinked: ['отправленные открытки', 'shared postcards'],
+      workshopUnlinked: ['заявки на мастерские', 'workshop requests'], feedbackUnlinked: ['отзывы', 'feedback'], feedbackPublisherUnlinked: ['опубликованные им отзывы', 'feedback published by them'],
+      worksRecommenderUnlinked: ['рекомендации к работам других авторов', 'recommendations on others’ works'], worksAssigneeUnlinked: ['назначения работ', 'work assignments'], decisionsToUnlinked: ['решения, адресованные ему', 'decisions addressed to them'],
+    };
+    const BLOCK_EN = { self: 'This is your current record — you cannot delete yourself.', owner_account: 'This is the owner-password sign-in record; it is recreated at every password sign-in.', demo_account: 'This is a demo record — “Clear demo data” removes it.', last_admin: 'This is the last administrator — grant the admin role to another record first.' };
+    const blockText = (b) => (BLOCK_EN[b.code] ? tt(b.text, BLOCK_EN[b.code]) : b.text);
+    const lab = (m, k) => (m[k] ? tt(m[k][0], m[k][1]) : k);
+    const li = (s) => `<li>${esc(s)}</li>`;
     const delPanel = (x, p) => {
-      const f = p.facts; const ws = Object.entries(f.works);
-      const rows = [
+      const f = p.facts; const ws = Object.entries(f.works); const w = p.willChange || {};
+      const have = [
         [tt('Роли', 'Roles'), f.roles.length ? rolesText(f.roles) : tt('нет', 'none')],
         [tt('Активные сессии', 'Active sessions'), f.sessions],
         [tt('Работы', 'Works'), ws.length ? ws.map(([k, n]) => `${WORK_ST[k] || k}: ${n}`).join(', ') : 0],
@@ -525,38 +566,65 @@ const SECTIONS = {
         [tt('Подборки', 'Collections'), f.collections],
         [tt('Встречи', 'Meetings'), f.meetings],
         [tt('Аккаунт портала', 'Portal account'), f.portal ? tt('привязан', 'linked') : tt('нет', 'no')],
-        [tt('Вход по паролю владельца', 'Owner-password sign-in'), f.isOwner ? tt('да', 'yes') : tt('нет', 'no')],
-        [tt('Это вы', 'This is you'), String(x.id) === String(session.user && session.user.id) ? tt('да', 'yes') : tt('нет', 'no')],
       ];
-      return `<div class="card-ui flat" style="margin-top:6px;padding:10px 12px" data-delbox="${x.id}">
-        <dl class="small" style="display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0">${rows.map(([k, v]) => `<dt class="muted">${esc(k)}</dt><dd style="margin:0">${esc(String(v))}</dd>`).join('')}</dl>
-        ${p.blockers.length ? `<div role="alert" style="margin-top:8px"><b class="small warn">${esc(tt('Удалить нельзя:', 'Cannot delete:'))}</b><ul class="small warn" style="margin:4px 0 0;padding-left:1.2em">${p.blockers.map((b) => `<li data-blocker="${esc(b.code)}">${esc(b.text)}</li>`).join('')}</ul></div>`
-          : `<p class="small" style="margin:8px 0 4px">${esc(tt('Будет удалено: роли, сессии, личные настройки и заметки, свои сообщения и истории, неотправленные и неопубликованные работы с версиями. Обмены, группы и выборы карт других людей останутся — без ссылки на эту запись.', 'Will be deleted: roles, sessions, personal settings and notes, own messages and stories, unpublished works with their versions. Other people’s exchanges, groups and card choices stay, without a link to this record.'))}</p>
-          <button class="btn sm danger" type="button" data-deldo="${x.id}">${esc(tt(`Удалить «${x.publicName}»`, `Delete “${x.publicName}”`))}</button>`}
+      const gone = [tt('запись участника и вход в неё', 'the participant record and its sign-in')];
+      if (f.roles.length) gone.push(tt(`роли: ${rolesText(f.roles)}`, `roles: ${rolesText(f.roles)}`));
+      if (f.sessions) gone.push(tt(`активные сессии: ${f.sessions}`, `active sessions: ${f.sessions}`));
+      Object.keys(w).filter((k) => !k.endsWith('Unlinked')).forEach((k) => gone.push(`${lab(GONE, k)}: ${w[k]}`));
+      const kept = Object.keys(w).filter((k) => k.endsWith('Unlinked')).map((k) => `${lab(KEPT, k)}: ${w[k]} — ${tt('без ссылки на эту запись', 'without a link to this record')}`);
+      if (f.portal) kept.push(tt('аккаунт на портале — удаляется только связь с ним', 'the portal account — only the link to it is removed'));
+      kept.push(tt('строка в журнале удалений: имя, номер записи, кто и когда удалил (без email)', 'a line in the deletion log: name, record number, who deleted it and when (no email)'));
+      const name = x.publicName;
+      return `<div class="card-ui flat adm-del" role="group" aria-label="${esc(tt(`Удаление аккаунта «${name}»`, `Deleting the account “${name}”`))}" data-delbox="${x.id}">
+        <h3 style="margin:0 0 6px;overflow-wrap:anywhere">${esc(tt(`Удалить аккаунт «${name}»?`, `Delete the account “${name}”?`))}</h3>
+        <dl class="small adm-facts">${have.map(([k, v]) => `<dt class="muted">${esc(k)}</dt><dd>${esc(String(v))}</dd>`).join('')}</dl>
+        ${p.blockers.length ? `<div role="alert" style="margin-top:10px"><b class="small warn">${esc(tt('Удалить нельзя:', 'Cannot delete:'))}</b><ul class="small warn" style="margin:4px 0 0;padding-left:1.2em">${p.blockers.map((b) => `<li data-blocker="${esc(b.code)}">${esc(blockText(b))}</li>`).join('')}</ul></div>
+          <div class="row" style="margin-top:10px"><button class="btn sm" type="button" data-delcancel="${x.id}">${esc(tt('Закрыть', 'Close'))}</button></div>`
+          : `<b class="small" style="display:block;margin-top:10px">${esc(tt('Будет удалено безвозвратно', 'Will be permanently deleted'))}</b><ul class="small" data-willdel style="margin:4px 0 0;padding-left:1.2em">${gone.map(li).join('')}</ul>
+          <b class="small" style="display:block;margin-top:8px">${esc(tt('Останется', 'Will stay'))}</b><ul class="small" data-willkeep style="margin:4px 0 0;padding-left:1.2em">${kept.map(li).join('')}</ul>
+          <label class="adm-del-ok small"><input type="checkbox" data-delok="${x.id}"> ${esc(tt(`Понимаю: аккаунт «${name}» и перечисленное будут удалены, вернуть нельзя`, `I understand: the account “${name}” and everything listed will be deleted and cannot be restored`))}</label>
+          <div class="row" style="margin-top:8px"><button class="btn sm danger" type="button" data-deldo="${x.id}" disabled>${esc(tt('Удалить аккаунт безвозвратно', 'Delete the account permanently'))}</button><button class="btn sm" type="button" data-delcancel="${x.id}">${esc(tt('Отмена', 'Cancel'))}</button></div>`}
         <p class="small warn" data-delerr="${x.id}" role="status" style="margin:6px 0 0"></p></div>`;
     };
+    sec.addEventListener('toggle', (e) => {
+      const d = e.target; if (!d.matches || !d.matches('.adm-user')) return;
+      if (d.open) openUsers.add(d.dataset.user); else openUsers.delete(d.dataset.user);
+    }, true);
+    const closePanel = (id) => {
+      const box = sec.querySelector(`[data-delpanel="${id}"]`); const pv = sec.querySelector(`[data-delprev="${id}"]`);
+      if (box) { box.hidden = true; box.innerHTML = ''; } if (pv) { pv.hidden = false; pv.setAttribute('aria-expanded', 'false'); pv.focus(); }
+    };
+    sec.addEventListener('change', (e) => {
+      const ok = e.target.closest('[data-delok]'); if (!ok) return;
+      const b = sec.querySelector(`[data-deldo="${ok.dataset.delok}"]`); if (b) b.disabled = !ok.checked;
+    });
     sec.addEventListener('click', async (e) => {
       const pv = e.target.closest('[data-delprev]');
       if (pv) {
         const id = pv.dataset.delprev; const box = sec.querySelector(`[data-delpanel="${id}"]`); const x = users.find((y) => String(y.id) === id);
-        if (!box.hidden) { box.hidden = true; pv.setAttribute('aria-expanded', 'false'); return; }
         pv.disabled = true;
         try { box.innerHTML = delPanel(x, await api(`/api/admin/users/${id}/delete-preview`)); } catch (er) { box.innerHTML = `<p class="small warn">${esc(errorText(er))}</p>`; }
-        pv.disabled = false; box.hidden = false; pv.setAttribute('aria-expanded', 'true'); return;
+        pv.disabled = false; pv.hidden = true; pv.setAttribute('aria-expanded', 'true'); box.hidden = false;
+        const h = box.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus(); }
+        return;
       }
+      const cn = e.target.closest('[data-delcancel]'); if (cn) { closePanel(cn.dataset.delcancel); return; }
       const dd = e.target.closest('[data-deldo]');
       if (dd) {
         const id = dd.dataset.deldo; const x = users.find((y) => String(y.id) === id);
-        if (!confirm(tt(`Удалить запись «${x.publicName}» (#${x.id}) безвозвратно? Её роли, сессии, личные данные и неопубликованные работы будут удалены.`, `Permanently delete the record “${x.publicName}” (#${x.id})? Its roles, sessions, personal data and unpublished works will be deleted.`))) return;
+        const ok = sec.querySelector(`[data-delok="${id}"]`); if (!ok || !ok.checked) return;
         dd.disabled = true; const err = sec.querySelector(`[data-delerr="${id}"]`);
         try {
           await api(`/api/admin/users/${id}/delete`, { method: 'POST', body: { confirmName: x.publicName } });
-          const item = dd.closest('.item'); item.innerHTML = `<span class="body" role="status" data-deleted="${esc(id)}"><b>${esc(x.publicName)}</b><span class="small">${esc(tt(`Запись #${id} удалена. Отметка — в журнале удалений.`, `Record #${id} deleted. It is logged in the deletion log.`))}</span></span>`;
+          const item = dd.closest('.adm-user');
+          const st = document.createElement('div'); st.className = 'item'; st.setAttribute('role', 'status'); st.dataset.deleted = id;
+          st.innerHTML = `<span class="body"><b>${esc(x.publicName)}</b><span class="small">${esc(tt(`Аккаунт #${id} удалён. Отметка — в журнале удалений.`, `Account #${id} deleted. It is recorded in the deletion log.`))}</span></span>`;
+          item.replaceWith(st); st.tabIndex = -1; st.focus();
           users = users.filter((y) => y !== x);
         } catch (er) {
           dd.disabled = false;
           const bl = er && er.data && er.data.blockers;
-          err.textContent = bl && bl.length ? bl.map((b) => b.text).join(' ') : errorText(er);
+          err.textContent = bl && bl.length ? bl.map(blockText).join(' ') : errorText(er);
         }
         return;
       }
