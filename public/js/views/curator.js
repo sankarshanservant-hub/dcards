@@ -28,7 +28,8 @@ export async function queue(ctx) {
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Кабинет куратора', 'Curator space'))}</h1></div>
     <div class="row"><a class="btn light sm chat-btn" href="${u('/team/curators')}">${ic.chat}<span>${esc(tt('Чат кураторов', 'Curators’ chat'))}</span></a>
-      <a class="btn light sm" href="${u('/curator/stories')}"><span>${esc(tt('Истории', 'Stories'))}</span><span class="room-badge" data-st-count hidden></span></a></div>
+      <a class="btn light sm" href="${u('/curator/stories')}"><span>${esc(tt('Истории', 'Stories'))}</span><span class="room-badge" data-st-count hidden></span></a>
+      ${session.user.roles.includes('print') ? `<a class="btn light sm" href="${u('/print-requests')}">${ic.print}<span>${esc(tt('Заявки на печатные колоды', 'Printed deck requests'))}</span></a>` : ''}</div>
     <section class="card-ui flat stack cur-guide" aria-labelledby="cg-h"><h2 id="cg-h" style="margin:0">${esc(tt('Гайд для авторов', 'Guide for authors'))}</h2>${materialsRowHtml()}</section>
     <nav class="cur-tabs" role="tablist" aria-label="${esc(tt('Списки работ', 'Work lists'))}">${TABS.map(([k, ru, en, n]) => `<a role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" href="${u('/curator?tab=' + k)}"><span>${esc(tt(ru, en))}</span><b class="n">${n}</b></a>`).join('')}</nav>
     <div><h2 style="margin:0">${esc(head[0])}</h2><p style="margin:4px 0 0;font-weight:600">${esc(head[1])}</p><p class="small muted" style="margin:2px 0 0">${esc(head[2])}</p></div>

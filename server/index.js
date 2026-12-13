@@ -103,6 +103,8 @@ const Q = {
   // заявки на онлайн-занятия и подписки на встречи без входа: у браузера одна заявка и до 10 подписок, но новый браузер —
   // новый счёт, поэтому ещё и по адресу (с запасом для встречи, где все в одной сети)
   wsIpH: limits.win(HOUR, 20), wsIpD: limits.win(DAY, 60),
+  // заявки на печатные колоды (13.12.2026): гость — по адресу; всего — общий потолок в сутки
+  prIpH: limits.win(HOUR, 10), prIpD: limits.win(DAY, 30), prWhoH: limits.win(HOUR, 30), prAllD: limits.win(DAY, 1000),
   subIpH: limits.win(HOUR, 40), subIpD: limits.win(DAY, 150),
   placeIpM: limits.win(MIN, 60), placeIpH: limits.win(HOUR, 600), // подсказки городов при вводе (запрос на каждую букву)
   // изображения к работе (исходники автора, источник сходства) — по человеку
@@ -1039,9 +1041,26 @@ r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community
 // Заявка на роль куратора (вошедший пользователь); решение — администратор.
 r.get('/api/curator/application', auth.requireUser, (req, res) => res.json({ isCurator: req.roles.includes('curator'), application: community.curatorApplication(req.user.id) }));
 r.post('/api/curator/application', auth.requireUser, (req, res) => { const r0 = community.submitCuratorApplication(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('curator', req.user.id)); out(res, r0, 201); });
-// Запрос фасилитатора на готовую печатную колоду: уходит команде проекта (виден администратору).
+// Предварительная заявка на печатную колоду (13.12.2026: общая страница /print-request — гость с email или вошедший любой роли).
+// Прежний адрес кабинета фасилитатора — тот же код.
 r.get('/api/fac/print-request', fac, (req, res) => res.json({ request: printRequests.mine(req.user.id) }));
 r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(req.user, req.body || {}), 201));
+r.get('/api/print-request', (req, res) => res.json(req.user
+  ? { request: printRequests.mine(req.user.id), contact: { email: req.user.email || null } }
+  : { request: printRequests.mineGuest(req.visitor), contact: null }));
+r.post('/api/print-request', (req, res) => {
+  const wait = limits.take(req.user ? [[Q.prWhoH, 'u' + req.user.id], [Q.prAllD, 'all']] : [[Q.prIpH, req.ip], [Q.prIpD, req.ip], [Q.prAllD, 'all']]);
+  if (wait) return limits.tooMany(res, wait);
+  out(res, req.user ? printRequests.save(req.user, req.body || {}) : printRequests.saveGuest(req.body || {}, req.visitor), 201);
+});
+// Список заявок — администратору и назначенному ответственному за печать (роль print); только чтение.
+const printStaff = auth.requireRole('print');
+r.get('/api/print-requests', printStaff, (req, res) => res.json({ requests: printRequests.list(demoScope(req)), canMark: req.roles.includes('admin') }));
+r.get('/api/print-requests/:id', printStaff, (req, res) => {
+  const id = /^[1-9]\d{0,15}$/.test(String(req.params.id)) ? Number(req.params.id) : 0;
+  const one = id && printRequests.one(id, demoScope(req));
+  return one ? res.json({ request: one }) : bad(res, 'not_found', 404);
+});
 r.post('/api/fac/application/submit', auth.requireUser, (req, res) => { const r0 = community.submitApplication(req.user); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id)); out(res, r0); });
 r.post('/api/fac/application/quiz', auth.requireUser, (req, res) => out(res, community.checkQuiz(req.user, (req.body || {}).answers)));
 r.post('/api/fac/application/manual', auth.requireUser, (req, res) => { const r0 = community.manualReview(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id, { manual: true })); out(res, r0); });
@@ -1145,6 +1164,11 @@ admin.post('/users/:id/roles', (req, res) => {
   const id = Number(req.params.id);
   if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return bad(res, 'not_found', 404);
   if (!auth.ROLES.includes(req.body.role)) return bad(res, 'bad_role');
+  // ответственный за печатные колоды видит контакты заявителей — только подтверждённому аккаунту (вошёл по коду на свой email)
+  if (req.body.grant && req.body.role === 'print') {
+    const t = db.prepare('SELECT email, last_login_at, is_demo FROM users WHERE id = ?').get(id);
+    if (!t.email || !t.last_login_at || t.is_demo) return bad(res, 'print_needs_confirmed');
+  }
   if (req.body.grant) auth.grant(id, req.body.role, req.user.id);
   else {
     if (req.body.role === 'admin' && id === req.user.id) return bad(res, 'cannot_revoke_own_admin');

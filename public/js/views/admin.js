@@ -5,6 +5,7 @@ import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
 import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
+import { staffListHtml } from './print-request.js';
 
 // Разделы кабинета (28.11.2026, согласовано с владельцем): «Требует внимания» — стартовый; затем Карты, Участники, Встречи,
 // Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
@@ -235,20 +236,12 @@ const SECTIONS = {
     sec.addEventListener('click', async (e) => { const b = e.target.closest('[data-ws]'); if (!b) return; b.disabled = true;
       try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); } });
   },
-  // Предварительные заявки фасилитаторов на печатные колоды: сколько, куда; связь — в приложении
+  // Предварительные заявки на печатные колоды (13.12.2026: общая страница /print-request, гости и участники любой роли).
+  // Тот же список видит назначенный ответственный за печать (/print-requests) — общий компонент staffListHtml.
   async decks(ctx) {
-    const { requests } = await api('/api/admin/print-requests'); if (!ctx.alive()) return;
-    const total = requests.reduce((n, r) => n + (Number(r.count) || 0), 0);
-    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `
-      <p class="muted" style="margin-top:0">${esc(tt(`Заявок: ${requests.length}${total ? ` · колод всего: ${total}` : ''}`, `Requests: ${requests.length}${total ? ` · decks in total: ${total}` : ''}`))}</p>
-      <p class="small muted">${esc(tt('Предварительные заявки: печатных колод пока нет, сроки не определены. Ответить заявителю — через «Сообщения».', 'Preliminary requests: there are no printed decks yet and no dates. Reply to an applicant via “Messages”.'))}</p>
-      ${requests.length ? `<div class="list adm-rows">${requests.map((r) => `<div class="item ${r.status === 'new' ? 'unread' : ''}" style="align-items:flex-start"><span class="body">
-        <b>${esc(r.name)} ${demoPill(r.isDemo)}${r.count ? ` · ${esc(tt(`колод: ${r.count}`, `decks: ${r.count}`))}` : ''}</b>
-        <span class="small">${esc([r.country, r.city].filter(Boolean).join(', ') || '—')} · ${esc(fmtDate(r.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }))} · ${esc(r.status === 'new' ? tt('новая', 'new') : tt('обработана', 'done'))}</span>
-        ${r.comment || r.note ? `<p class="small" style="margin:4px 0 0;white-space:pre-wrap">${esc(r.comment || r.note)}</p>` : ''}
-        <div class="row" style="margin-top:6px">${r.userId || r.user_id ? `<a class="btn light sm" href="${u('/admin/messages/' + (r.userId || r.user_id))}">${esc(tt('Написать', 'Message'))}</a>` : ''}
-          ${r.status === 'new' ? `<button class="btn light sm" type="button" data-pdone="${r.id}">${esc(tt('Отметить обработанной', 'Mark as done'))}</button>` : ''}</div></span></div>`).join('')}</div>`
-      : `<p class="empty">${esc(tt('Заявок пока нет.', 'No requests yet.'))}</p>`}`);
+    const { requests } = await api('/api/print-requests'); if (!ctx.alive()) return;
+    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `${staffListHtml(requests, { canMark: true })}
+      <p class="small muted" style="margin-top:14px">${esc(tt('Ответственный за печать видит этот же список в своём кабинете. Назначить: «Люди и роли» → человек → роль «Печатные колоды» (только аккаунту, который хотя бы раз вошёл по коду на свой email).', 'The person responsible for printing sees the same list in their space. To assign: “People & roles” → the person → the “Printed decks” role (only an account that has signed in with a code to its email at least once).'))}</p>`);
     sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
       try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
   },
@@ -327,7 +320,7 @@ const SECTIONS = {
     if (!ctx.alive()) return;
     const sec = shell(ctx, 'users', tt('Люди и роли', 'People & roles'), `<div class="list">${users.map((x) => `<div class="item" style="align-items:flex-start"><span class="body"><b>${esc(x.publicName)}${x.publicName !== x.name ? ` <span class="small muted">(${esc(x.name)})</span>` : ''} ${demoPill(x.isDemo)}</b>
         <span class="small">${esc(x.email || tt('без email', 'no email'))} · ${esc(rolesText(x.roles))}</span>
-        <div class="chips" style="margin-top:6px">${['artist', 'curator', 'facilitator', 'admin'].map((r) => `<button class="chip ${x.roles.includes(r) ? 'on' : ''}" type="button" data-u="${x.id}" data-r="${r}" data-g="${x.roles.includes(r) ? 0 : 1}">${esc(ROLE_LABEL[r]())}</button>`).join('')}</div>
+        <div class="chips" style="margin-top:6px">${['artist', 'curator', 'facilitator', 'print', 'admin'].map((r) => `<button class="chip ${x.roles.includes(r) ? 'on' : ''}" type="button" data-u="${x.id}" data-r="${r}" data-g="${x.roles.includes(r) ? 0 : 1}">${esc(ROLE_LABEL[r]())}</button>`).join('')}</div>
         ${x.cardCount && !x.isDemo ? `<form class="row" data-transfer="${x.id}" style="margin-top:6px"><span class="small">${esc(tt(`Автор карт: ${x.cardCount}. Передать карты аккаунту:`, `Author of ${x.cardCount} cards. Transfer them to:`))}</span>
           <select name="to" style="max-width:240px" aria-label="${esc(tt('Кому передать карты', 'Who receives the cards'))}"><option value="">${esc(tt('Выберите автора', 'Choose an author'))}</option>${users.filter((y) => y.id !== x.id && !y.isDemo).map((y) => `<option value="${y.id}">${esc(y.publicName)}${y.email ? ' · ' + esc(y.email) : ''}</option>`).join('')}</select><button class="btn sm" type="submit">${esc(tt('Передать карты выбранному автору', 'Transfer the cards to the selected author'))}</button></form>` : ''}
         ${!x.email ? `<form class="row" data-email="${x.id}" style="margin-top:6px"><input type="email" name="email" placeholder="${esc(tt('Указать email для входа', 'Set an email for sign-in'))}" style="max-width:280px"><button class="btn sm" type="submit">${esc(tt('Сохранить email', 'Save email'))}</button></form>` : ''}

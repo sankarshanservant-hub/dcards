@@ -55,6 +55,7 @@ export const ic = {
 export const ROLE_LABEL = {
   artist: () => tt('Автор', 'Author'), curator: () => tt('Куратор', 'Curator'),
   facilitator: () => tt('Фасилитатор', 'Facilitator'), admin: () => tt('Администратор', 'Administrator'),
+  print: () => tt('Печатные колоды', 'Printed decks'), // ответственный за печатные колоды (13.12.2026)
 };
 // Подпись ролей (26.11.2026): администратору — только «Администратор»; остальным — полученные роли; без ролей — «Участник».
 export const rolesText = (roles) => (roles && roles.includes('admin') ? ROLE_LABEL.admin() : roles && roles.length ? roles.filter((r) => ROLE_LABEL[r]).map((r) => ROLE_LABEL[r]()).join(' · ') : tt('Участник', 'Member'));

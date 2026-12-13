@@ -27,6 +27,7 @@ import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
 import * as sfb from './views/site-feedback.js';
+import * as prq from './views/print-request.js';
 import * as ag from './views/author-guide.js';
 import { inviteCurator } from './views/invite.js';
 
@@ -119,6 +120,8 @@ const routes = [
   [/^\/me\/notifications\/?$/, notif.settings],
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
+  [/^\/print-request\/?$/, prq.page],
+  [/^\/print-requests\/?$/, prq.staffPage],
   [/^\/admin\/?$/, adm.overview],
   [/^\/admin\/(stats|users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
@@ -412,9 +415,9 @@ function openMenu() {
     if (s.roles.includes('admin')) cabinets.push(mi('/admin', ic.shield, 'Кабинет администратора', 'Admin space', '', '', true, session.adminAttention ? String(session.adminAttention) : ''));
     if (hasRole('artist')) cabinets.push(mi('/artist', ic.brush, 'Кабинет автора', 'Author space'));
     if (hasRole('facilitator')) cabinets.push(mi('/facilitator', ic.qr, 'Кабинет фасилитатора', 'Facilitator space'));
-    // 12.12.2026: заявка на печатную колоду — и из меню профиля (раньше только из кабинета фасилитатора)
-    if (hasRole('facilitator')) cabinets.push(mi('/facilitator?print=1#print-box', ic.print, 'Запросить печатную колоду', 'Request a printed deck'));
     if (hasRole('curator')) cabinets.push(mi('/curator', ic.check, 'Кабинет куратора', 'Curator space'));
+    // ответственный за печатные колоды без кабинета куратора — вход в заявки здесь (у куратора — в его кабинете, у администратора — в своём)
+    else if (s.roles.includes('print')) cabinets.push(mi('/print-requests', ic.print, 'Заявки на печатные колоды', 'Printed deck requests'));
   }
   const demoRoles = [['guest', 'Участник', 'Participant'], ['artist', 'Автор', 'Author'], ['curator', 'Куратор', 'Curator'], ['facilitator', 'Фасилитатор', 'Facilitator']];
   el.innerHTML = `<div class="panel" aria-label="${esc(tt('Меню', 'Menu'))}">
@@ -428,6 +431,7 @@ function openMenu() {
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('/print-request?from=menu', ic.print, 'Запросить печатную колоду', 'Request a printed deck')}
     ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>

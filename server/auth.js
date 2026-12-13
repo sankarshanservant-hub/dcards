@@ -20,8 +20,9 @@ const ADMIN_TTL_MS = 7 * DAY;   // сессия с правами админис
 const PREFIX = 's2.';           // новый формат cookie; прежний — «id.срок.подпись»
 // Повторное предъявление прежней cookie после её замены: короткое окно для одновременных запросов при открытии страницы.
 const LEGACY_GRACE_MS = 60 * 1000;
-const PRIVILEGED = ['admin', 'curator', 'facilitator'];
-const ROLES = ['artist', 'curator', 'facilitator', 'admin'];
+const PRIVILEGED = ['admin', 'curator', 'facilitator', 'print'];
+// print — ответственный за печатные колоды (13.12.2026): видит заявки на колоды, больше ничего.
+const ROLES = ['artist', 'curator', 'facilitator', 'admin', 'print'];
 // Без вложенного перебора и с пределом длины: прежний шаблон на строке «a@....@» в 150 КБ занимал сервер на 12 с.
 const EMAIL_RE = /^(?=.{3,254}$)[^\s@]{1,64}@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const site = require('./site');
