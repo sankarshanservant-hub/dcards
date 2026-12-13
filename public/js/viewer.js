@@ -1,7 +1,7 @@
 // Просмотр карты: целиком, с сохранением пропорций, увеличение щипком / двойным касанием, листание свайпом и стрелками.
 // «Карта / Вопросы» (переключатель и свайп), «На весь экран» (в том числе без Fullscreen API), экран разговора после выбора. Кнопка «Назад» в браузере закрывает просмотр и возвращает к тому же месту в сетке.
 import { t, dateLabel, lang } from './i18n.js';
-import { esc, api, u, shareLink, tt, toast, visitorId, errorText, storage } from './util.js';
+import { esc, api, u, shareLink, tt, actNote, visitorId, errorText, storage } from './util.js';
 import { session } from './ui.js';
 import { QUESTION_FORMATS, START_GUIDES } from './content.js';
 import * as personal from './personal.js';
@@ -561,7 +561,7 @@ export function openViewer(opts) {
         return;
       } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(url); toast(tt('Ссылка на карту скопирована', 'Card link copied')); }
+    try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка на карту скопирована', 'Card link copied')); }
     catch { ui.share = url; renderBottom(); const inp = bottom.querySelector('[data-share-url]'); if (inp) { inp.focus(); inp.select(); } }
   }
   const focusIn = (sel) => { const n = bottom && bottom.querySelector(sel); if (n) n.focus({ preventScroll: true }); };
@@ -586,12 +586,12 @@ export function openViewer(opts) {
       const f = e.target.closest('[data-newcol]'); if (!f) return;
       e.preventDefault(); const inp = f.querySelector('input'); const t0 = inp.value.trim(); if (!t0) return;
       try { const id = await personal.createCollection(t0); await personal.toggle(id, opts.cards[index].code, true); pstate = await personal.load(); renderBottom(); focusIn('[data-fav-close]'); }
-      catch (x) { toast(errorText(x)); }
+      catch (x) { actNote(errorText(x), { error: true }); }
     });
     bottom.addEventListener('change', async (e) => {
       const cb = e.target.closest('[data-col]'); if (!cb) return;
       try { await personal.toggle(cb.dataset.col, opts.cards[index].code, cb.checked); pstate = await personal.load(); }
-      catch (x) { cb.checked = !cb.checked; toast(x.code === 'collection_full' ? tt('В подборке уже 40 карт', 'The collection already has 40 cards') : errorText(x)); }
+      catch (x) { cb.checked = !cb.checked; actNote(x.code === 'collection_full' ? tt('В подборке уже 40 карт', 'The collection already has 40 cards') : errorText(x)); }
       const cur = bottom.querySelector('[data-fav]'); const on = personal.isFav(pstate, opts.cards[index].code);
       if (cur) { cur.classList.toggle('is-on', on); cur.setAttribute('aria-pressed', String(on)); cur.innerHTML = on ? icons.heartFull : icons.heart; }
     });
@@ -603,9 +603,9 @@ export function openViewer(opts) {
       if (cb0 && (cb0.type === 'submit' || cb0.closest('form'))) return; // формы (новая подборка) — своим обработчиком submit
       if (cb0 && cb0.hasAttribute('data-fav')) {
         // каждый раз из personal.load(): память там сбрасывается, если другая вкладка поменяла подборки (UX-аудит 12.12.2026, п. 4)
-        try { pstate = await personal.load(); } catch (x) { toast(errorText(x)); return; }
+        try { pstate = await personal.load(); } catch (x) { actNote(errorText(x), { error: true }); return; }
         // первое нажатие сразу сохраняет в «Избранное» и предлагает подборки; повторное — открывает или закрывает выбор подборок
-        if (!personal.isFav(pstate, code0)) { try { await personal.toggle('favorites', code0, true); pstate = await personal.load(); ui.fav = true; } catch (x) { toast(errorText(x)); return; } }
+        if (!personal.isFav(pstate, code0)) { try { await personal.toggle('favorites', code0, true); pstate = await personal.load(); ui.fav = true; } catch (x) { actNote(errorText(x), { error: true }); return; } }
         else ui.fav = !ui.fav;
         renderBottom(); focusIn(ui.fav ? '[data-col]' : '[data-fav]'); return;
       }
@@ -613,8 +613,8 @@ export function openViewer(opts) {
       if (cb0 && cb0.hasAttribute('data-note-save')) {
         const dr = draft(code0); const v = dr.note != null ? dr.note : '';
         cb0.disabled = true;
-        try { await personal.setNote(code0, v); delete dr.note; keepDrafts(); pstate = await personal.load(); ui.noteOpen = false; renderBottom(); toast(tt('Заметка сохранена', 'Note saved')); }
-        catch (x) { cb0.disabled = false; toast(errorText(x)); }
+        try { await personal.setNote(code0, v); delete dr.note; keepDrafts(); pstate = await personal.load(); ui.noteOpen = false; renderBottom(); actNote(tt('Заметка сохранена', 'Note saved')); }
+        catch (x) { cb0.disabled = false; actNote(errorText(x), { error: true }); }
         return;
       }
       if (cb0 && cb0.hasAttribute('data-friend')) { ui.friend = true; ui.sent = null; ui.sendErr = ''; renderBottom(); focusIn('[data-friend-text]'); return; }
@@ -663,7 +663,7 @@ export function openViewer(opts) {
           const r = await api(`/api/cards/${encodeURIComponent(code)}/${on ? 'choose' : 'unchoose'}`, { method: 'POST', body: { visitorId: visitorId() } });
           detailsCache.set(code, { ...(detailsCache.get(code) || {}), chosenByMe: r.chosen, selectedCount: r.selectedCount });
           ui.note = on && r.notCounted ? (r.notCounted === 'demo' ? demoSavedText() : notCountedText(r.notCounted)) : '';
-          if (!on) toast(t('col.cancelled'));
+          if (!on) actNote(t('col.cancelled'));
           ok = true;
         } catch (x) { ui.err = `${errorText(x)} ${tt('Попробуйте ещё раз.', 'Please try again.')}`; }
         ui.saving = false;

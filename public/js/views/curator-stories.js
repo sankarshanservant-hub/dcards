@@ -1,7 +1,7 @@
 // Кабинет куратора → «Истории» (05.12.2026): общая очередь «Новые», «Жалобы», «Проверенные». Все кураторы видят одно
 // состояние (сервер); действия независимы: «Проверено», «Скрыть» (с причиной), «Предупредить участника», «Восстановить».
 // Если запись уже обработал другой куратор — показываем это, а не затираем его решение.
-import { esc, tt, u, api, toast, errorText, fmtDate } from '../util.js';
+import { esc, tt, u, api, actNote, errorText, fmtDate } from '../util.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill } from '../ui.js';
 
 const when = (iso) => fmtDate(iso, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -51,17 +51,17 @@ export async function page(ctx) {
       ${d.items.length ? `<div class="st-mods">${d.items.map(itemHtml).join('')}</div>` : `<p class="empty">${esc(tab === 'new' ? tt('Новых историй нет — всё проверено.', 'No new stories — all reviewed.') : tab === 'complaints' ? tt('Жалоб нет.', 'No complaints.') : tt('Пока пусто.', 'Nothing here yet.'))}</p>`}
     </div>`;
   };
-  const refresh = async () => { try { await load(); } catch (e) { toast(errorText(e)); } if (ctx.alive()) draw(); };
+  const refresh = async () => { try { await load(); } catch (e) { actNote(errorText(e), { error: true }); } if (ctx.alive()) draw(); };
   const act = async (id, action, reason = '') => {
     const s = d.items.find((x) => x.id === Number(id));
     try {
       const r = await api(`/api/curation/stories/${id}/${action}`, { method: 'POST', body: { reason, key: key(), rev: s ? s.rev : null } });
-      if (r.already) toast(r.by ? tt(`Уже обработано: ${r.by}`, `Already handled by ${r.by}`) : tt('Уже обработано другим куратором', 'Already handled by another curator'));
-      else toast(tt('Готово', 'Done'));
+      if (r.already) actNote(r.by ? tt(`Уже обработано: ${r.by}`, `Already handled by ${r.by}`) : tt('Уже обработано другим куратором', 'Already handled by another curator'));
+      else actNote(tt('Готово', 'Done'));
       open.delete(Number(id)); await refresh();
     } catch (x) {
-      if (x.code === 'stale') { toast(tt('Автор изменил текст — перечитайте его.', 'The author changed the text — please read it again.')); await refresh(); return; }
-      toast(errorText(x));
+      if (x.code === 'stale') { actNote(tt('Автор изменил текст — перечитайте его.', 'The author changed the text — please read it again.')); await refresh(); return; }
+      actNote(errorText(x), { error: true });
     }
   };
   ctx.main.addEventListener('click', async (e) => {
@@ -71,11 +71,11 @@ export async function page(ctx) {
     const l = e.target.closest('[data-log]');
     if (l) { const box = ctx.main.querySelector(`[data-logbox="${l.dataset.log}"]`); if (!box.hidden) { box.hidden = true; return; }
       try { const { log } = await api(`/api/curation/stories/${l.dataset.log}/log`); box.innerHTML = log.length ? `<ul>${log.map((x) => `<li>${esc(tt(...(ACT[x.action] || [x.action, x.action])))} · ${esc(x.by)} · ${esc(when(x.at))}${x.reason ? ` — ${esc(x.reason)}` : ''}</li>`).join('')}</ul>` : esc(tt('Решений пока нет.', 'No decisions yet.')); box.hidden = false; }
-      catch (x) { toast(errorText(x)); } }
+      catch (x) { actNote(errorText(x), { error: true }); } }
   });
   ctx.main.addEventListener('submit', async (e) => {
     const f = e.target.closest('[data-reason]'); if (!f) return; e.preventDefault();
-    const t = f.querySelector('textarea').value.trim(); if (!t) { toast(tt('Укажите причину', 'Please give a reason')); return; }
+    const t = f.querySelector('textarea').value.trim(); if (!t) { actNote(tt('Укажите причину', 'Please give a reason')); return; }
     f.querySelector('[type=submit]').disabled = true;
     await act(f.dataset.id, f.dataset.reason, t);
   });

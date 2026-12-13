@@ -1,5 +1,5 @@
 import { t, lang } from '../i18n.js';
-import { esc, tt, u, api, toast, errorText, fmtDate, ruPlural } from '../util.js';
+import { esc, tt, u, api, actNote, errorText, fmtDate, ruPlural } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { SLOGAN, TAGLINE } from '../share.js';
 import { ABOUT_CARDS, ABOUT_FLOW, ABOUT_CLOSING } from '../content.js';
@@ -123,8 +123,9 @@ export async function library(ctx) {
       <div class="play-rows gal-acts" id="play">${diceButtonHtml()}<a class="btn light gal-play" href="${u('/games')}" ${intent ? 'hidden' : ''}><span>${esc(tt('Играть', 'Play'))}</span></a></div></div>
     ${cards.length ? `<div class="seg gal-order" role="radiogroup" aria-label="${esc(tt('Порядок карт', 'Card order'))}"><button type="button" role="radio" data-order="new" aria-checked="${order === 'new'}">${esc(tt('Сначала новые', 'Newest first'))}</button><button type="button" role="radio" data-order="mix" aria-checked="${order === 'mix'}">${esc(tt('Вперемешку', 'Shuffled'))}</button></div>
       <div class="grid" id="gal">${cards.map((c, i) => tileHtml(c, i)).join('')}</div>` : `<p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards in the gallery yet.'))}</p>`}
-    <div class="gallery-end"><a class="btn yellow big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
-      <p class="muted small">${esc(tt('Предложить иллюстрацию, провести встречу, стать куратором', 'Suggest an illustration, host a meeting, become a curator'))}</p></div>
+    <div class="gallery-end" ${intent ? 'hidden' : ''}><a class="btn yellow big" href="${u('/print-request?from=library')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a>
+      <a class="btn y-line big" href="${u('/start#join')}">${ic.people} ${esc(tt('Участвовать в проекте', 'Take part in the project'))}</a>
+      <p class="muted small">${tt('Предложить иллюстрацию, провести встречу,<br>стать куратором', 'Suggest an illustration, host a meeting,<br>become a curator').split('<br>').map(esc).join('<br>')}</p></div>
   </div>`;
   // 12.12.2026 (UX-аудит): после листания Escape возвращает фокус к миниатюре той карты, что была открыта последней
   const openAt = (i, startQuestions = null, transientQ = false) => { let cur = cards[i] && cards[i].code; openViewer({ cards, index: i, mode: 'library', startQuestions, transientQ,
@@ -137,7 +138,7 @@ export async function library(ctx) {
     const anchor = [...ctx.main.querySelectorAll('.tile')].find((t) => t.getBoundingClientRect().bottom > 0);
     const y0 = anchor ? anchor.getBoundingClientRect().top : 0;
     intent = null; ctx.main.querySelector('#pick').innerHTML = '';
-    ctx.main.querySelectorAll('.gal-hint, .play-two').forEach((x) => { x.hidden = false; }); // обычный вид: подсказка и игры возвращаются
+    ctx.main.querySelectorAll('.gal-hint, .play-two, .gallery-end').forEach((x) => { x.hidden = false; }); // обычный вид: подсказка, игры и кнопки в конце возвращаются
     if (anchor) { const d = anchor.getBoundingClientRect().top - y0; if (Math.abs(d) > 1) window.scrollBy(0, d); }
     const q = new URL(location.href); q.searchParams.delete('play'); q.searchParams.delete('reply');
     history.replaceState(history.state, '', q.pathname + q.search + q.hash); // остаёмся в той же галерее, без перезагрузки
@@ -170,11 +171,11 @@ export async function cardPage(ctx, code) {
     return failed(ctx.main, e, ctx.rerender);
   }
   if (!ctx.alive()) return;
+  ctx.back = { href: u('/library'), label: tt('Галерея', 'Gallery') };
   const draw = () => {
     ctx.main.innerHTML = `<div class="wrap page"><div class="card-page">
       <div><button class="art" type="button" id="art" aria-label="${esc(tt('Рассмотреть', 'View'))}"><img src="${esc(card.full)}" alt="${esc(card.code)}" width="${card.width}" height="${card.height}"></button></div>
       <div class="stack">
-        <a href="${u('/library')}" class="small">← ${esc(tt('Галерея', 'Gallery'))}</a>
         <h1>${esc(card.code)} ${card.isDemo ? '<span class="pill demo">демо</span>' : ''}</h1>
         <div class="card-ui flat"><dl class="sheet-list" style="margin:0">
           <div><dt>${esc(tt('Автор', 'Author'))}</dt><dd>${esc(card.author || tt('будет указан', 'to be added'))}</dd></div>
@@ -196,12 +197,12 @@ export async function cardPage(ctx, code) {
     const f = ctx.main.querySelector('#cform');
     if (f) f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api(`/api/cards/${code}/comments`, { method: 'POST', body: { text: f.text.value } }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); toast(tt('Сообщение опубликовано', 'Message posted')); }
-      catch (err) { toast(errorText(err)); }
+      try { await api(`/api/cards/${code}/comments`, { method: 'POST', body: { text: f.text.value } }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); actNote(tt('Сообщение опубликовано', 'Message posted')); }
+      catch (err) { actNote(errorText(err), { error: true }); }
     });
     ctx.main.querySelector('#comments').addEventListener('click', async (e) => {
       const d = e.target.closest('[data-del]'); if (!d) return;
-      try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); } catch (err) { toast(errorText(err)); }
+      try { await api(`/api/comments/${d.dataset.del}`, { method: 'DELETE' }); ({ comments } = await api(`/api/cards/${code}/comments`)); draw(); } catch (err) { actNote(errorText(err), { error: true }); }
     });
   };
   draw();
@@ -362,7 +363,7 @@ export async function curatorApply(ctx) {
   const f = ctx.main.querySelector('#cf');
   if (f) f.addEventListener('submit', async (e) => {
     e.preventDefault();
-    try { await api('/api/curator/application', { method: 'POST', body: { name: f.name.value, contact: f.contact.value, motivation: f.motivation.value } }); toast(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
+    try { await api('/api/curator/application', { method: 'POST', body: { name: f.name.value, contact: f.contact.value, motivation: f.motivation.value } }); actNote(tt('Заявка отправлена', 'Application sent')); ctx.rerender(); }
     catch (x) { ctx.main.querySelector('#err').textContent = errorText(x); }
   });
 }

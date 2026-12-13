@@ -2,7 +2,7 @@
 // Список карт, у которых есть хотя бы одна публичная история; страница карты с историями; «Написать историю» — выбор карты
 // здесь же, в разделе (не уводим в галерею). Черновик хранится в этом браузере: при ошибке сети и при входе текст не теряется.
 // Тексты людей выводятся только через esc().
-import { esc, tt, u, api, toast, errorText, fmtDate } from '../util.js';
+import { esc, tt, u, api, actNote, errorText, fmtDate } from '../util.js';
 import { session, ic, loading, failed } from '../ui.js';
 import { openViewer, isViewerOpen } from '../viewer.js';
 
@@ -90,7 +90,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
       sending = true; err = ''; draw();
       try {
         await api('/api/stories', { method: 'POST', body: { code: draft.code, text: draft.text, clientId: draft.clientId, creation: draft.creation } });
-        const done = draft.code; lsSet(null); close(); toast(tt('История опубликована', 'Story published'));
+        const done = draft.code; lsSet(null); close(); actNote(tt('История опубликована', 'Story published'));
         // 12.12.2026: открыли со страницы карты, но выбрали другую — ведём на страницу той карты, к которой ушла история
         if (code && done !== code) ctx.navigate('/stories/' + done);
         else if (onDone) onDone(done);
@@ -108,7 +108,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   draw();
   if (!cards) {
     loadCards().then((list) => { cards = list; if (el.isConnected && !el.querySelector('#st-text:focus')) draw(); })
-      .catch((x) => { if (!draft.code) { cards = []; toast(errorText(x)); if (el.isConnected) draw(); } });
+      .catch((x) => { if (!draft.code) { cards = []; actNote(errorText(x), { error: true }); if (el.isConnected) draw(); } });
   }
 }
 
@@ -162,7 +162,7 @@ export async function page(ctx) {
     ctx.main.querySelectorAll('#st-seg [data-kind]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.kind === kind)));
     const res = ctx.main.querySelector('#st-res'); res.setAttribute('aria-busy', 'true'); res.style.minHeight = res.offsetHeight + 'px';
     try { const nd = await fetchKind(kind); if (my !== seq || !ctx.alive()) return; d = nd; res.innerHTML = listHtml(); }
-    catch (x) { if (my === seq) toast(errorText(x)); }
+    catch (x) { if (my === seq) actNote(errorText(x), { error: true }); }
     res.removeAttribute('aria-busy'); requestAnimationFrame(() => { res.style.minHeight = ''; });
     try { const url = new URL(location.href); if (kind) url.searchParams.set('kind', kind); else url.searchParams.delete('kind'); history.replaceState(history.state, '', url); } catch { /* */ }
   });
@@ -223,7 +223,7 @@ export async function card(ctx, code) {
     tb.innerHTML = tabsHtml(); pn.setAttribute('aria-labelledby', 'st-t-' + tab); pn.innerHTML = panelHtml(); wirePanel();
     requestAnimationFrame(() => { pn.style.minHeight = ''; });
   };
-  const reload = async () => { try { await load(); } catch (e) { toast(errorText(e)); } if (ctx.alive()) drawPanel(); };
+  const reload = async () => { try { await load(); } catch (e) { actNote(errorText(e), { error: true }); } if (ctx.alive()) drawPanel(); };
   const setTab = (t) => {
     if (t === tab) return; tab = t; editing = null; drawPanel();
     try { const url = new URL(location.href); if (tab === 'author') url.searchParams.set('tab', 'author'); else url.searchParams.delete('tab'); url.hash = ''; history.replaceState(history.state, '', url); } catch { /* */ }
@@ -238,24 +238,24 @@ export async function card(ctx, code) {
     const cancel = $('[data-cancel]'); if (cancel) cancel.addEventListener('click', () => { editing = null; drawPanel(); });
     ctx.main.querySelectorAll('[data-edit-f]').forEach((f) => f.addEventListener('submit', async (e) => {
       e.preventDefault(); const ta = f.querySelector('textarea'); editText = ta.value;
-      if (!editText.trim()) { toast(tt('Пустой текст сохранить нельзя.', 'An empty text can’t be saved.')); return; }
-      try { await api('/api/stories/' + f.dataset.editF, { method: 'PATCH', body: { text: editText } }); editing = null; toast(tt('Сохранено', 'Saved')); await reload(); }
-      catch (x) { toast(`${errorText(x)} ${tt('Текст на месте — можно повторить.', 'Your text is kept — you can retry.')}`); }
+      if (!editText.trim()) { actNote(tt('Пустой текст сохранить нельзя.', 'An empty text can’t be saved.')); return; }
+      try { await api('/api/stories/' + f.dataset.editF, { method: 'PATCH', body: { text: editText } }); editing = null; actNote(tt('Сохранено', 'Saved')); await reload(); }
+      catch (x) { actNote(`${errorText(x)} ${tt('Текст на месте — можно повторить.', 'Your text is kept — you can retry.')}`, { error: true }); }
     }));
     ctx.main.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
       if (!confirm(tt('Удалить? Этот текст больше не увидят читатели.', 'Delete? Readers will no longer see this text.'))) return;
       try {
-        await api('/api/stories/' + b.dataset.del, { method: 'DELETE' }); toast(tt('Удалено', 'Deleted'));
+        await api('/api/stories/' + b.dataset.del, { method: 'DELETE' }); actNote(tt('Удалено', 'Deleted'));
         await load().catch(() => {});
         if (!d || (!d.stories.length && !d.ownHidden.length && !authorOne() && !d.isCardAuthor)) { ctx.navigate('/stories'); return; }
         drawPanel();
-      } catch (x) { toast(errorText(x)); }
+      } catch (x) { actNote(errorText(x), { error: true }); }
     }));
     ctx.main.querySelectorAll('[data-report]').forEach((b) => b.addEventListener('click', async () => {
       const reason = prompt(tt('Что не так с этой историей? (по желанию)', 'What is wrong with this story? (optional)'), '');
       if (reason === null) return;
-      try { const r = await api(`/api/stories/${b.dataset.report}/complaints`, { method: 'POST', body: { reason } }); toast(r.repeated ? tt('Вы уже сообщили об этой истории', 'You have already reported this story') : tt('Спасибо, кураторы посмотрят', 'Thank you, curators will take a look')); }
-      catch (x) { toast(errorText(x)); }
+      try { const r = await api(`/api/stories/${b.dataset.report}/complaints`, { method: 'POST', body: { reason } }); actNote(r.repeated ? tt('Вы уже сообщили об этой истории', 'You have already reported this story') : tt('Спасибо, кураторы посмотрят', 'Thank you, curators will take a look')); }
+      catch (x) { actNote(errorText(x), { error: true }); }
     }));
   };
   const wire = () => {
@@ -287,7 +287,7 @@ export async function mountCreation(host, workId) {
     const ta = host.querySelector('#st-w'); if (ta) ta.addEventListener('input', () => { text = ta.value; });
     const go = async (t) => {
       busy = true; msg = ''; draw();
-      try { await api(`/api/artist/works/${workId}/story`, { method: 'PUT', body: { text: t } }); d = await api(`/api/artist/works/${workId}/story`); text = d.published ? (d.story ? d.story.text : '') : d.pending; toast(tt('Сохранено', 'Saved')); }
+      try { await api(`/api/artist/works/${workId}/story`, { method: 'PUT', body: { text: t } }); d = await api(`/api/artist/works/${workId}/story`); text = d.published ? (d.story ? d.story.text : '') : d.pending; actNote(tt('Сохранено', 'Saved')); }
       catch (x) { msg = `${errorText(x)} ${tt('Текст на месте — можно повторить.', 'Your text is kept — you can retry.')}`; }
       busy = false; draw();
     };

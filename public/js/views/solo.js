@@ -2,7 +2,7 @@
 // Выборы, замены и раскрытия карт здесь не увеличивают «Выбрали для разговора»: на сервер ничего не отправляется.
 // Очков, таймеров, рейтингов и автоматической оценки ответов нет — игрок отвечает про себя.
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, shareLink, storage, toast, errorText } from '../util.js';
+import { esc, tt, u, api, shareLink, storage, actNote, errorText } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import * as personal from '../personal.js';
@@ -13,6 +13,13 @@ export const SOLO_GAMES = [
   { key: 'eagle', path: '/group/solo/eagle', ru: 'Глаз-алмаз', en: 'Eagle Eye', dru: 'Рассмотри карту. Когда она скроется, ответь на вопрос и проверь свою наблюдательность.', den: 'Look at the card. When it disappears, answer the question and test how observant you are.' },
   { key: 'imagine', path: '/group/solo/imagine', ru: 'Придумай ассоциации', en: 'Find associations', dru: 'Найди на карте две детали, придумай к ним ассоциации и соедини по одной в новый образ.', den: 'Find two details on the card, come up with associations and combine one from each into a new image.' },
 ];
+// «Статистика» (12.12.2026): игра открыта — один счётчик на игру во вкладке (обновление страницы не считается заново).
+// Без выборов, текстов и карт; ошибка сети не мешает игре.
+export function soloStarted(game) {
+  const k = 'dc_solo_play_' + game; let id = null;
+  try { id = sessionStorage.getItem(k); if (!id) { id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); sessionStorage.setItem(k, id); } } catch { id = Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
+  api('/api/stats/solo', { method: 'POST', body: { game, play: id } }).catch(() => {});
+}
 const G = (k) => SOLO_GAMES.find((g) => g.key === k);
 const T = (g) => (lang === 'en' ? g.en : g.ru);
 const D = (g) => (lang === 'en' ? g.den : g.dru);
@@ -54,6 +61,7 @@ export async function connect(ctx) {
   loading(ctx.main);
   let cards; try { cards = await loadCards(ctx); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('connect');
   if (cards.length < 2) { ctx.main.innerHTML = frame(G('connect'), `<p class="empty">${esc(tt('Для игры нужно хотя бы две карты.', 'The game needs at least two cards.'))}</p>`); return; }
   const by = (c) => cards.find((x) => x.code === c);
   let st = restore('dc_solo_connect');
@@ -103,6 +111,7 @@ export async function eagle(ctx) {
   let cards; let bank;
   try { [cards, bank] = await Promise.all([loadCards(ctx), api('/api/eagle/bank')]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('eagle');
   cards = cards.filter((c) => Array.isArray(bank.items[c.code]) && bank.items[c.code].length);
   if (!cards.length) { ctx.main.innerHTML = frame(G('eagle'), `<p class="empty">${esc(tt('Заданий пока нет.', 'No tasks yet.'))}</p>`); return; }
   const by = (code) => cards.find((x) => x.code === code);
@@ -146,14 +155,14 @@ export async function eagle(ctx) {
     else if (e.target.closest('[data-sendopen]')) { st.sendOpen = true; draw(); const n = ctx.main.querySelector('#ename'); if (n) { n.focus({ preventScroll: true }); ctx.main.querySelector('#esend').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }
     else if (e.target.closest('[data-send]')) {
       const b = e.target.closest('[data-send]'); const nm = ctx.main.querySelector('#ename').value.trim();
-      if (!nm) { toast(tt('Напишите имя — его увидит друг.', 'Enter your name — your friend will see it.')); ctx.main.querySelector('#ename').focus(); return; }
+      if (!nm) { actNote(tt('Напишите имя — его увидит друг.', 'Enter your name — your friend will see it.')); ctx.main.querySelector('#ename').focus(); return; }
       storage.set('dc_live_name', nm);
       const tok = st.pendingTok || newToken(); st.pendingTok = tok; keep(EAGLE_KEY, st);
       const url = shareLink('/e/' + tok); b.disabled = true;
       // запрос уходит сразу, меню отправки открывается в том же нажатии
       const saved = api('/api/eagle/x', { method: 'POST', body: { token: tok, qid: st.qid, ver: st.ver, name: nm, answer: st.answer } });
       const sent = sendText(eagleInvite(url));
-      try { await saved; st.sent = tok; st.pendingTok = null; } catch (x) { toast(errorText(x)); }
+      try { await saved; st.sent = tok; st.pendingTok = null; } catch (x) { actNote(errorText(x), { error: true }); }
       await sent; b.disabled = false; draw();
     }
   });
@@ -162,7 +171,7 @@ export async function eagle(ctx) {
 /** Отправка текста: на телефоне — системное меню; на компьютере — копирование. */
 async function sendText(text) {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ text }); return true; } catch { return false; } }
-  try { await navigator.clipboard.writeText(text); toast(tt('Приглашение скопировано', 'Invitation copied')); } catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), text); }
+  try { await navigator.clipboard.writeText(text); actNote(tt('Приглашение скопировано', 'Invitation copied')); } catch { prompt(tt('Скопируйте приглашение:', 'Copy the invitation:'), text); }
   return true;
 }
 
@@ -210,7 +219,7 @@ export async function eagleX(ctx, token) {
     }
   };
   ctx.main.addEventListener('click', async (e) => {
-    if (e.target.closest('[data-remember]')) { local.phase = 'ask'; remember(local); try { await load(true); } catch (x) { toast(errorText(x)); return; } draw(); const t = ctx.main.querySelector('#eans'); if (t) t.focus(); }
+    if (e.target.closest('[data-remember]')) { local.phase = 'ask'; remember(local); try { await load(true); } catch (x) { actNote(errorText(x), { error: true }); return; } draw(); const t = ctx.main.querySelector('#eans'); if (t) t.focus(); }
     if (e.target.closest('[data-resend]')) sendText(eagleInvite(shareLink('/e/' + token)));
   });
   ctx.main.addEventListener('submit', async (e) => {
@@ -219,7 +228,7 @@ export async function eagleX(ctx, token) {
     if (!name || !answer) return;
     const b = ctx.main.querySelector('[data-check]'); b.disabled = true; storage.set('dc_live_name', name);
     try { d = await api(`/api/eagle/x/${encodeURIComponent(token)}/answer`, { method: 'POST', body: { name, answer } }); local.phase = 'result'; local.draft = ''; remember(local); draw(); window.scrollTo(0, 0); }
-    catch (x) { b.disabled = false; toast(errorText(x)); }
+    catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
   });
   zoomer(ctx, c ? [c] : []); draw();
 }
@@ -238,6 +247,7 @@ export async function imagine(ctx) {
   loading(ctx.main);
   let cards; try { cards = await loadCards(ctx); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
+  soloStarted('imagine');
   if (!cards.length) { ctx.main.innerHTML = frame(G('imagine'), `<p class="empty">${esc(tt('В галерее пока нет карт.', 'No cards yet.'))}</p>`); return; }
   const blank = (code) => ({ v: 3, code, roots: ['', ''], nodes: [], adding: null, pair: [null, null], stage: 'build', note: '', saved: '', ex: false });
   let st = restore('dc_solo_imagine');
@@ -382,7 +392,8 @@ export async function myImages(ctx) {
   const cur = open && list.find((x) => x.id === open);
   if (cur) {
     const c = by.get(cur.code);
-    ctx.main.innerHTML = `<div class="wrap page narrow stack"><a class="small" href="${u('/me/images')}">← ${esc(tt('Мои образы', 'My images'))}</a>
+    ctx.back = { href: u('/me/images'), label: tt('Мои образы', 'My images') };
+    ctx.main.innerHTML = `<div class="wrap page narrow stack">
       <p class="img-text">${esc(cur.text)}</p>
       <div class="imag-pair small-pair"><span>${esc(cur.words[0])}</span><b>+</b><span>${esc(cur.words[1])}</span></div>
       <div class="img-src"><button type="button" class="live-card-btn" data-zoom="${esc(c.code)}" aria-label="${esc(tt('Открыть исходную карту', 'Open the source card'))}"><img src="${esc(c.thumb)}" alt="" width="60"></button><span class="small muted">${esc(tt('Исходная карта', 'Source card'))}</span></div>
@@ -392,7 +403,8 @@ export async function myImages(ctx) {
     ctx.main.querySelector('[data-del]').onclick = async () => { if (!confirm(tt('Удалить образ?', 'Delete the image?'))) return; await personal.deleteImageNote(cur.id).catch(() => {}); ctx.navigate('/me/images', { replace: true }); };
     return;
   }
-  ctx.main.innerHTML = `<div class="wrap page narrow stack"><a class="small" href="${u('/me/collections')}">← ${esc(tt('Мои подборки', 'My collections'))}</a>
+  ctx.back = { href: u('/me/collections'), label: tt('Мои подборки', 'My collections') };
+  ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <h1 style="margin:0">${esc(tt('Мои образы', 'My images'))}</h1>
     ${s.server ? '' : `<p class="vb-note">${esc(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see them on other devices.'))}</p>`}
     ${list.length ? `<div class="list">${list.map((x) => `<a class="item img-item" href="${u('/me/images?i=' + encodeURIComponent(x.id))}"><span class="body"><b class="img-text-s">${esc(x.text)}</b><span class="small">${esc(x.words[0])} + ${esc(x.words[1])}</span></span><span class="img-src-s"><img src="${esc(by.get(x.code).thumb)}" alt="" width="30"><span class="small muted">${esc(tt('Исходная карта', 'Source card'))}</span></span></a>`).join('')}</div>`

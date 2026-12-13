@@ -7,6 +7,7 @@ const db = require('./db');
 const { publicCard } = require('./cards');
 const live = require('./live'); // знаки пар — те же, что во встрече по телефонам
 const talk = require('./talk'); // единый счётчик «Выбрали для разговора»
+const stats = require('./stats'); // журнал действий без своей даты (начало и завершение игры)
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS group_rooms (
@@ -54,6 +55,8 @@ function save(r, patch) {
 }
 function setRoom(r, fields) {
   const keys = Object.keys(fields);
+  // «Статистика»: игра компанией началась — комната впервые вышла из ожидания (один раз на комнату).
+  if (r.status === 'lobby' && fields.status && fields.status !== 'lobby' && fields.status !== 'ended') stats.event('group_start', { ref: r.id, demo: !!r.is_demo });
   db.prepare(`UPDATE group_rooms SET ${keys.map((k) => `${k} = @${k}`).join(', ')}, updated_at = @u WHERE id = @id`).run({ ...fields, u: now(), id: r.id });
 }
 
@@ -348,7 +351,7 @@ function act(code, deviceId, action, body = {}, showDemo = false) {
       if (r.format === 'story') { const c = randomCard(showDemo, [], r); save(r, { cards: [c] }); return { ok: true, id: r.id }; }
       const x = newRound(r, showDemo); return x.error ? x : { ok: true, id: r.id };
     }
-    case 'end': { if (hostOnly()) return hostOnly(); setRoom(r, { status: 'ended' }); return { ok: true, id: r.id }; }
+    case 'end': { if (hostOnly()) return hostOnly(); if (r.status !== 'lobby') stats.event('group_end', { ref: r.id, demo: !!r.is_demo }); setRoom(r, { status: 'ended' }); return { ok: true, id: r.id }; }
     default: return { error: 'live_bad_state' };
   }
 }

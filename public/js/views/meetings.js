@@ -1,9 +1,10 @@
 // Встречи Dialogue Flow для посетителя: ближайшие встречи с фильтрами, страница даты, запись без аккаунта, отмена.
 import { ABOUT_FLOW } from '../content.js';
 import { lang } from '../i18n.js';
-import { esc, tt, u, api, errorText, fmtTz, toast, ruPlural, timeInCity, durationText, morph } from '../util.js';
+import { esc, tt, u, api, errorText, fmtTz, actNote, ruPlural, timeInCity, durationText, morph } from '../util.js';
 import { session, loading, failed, demoPill, ic, hasRole } from '../ui.js';
 import { ownerBlockHtml, wireOwnerBlock } from './site-feedback.js';
+import { meetingLauncher } from './live-panel.js';
 
 export const LANG_NAMES = { ru: ['Русский', 'Russian'], en: ['Английский', 'English'], zh: ['Китайский', 'Chinese'], th: ['Тайский', 'Thai'], de: ['Немецкий', 'German'], fr: ['Французский', 'French'], es: ['Испанский', 'Spanish'], it: ['Итальянский', 'Italian'], uk: ['Украинский', 'Ukrainian'], kk: ['Казахский', 'Kazakh'], other: ['Другой', 'Other'] };
 const CUR_SIGN = { RUB: '₽', USD: '$', EUR: '€', GBP: '£', INR: '₹', THB: 'THB', KZT: '₸', UAH: '₴', GEL: '₾', TRY: '₺', VND: '₫', JPY: '¥', CNY: '¥' };
@@ -299,10 +300,10 @@ export async function search(ctx, pathCountry, pathCity) {
         <button class="linkbtn danger" type="button" data-sub-off="${x.id}">${esc(tt('Отключить', 'Turn off'))}</button></li>`).join('')}</ul>
       <p class="small muted" style="margin:0">${esc(tt('Сообщим в колокольчике и push-уведомлением, если оно включено.', 'We will notify you in the bell and by push, if enabled.'))}</p></details>` : '';
     ctx.main.querySelectorAll('[data-sub-off]').forEach((b) => b.addEventListener('click', async () => {
-      try { await api(`/api/meeting-subs/${b.dataset.subOff}`, { method: 'DELETE' }); toast(tt('Подписка отключена', 'Alert turned off')); confirmText = ''; drawPanel(); await loadSubs(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/meeting-subs/${b.dataset.subOff}`, { method: 'DELETE' }); actNote(tt('Подписка отключена', 'Alert turned off')); confirmText = ''; drawPanel(); await loadSubs(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
     ctx.main.querySelectorAll('[data-sub-lang]').forEach((sl) => sl.addEventListener('change', async () => {
-      try { await api(`/api/meeting-subs/${sl.dataset.subLang}`, { method: 'PATCH', body: { language: sl.value } }); toast(tt('Подписка изменена', 'Alert updated')); await loadSubs(); } catch (x) { toast(errorText(x)); }
+      try { await api(`/api/meeting-subs/${sl.dataset.subLang}`, { method: 'PATCH', body: { language: sl.value } }); actNote(tt('Подписка изменена', 'Alert updated')); await loadSubs(); } catch (x) { actNote(errorText(x), { error: true }); }
     }));
   };
   const loadSubs = async () => { try { subs = (await api('/api/meeting-subs')).subs; } catch { subs = []; } if (ctx.alive()) drawSubs(); };
@@ -439,11 +440,14 @@ export async function datePage(ctx, id) {
   const feedbackOpen = d.past && d.status === 'active' && m.status !== 'removed' && Date.now() - Date.parse(d.startsAt) < 60 * 864e5;
   const feedbackOwner = d.past && !!session.user && (session.user.id === m.facilitatorId || hasRole('admin'));
   let fbItems = null;
+  ctx.back = isOnline(m) ? { href: u('/meetings?mode=online'), label: tt('Онлайн-встречи', 'Online meetings') }
+    : { href: u('/meetings/' + encodeURIComponent(m.country) + '/' + encodeURIComponent(m.city)), label: `${tt('Встречи', 'Meetings')}: ${m.city}` };
+  // «Начать встречу» (12.12.2026): только фасилитатору этой встречи, пока она опубликована; сервер проверяет то же.
+  const canLaunch = !!session.user && session.user.id === m.facilitatorId && hasRole('facilitator') && m.status === 'published' && d.status === 'active';
   const draw = () => {
     const map = mapLink(m);
     ctx.main.innerHTML = `<div class="wrap page"><div class="cols-2" style="align-items:start;gap:22px">
       <div class="stack">
-        ${isOnline(m) ? `<a class="small" href="${u('/meetings?mode=online')}">← ${esc(tt('Онлайн-встречи', 'Online meetings'))}</a>` : `<a class="small" href="${u('/meetings/' + encodeURIComponent(m.country) + '/' + encodeURIComponent(m.city))}">← ${esc(tt('Встречи', 'Meetings'))}: ${esc(m.city)}</a>`}
         <div class="page-head"><h1>${esc(m.title)} ${demoPill(m.isDemo)}</h1>${m.format === 'part' ? `<span class="ev-df">${esc(tt('В программе — Dialogue Flow', 'Dialogue Flow is part of the programme'))}</span>` : ''}</div>
         ${m.status === 'unpublished' ? `<div class="notice">${esc(tt('Встреча скрыта: участники видят «Встреча недоступна». Эту страницу видите только вы.', 'The meeting is hidden: participants see “The meeting is unavailable”. Only you can see this page.'))}</div>` : ''}
         ${m.status === 'removed' ? `<div class="notice red">${esc(tt('Встреча снята с публикации администратором.', 'The meeting was taken down by an administrator.'))}</div>` : ''}
@@ -458,6 +462,7 @@ export async function datePage(ctx, id) {
           <div><dt>${ic.user}<span>${esc(tt('Фасилитатор', 'Facilitator'))}</span></dt><dd>${esc(m.facilitator)}</dd></div>
           <div><dt>${ic.people}<span>${esc(tt('Места', 'Seats'))}</span></dt><dd class="${d.left ? '' : 'warn'}">${esc(seatsText(d.left))}</dd></div>
         </dl></div>
+        ${canLaunch ? '<div id="mlaunch"></div>' : ''}
         ${m.description ? `<div class="card-ui flat"><h3>${esc(tt('О встрече', 'About'))}</h3><p style="white-space:pre-wrap;margin:0">${esc(m.description)}</p></div>` : ''}
         ${feedbackOwner ? `<div id="sfown">${ownerBlockHtml(d.id, fbItems)}</div>` : ''}
         ${d.otherDates.length ? `<div><h3>${esc(tt('Другие даты этой встречи', 'Other dates of this meeting'))}</h3><div class="chips">${d.otherDates.map((o) => `<a class="chip" href="${u('/m/' + o.id)}">${esc(fmtTz(o.startsAt, isOnline(m) ? myTz() : m.timezone, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(seatsText(o.left))}</a>`).join('')}</div></div>` : ''}
@@ -465,6 +470,7 @@ export async function datePage(ctx, id) {
       <div class="card-ui" id="reg"></div></div></div>`;
     const reg = ctx.main.querySelector('#reg');
     const own = ctx.main.querySelector('#sfown'); if (own) wireOwnerBlock(own, d.id, m.title);
+    const ml = ctx.main.querySelector('#mlaunch'); if (ml) meetingLauncher(ml, ctx, d.id);
     if (done && done.pending) {
       reg.innerHTML = `<span class="pill">${ic.mail} ${esc(tt('Осталось подтвердить', 'One step left'))}</span><h2 style="margin:10px 0 6px">${esc(tt('Проверьте почту', 'Check your email'))}</h2>
         <p class="muted" style="margin:0">${esc(done.letter && done.letter.failed
@@ -525,8 +531,8 @@ export async function datePage(ctx, id) {
       try {
         done = await api(`/api/meetings/dates/${id}/register`, { method: 'POST', body: { name: f.name.value, email: f.email.value, contact: f.contact ? f.contact.value : '', lang } });
         sending = false;
-        if (done.pending) { draw(); toast(tt('Письмо отправлено', 'Email sent')); }
-        else { d.left = Math.max(0, d.left - 1); draw(); toast(tt('Вы записаны', 'You are registered')); }
+        if (done.pending) { draw(); actNote(tt('Письмо отправлено', 'Email sent')); }
+        else { d.left = Math.max(0, d.left - 1); draw(); actNote(tt('Вы записаны', 'You are registered')); }
       } catch (err) {
         sending = false;
         if (err.code === 'full') { state = 'full'; d.left = 0; draw(); return; }
@@ -599,7 +605,7 @@ export async function registration(ctx, token) {
       </div></div>`;
     const c = ctx.main.querySelector('#cancel');
     if (c) c.addEventListener('click', async () => {
-      try { await api(`/api/registrations/${token}/cancel`, { method: 'POST' }); x.status = 'cancelled'; draw(); toast(tt('Запись отменена', 'Registration cancelled')); } catch (e) { toast(errorText(e)); }
+      try { await api(`/api/registrations/${token}/cancel`, { method: 'POST' }); x.status = 'cancelled'; draw(); actNote(tt('Запись отменена', 'Registration cancelled')); } catch (e) { actNote(errorText(e), { error: true }); }
     });
   };
   draw();
@@ -611,7 +617,7 @@ export async function confirmRegistration(ctx, token) {
   try {
     const x = await api('/api/registrations/confirm', { method: 'POST', body: { token } });
     if (!ctx.alive()) return;
-    toast(tt('Запись подтверждена', 'Registration confirmed'));
+    actNote(tt('Запись подтверждена', 'Registration confirmed'));
     ctx.navigate('/r/' + x.token, { replace: true });
   } catch (e) {
     if (!ctx.alive()) return;

@@ -1,5 +1,5 @@
-// 12.12.2026: пересланная личная ссылка обмена ведёт на форму ответа; «Запросить печатную колоду» в меню фасилитатора. Сервер на 3181 с ADMIN_PASSWORD=local-check-pass.
-const { chromium, devices } = require('playwright'); const B = 'http://localhost:3181'; const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
+// 12.12.2026: пересланная личная ссылка обмена ведёт на форму ответа; «Запросить печатную колоду» в меню (с 13.12.2026 — у всех, ведёт на /print-request). Сервер на 3181 с ADMIN_PASSWORD=local-check-pass.
+const { chromium, devices } = require('playwright'); const B = process.env.B || 'http://localhost:3181'; const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
 (async () => { const br = await chromium.launch(); const H = { Origin: B, 'Content-Type': 'application/json' };
   for (const [n, o] of [['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1363, height: 936 } }]]) {
     // личная ссылка, пересланная другому
@@ -29,15 +29,15 @@ const { chromium, devices } = require('playwright'); const B = 'http://localhost
     const email = `pf-${n}@example.org`; const r1 = await (await cf.request.post(B + '/api/auth/request', { headers: H, data: { email } })).json();
     const v = await (await cf.request.post(B + '/api/auth/verify', { headers: H, data: { email, code: r1.demoCode, name: 'Фас ' + n } })).json();
     await pf.goto(B + '/'); await pf.click('[data-menu]'); await pf.waitForSelector('.panel');
-    ok(!/Запросить печатную колоду/.test(await pf.locator('.panel').innerText()), `${n}: без роли фасилитатора пункта нет`);
+    ok((await pf.locator('.panel a', { hasText: 'Запросить печатную колоду' }).count()) === 1, `${n}: без роли фасилитатора пункт тоже есть (общая заявка)`);
     const ad = await br.newContext(); await ad.request.post(B + '/api/auth/owner', { headers: H, data: { password: 'local-check-pass' } });
     await ad.request.post(B + `/api/admin/users/${v.user.id}/roles`, { headers: H, data: { role: 'facilitator', grant: true } }); await ad.close();
     await pf.goto(B + '/'); await pf.click('[data-menu]'); await pf.waitForSelector('.panel');
     const item = pf.locator('.panel a', { hasText: 'Запросить печатную колоду' });
-    ok(await item.count() === 1, `${n}: фасилитатору — «Запросить печатную колоду» в меню`);
+    ok(await item.count() === 1, `${n}: фасилитатору — «Запросить печатную колоду» в меню, один раз`);
     await item.click(); await pf.waitForSelector('#pf'); await pf.waitForTimeout(400);
-    const bb = await pf.locator('#print-h').boundingBox(); const vh = pf.viewportSize().height;
-    ok(/Заявка на печатные колоды/.test(await pf.locator('#print-h').innerText()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
+    const h1 = pf.locator('main h1').first(); const bb = await h1.boundingBox(); const vh = pf.viewportSize().height;
+    ok(/\/print-request/.test(pf.url()) && /Заявка на печатную колоду/.test(await h1.innerText()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
     await pf.screenshot({ path: `${__dirname}/print-${n}.png` });
     await cf.close();
   }

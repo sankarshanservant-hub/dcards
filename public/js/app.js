@@ -1,5 +1,5 @@
 import { lang, setLang } from './i18n.js';
-import { esc, tt, u, shareLink, api, BASE, toast, errorText, storage } from './util.js';
+import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
 import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route } from './ui.js';
 import * as pub from './views/public.js';
@@ -27,6 +27,7 @@ import * as ws from './views/workshops.js';
 import * as stv from './views/stories.js';
 import * as cst from './views/curator-stories.js';
 import * as sfb from './views/site-feedback.js';
+import * as prq from './views/print-request.js';
 import * as ag from './views/author-guide.js';
 import { inviteCurator } from './views/invite.js';
 
@@ -119,8 +120,10 @@ const routes = [
   [/^\/me\/notifications\/?$/, notif.settings],
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
   [/^\/print\/?$/, team.print],
+  [/^\/print-request\/?$/, prq.page],
+  [/^\/print-requests\/?$/, prq.staffPage],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
+  [/^\/admin\/(stats|users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
@@ -163,6 +166,7 @@ const PARENTS = [
   [/^\/artist\/guide/, '/artist/about', 'Для авторов', 'For authors'],
   [/^\/facilitator\/apply/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
   [/^\/facilitator\/with-app/, '/facilitator/about', 'Провести встречу', 'Host a meeting'],
+  [/^\/facilitator\/c\/\d/, '/facilitator/collections', 'Подборки для встреч', 'Selections for meetings'],
   [/^\/facilitator\/(changes|meetings)/, '/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
 ];
 // Панель «домик / Назад» живёт рядом с <main>, а не внутри (23.11.2026): страницы игр перерисовывают свою область целиком,
@@ -173,15 +177,19 @@ function addBackLink(path, ctx) {
   if (!ctx.alive() || path === '/' || document.body.classList.contains('live-mode') || main.querySelector('[data-back], [data-home], [data-local]')) return;
   // Единая стрелка «Назад» (26.11.2026): своя ссылка страницы «← …» наверху заменяется стандартной стрелкой без подписи
   // (подпись остаётся для экранного диктора) и ведёт туда же; при переходе внутри приложения — шаг назад по истории.
-  const ownEl = [...main.querySelectorAll('a, button')].slice(0, 4).find((x) => x.tagName === 'A' && x.textContent.trim().startsWith('←'));
-  const own = !!ownEl;
+  // 12.12.2026: страница может сама назвать, куда ведёт «Назад», — ctx.back = { href, label } (без текстовой ссылки
+  // «← …» на странице: при перерисовке своей области она появлялась снова рядом со стрелкой).
+  const decl = ctx.back && ctx.back.href ? ctx.back : null;
+  const ownEl = decl ? null : [...main.querySelectorAll('a, button')].slice(0, 4).find((x) => x.tagName === 'A' && x.textContent.trim().startsWith('←'));
   const par = PARENTS.find(([re]) => re.test(path));
   let back = '';
-  if (ownEl) {
-    const label = ownEl.textContent.trim().replace(/^←\s*/, '') || tt('Назад', 'Back');
-    back = `<a class="nav-ic" ${depth() > 0 ? 'data-back' : 'data-local'} href="${esc(ownEl.getAttribute('href'))}" aria-label="${esc(label)}">${ic.arrowLeft}</a>`;
-    const host = ownEl.parentElement; ownEl.remove();
-    if (host && host !== main && !host.textContent.trim() && !host.querySelector('img, button, input')) host.remove();
+  if (decl || ownEl) {
+    const label = decl ? decl.label || tt('Назад', 'Back') : ownEl.textContent.trim().replace(/^←\s*/, '') || tt('Назад', 'Back');
+    back = `<a class="nav-ic" ${depth() > 0 ? 'data-back' : 'data-local'} href="${esc(decl ? decl.href : ownEl.getAttribute('href'))}" aria-label="${esc(label)}">${ic.arrowLeft}</a>`;
+    if (ownEl) {
+      const host = ownEl.parentElement; ownEl.remove();
+      if (host && host !== main && !host.textContent.trim() && !host.querySelector('img, button, input')) host.remove();
+    }
   } else if (depth() > 0) back = `<a class="nav-ic" data-back href="${u(par ? par[1] : '/')}" aria-label="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a>`;
   else if (par) back = `<a class="nav-ic" data-local href="${u(par[1])}" aria-label="${esc(tt(par[2], par[3]))}">${ic.arrowLeft}</a>`;
   // «Назад» ведёт туда же, куда домик (на главную), — оставляем только «Назад» (22.11.2026)
@@ -221,7 +229,7 @@ async function render() {
   for (const [re, view] of routes) {
     const m = path.match(re);
     if (m) {
-      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
+      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (ctx.alive()) flushNote(); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
       return;
     }
   }
@@ -254,12 +262,12 @@ document.addEventListener('click', (e) => {
   const p = url.pathname.slice(BASE.length);
   if (p.startsWith('/api/') || p.startsWith('/media/')) return;
   e.preventDefault();
-  closeMenu();
+  closeMenu(); dropNote();
   if (url.pathname === location.pathname && url.search === location.search && url.hash) { location.hash = url.hash; return; }
   navigate(p + url.search + url.hash);
 });
 window.addEventListener('popstate', () => {
-  handleViewerPopState();
+  handleViewerPopState(); dropNote();
   if (location.pathname !== renderedPath || (viewSearch(location.search) !== viewSearch(renderedSearch) && SEARCH_DRIVEN.test(appPath()))) {
     const sy = history.state && history.state.scroll;
     render().then(() => { if (typeof sy === 'number') requestAnimationFrame(() => window.scrollTo(0, sy)); });
@@ -390,7 +398,7 @@ async function shareApp() {
   // без повторов названия: адрес и превью уже показывают «Dialogue Cards» (23.11.2026)
   const text = tt('Повод для интересного разговора', 'A reason for an interesting conversation');
   if (navigator.share) { try { await navigator.share({ text, url }); } catch { /* отмена */ } return; }
-  try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); }
+  try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка скопирована', 'Link copied')); }
   catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
 }
 function openMenu() {
@@ -407,9 +415,9 @@ function openMenu() {
     if (s.roles.includes('admin')) cabinets.push(mi('/admin', ic.shield, 'Кабинет администратора', 'Admin space', '', '', true, session.adminAttention ? String(session.adminAttention) : ''));
     if (hasRole('artist')) cabinets.push(mi('/artist', ic.brush, 'Кабинет автора', 'Author space'));
     if (hasRole('facilitator')) cabinets.push(mi('/facilitator', ic.qr, 'Кабинет фасилитатора', 'Facilitator space'));
-    // 12.12.2026: заявка на печатную колоду — и из меню профиля (раньше только из кабинета фасилитатора)
-    if (hasRole('facilitator')) cabinets.push(mi('/facilitator?print=1#print-box', ic.print, 'Запросить печатную колоду', 'Request a printed deck'));
     if (hasRole('curator')) cabinets.push(mi('/curator', ic.check, 'Кабинет куратора', 'Curator space'));
+    // ответственный за печатные колоды без кабинета куратора — вход в заявки здесь (у куратора — в его кабинете, у администратора — в своём)
+    else if (s.roles.includes('print')) cabinets.push(mi('/print-requests', ic.print, 'Заявки на печатные колоды', 'Printed deck requests'));
   }
   const demoRoles = [['guest', 'Участник', 'Participant'], ['artist', 'Автор', 'Author'], ['curator', 'Куратор', 'Curator'], ['facilitator', 'Фасилитатор', 'Facilitator']];
   el.innerHTML = `<div class="panel" aria-label="${esc(tt('Меню', 'Menu'))}">
@@ -423,6 +431,7 @@ function openMenu() {
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('/print-request?from=menu', ic.print, 'Запросить печатную колоду', 'Request a printed deck')}
     ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
@@ -451,8 +460,8 @@ function openMenu() {
     if (e.target === el || e.target.closest('[data-close]')) { closeMenu(); return; }
     const d = e.target.closest('[data-demo]');
     if (d) {
-      try { await api('/api/demo/login', { method: 'POST', body: { as: d.dataset.demo } }); await refreshSession(); closeMenu(); toast(tt('Вы вошли как: ', 'Signed in as: ') + session.user.publicName); navigate(homeFor()); }
-      catch (err) { toast(errorText(err)); }
+      try { await api('/api/demo/login', { method: 'POST', body: { as: d.dataset.demo } }); await refreshSession(); closeMenu(); actNote(tt('Вы вошли как: ', 'Signed in as: ') + session.user.publicName); navigate(homeFor()); }
+      catch (err) { actNote(errorText(err), { error: true }); }
     }
     if (e.target.closest('[data-share-app]')) { shareApp(); return; }
     if (e.target.closest('[data-install-app]')) { closeMenu(); openInstall(); return; }

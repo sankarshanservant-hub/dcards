@@ -1,5 +1,5 @@
 // Общие части интерфейса: сессия, значки, статусы, шаги, ленты, сетка карт, меню.
-import { esc, tt, u, api, toast } from './util.js';
+import { esc, tt, u, api, actNote } from './util.js';
 
 export const session = { user: null, config: {}, showDemo: false };
 export const hasRole = (...roles) => !!session.user && (session.user.roles.includes('admin') || roles.some((r) => session.user.roles.includes(r)));
@@ -55,6 +55,7 @@ export const ic = {
 export const ROLE_LABEL = {
   artist: () => tt('Автор', 'Author'), curator: () => tt('Куратор', 'Curator'),
   facilitator: () => tt('Фасилитатор', 'Facilitator'), admin: () => tt('Администратор', 'Administrator'),
+  print: () => tt('Печатные колоды', 'Printed decks'), // ответственный за печатные колоды (13.12.2026)
 };
 // Подпись ролей (26.11.2026): администратору — только «Администратор»; остальным — полученные роли; без ролей — «Участник».
 export const rolesText = (roles) => (roles && roles.includes('admin') ? ROLE_LABEL.admin() : roles && roles.length ? roles.filter((r) => ROLE_LABEL[r]).map((r) => ROLE_LABEL[r]()).join(' · ') : tt('Участник', 'Member'));
@@ -191,7 +192,7 @@ export function showQr(slug, title, url, qrSrc) {
   document.addEventListener('keydown', onKey);
   el.querySelector('.qr-close').addEventListener('click', close);
   el.querySelector('[data-copy]').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(url); toast(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
+    try { await navigator.clipboard.writeText(url); actNote(tt('Ссылка скопирована', 'Link copied')); } catch { prompt(tt('Скопируйте ссылку:', 'Copy the link:'), url); }
   });
   el.querySelector('.qr-close').focus();
 }

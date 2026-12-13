@@ -42,6 +42,15 @@ try { db.exec('ALTER TABLE live_sessions ADD COLUMN fac_device TEXT'); } catch {
 // Нечётная группа: 'fac' — фасилитатор участвует сам (как на встрече с колодой); 'third' — лишний собеседник третьим к одной из пар
 // (решение владельца 11.12.2026: оба варианта, выбирает ведущий; онлайн удобнее третий — ведущий свободен для комнат).
 try { db.exec("ALTER TABLE live_sessions ADD COLUMN odd_mode TEXT NOT NULL DEFAULT 'fac'"); } catch { /* уже есть */ }
+// Запись запуска (12.12.2026, для статистики): откуда начата встреча — из своей опубликованной встречи (from_meeting) или из подборки
+// (from_collection); id встречи и её даты; формат live|online — только если известен из встречи (из подборки — NULL). Время — created_at.
+{
+  const lc = db.prepare('PRAGMA table_info(live_sessions)').all().map((c) => c.name);
+  if (!lc.includes('launch_via')) db.exec('ALTER TABLE live_sessions ADD COLUMN launch_via TEXT');
+  if (!lc.includes('meeting_id')) db.exec('ALTER TABLE live_sessions ADD COLUMN meeting_id INTEGER');
+  if (!lc.includes('meeting_date_id')) db.exec('ALTER TABLE live_sessions ADD COLUMN meeting_date_id INTEGER');
+  if (!lc.includes('format')) db.exec('ALTER TABLE live_sessions ADD COLUMN format TEXT');
+}
 const now = () => new Date().toISOString();
 const ACTIVE = "status != 'ended'";
 const MAX_MEMBERS = 60;
@@ -113,16 +122,21 @@ function settle(s) {
 function roleMap(s) { return new Map(S.roles.all(s.id, s.round).map((r) => [r.member_id, r.role])); }
 
 // ---------- фасилитатор ----------
-function start(collectionId, user) {
+/** Начать встречу по подборке. meeting — своя опубликованная встреча ({ id, dateId, mode }) или null (запуск из подборки:
+ *  публичная встреча не создаётся, формат неизвестен). Идущая встреча по этой подборке — открывается она же, без новой записи. */
+function start(collectionId, user, meeting = null) {
   const ex = S.activeFor.get(collectionId);
   if (ex) return { ok: true, id: ex.id, existing: true };
   const col = db.prepare('SELECT * FROM collections WHERE id = ?').get(collectionId);
   if (!col) return { error: 'not_found' };
-  const info = db.prepare('INSERT INTO live_sessions (collection_id, facilitator_id, is_demo) VALUES (?, ?, ?)').run(collectionId, user.id, user.is_demo || col.is_demo ? 1 : 0);
+  const format = meeting ? (meeting.mode === 'online' ? 'online' : 'live') : null;
+  const info = db.prepare('INSERT INTO live_sessions (collection_id, facilitator_id, is_demo, launch_via, meeting_id, meeting_date_id, format) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(collectionId, user.id, user.is_demo || col.is_demo ? 1 : 0, meeting ? 'from_meeting' : 'from_collection', meeting ? meeting.id : null, meeting ? meeting.dateId : null, format);
   return { ok: true, id: Number(info.lastInsertRowid) };
 }
 const forFacilitator = (id, user, isAdmin) => { const s = settle(S.session.get(id)); if (!s || (!isAdmin && s.facilitator_id !== user.id)) return null; return s; };
 
+const meetingInfo = (s) => { const m = db.prepare('SELECT title FROM meetings WHERE id = ?').get(s.meeting_id); return m ? { title: m.title, dateId: s.meeting_date_id, format: s.format } : null; };
 /** Полное состояние для пульта фасилитатора: участники, роли, пары с именами. */
 function panel(s) {
   const members = S.members.all(s.id);
@@ -132,6 +146,7 @@ function panel(s) {
   const col = db.prepare('SELECT slug, title FROM collections WHERE id = ?').get(s.collection_id);
   return {
     id: s.id, slug: col.slug, title: col.title, status: s.status, round: s.round, roundMinutes: s.round_minutes,
+    meeting: s.meeting_id ? meetingInfo(s) : null, launchVia: s.launch_via || null,
     talkEndsAt: s.talk_ends_at, recallAt: s.recall_at, oddMode: s.odd_mode === 'third' ? 'third' : 'fac', serverNow: now(), createdAt: s.created_at, endedAt: s.ended_at, isDemo: !!s.is_demo, version: version(s.id),
     members: members.filter((m) => !m.is_facilitator).map((m) => ({ id: m.id, name: m.name, role: roles.get(m.id) || null, joinedAt: m.joined_at })),
     facRole: (() => { const f = members.find((m) => m.is_facilitator); return f ? roles.get(f.id) || null : null; })(),

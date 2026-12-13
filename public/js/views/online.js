@@ -2,7 +2,7 @@
 // остальные заходят со своих телефонов. Разговор — в любом созвоне или переписке; очков и победителей нет.
 // Комната, вход и обновления — те же, что у игр компанией (/api/group, /g/<код>); экраны игр — здесь.
 import { lang } from '../i18n.js';
-import { morph, listen, esc, tt, u, shareLink, api, errorText, toast, visitorId, storage } from '../util.js';
+import { morph, listen, esc, tt, u, shareLink, api, errorText, actNote, visitorId, storage } from '../util.js';
 import { ic, loading, failed } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { subscribe } from '../live-common.js';
@@ -66,7 +66,7 @@ export function wireOffer(root, s, navigate, hide, undo) {
   root.querySelectorAll('[data-offer-join]').forEach((b) => b.onclick = async () => {
     b.disabled = true;
     try { await api(`/api/group/${b.dataset.offerJoin}/join`, { method: 'POST', body: { deviceId: visitorId(), name: (s.me && s.me.name) || storage.get('dc_live_name') || '' } }); navigate('/g/' + b.dataset.offerJoin); }
-    catch (x) { b.disabled = false; toast(errorText(x)); }
+    catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); }
   });
   root.querySelectorAll('[data-offer-no]').forEach((b) => b.onclick = () => { if (code) setDeclined(code, true); hide(); });
 }
@@ -117,7 +117,7 @@ export async function choose(ctx) {
     const src = ctx.main.querySelector('#osrc'); const col = src && src.value ? cols.find((c) => String(c.id) === src.value) : null;
     try {
       const r = await api('/api/group', { method: 'POST', body: { format: picked.key, deviceId: visitorId(), name: n, codes: col ? col.codes : undefined, from: from || undefined } });
-      if (from && r.offerError) toast(errorText({ code: r.offerError }));
+      if (from && r.offerError) actNote(errorText({ code: r.offerError }));
       ctx.navigate('/g/' + r.code);
     } catch (x) { b.disabled = false; ctx.main.querySelector('#oerr').textContent = errorText(x); }
   });
@@ -150,7 +150,7 @@ export async function room(ctx, code, first) {
   const act = async (action, body = {}) => {
     ui.busy = true; draw();
     let okk = true;
-    try { await api(`/api/group/${s.code}/act`, { method: 'POST', body: { deviceId: dev, action, ...body } }); } catch (x) { okk = false; toast(errorText(x)); }
+    try { await api(`/api/group/${s.code}/act`, { method: 'POST', body: { deviceId: dev, action, ...body } }); } catch (x) { okk = false; actNote(errorText(x), { error: true }); }
     ui.busy = false; await refresh(); return okk;
   };
   const dis = () => (ui.busy ? 'disabled' : '');
@@ -359,12 +359,12 @@ export async function room(ctx, code, first) {
     root.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => { const c = cards.get(b.dataset.zoom); if (c) openViewer({ cards: [c], index: 0, mode: 'admin', simple: true }); });
     root.querySelectorAll('[data-form]').forEach((f) => listen(f, 'submit', async (e) => {
       e.preventDefault(); const kind = f.dataset.form; const t = f.querySelector('textarea'); const text = (t ? t.value : '').trim();
-      if (!text) { toast(kind === 'gift' ? tt('Напишите вопрос к карте.', 'Write a question for the card.') : kind === 'pick' ? tt('Напишите одной строкой, почему эта карта.', 'Write in one line why this card.') : tt('Напишите ответ.', 'Write your answer.')); if (t) t.focus(); return; }
+      if (!text) { actNote(kind === 'gift' ? tt('Напишите вопрос к карте.', 'Write a question for the card.') : kind === 'pick' ? tt('Напишите одной строкой, почему эта карта.', 'Write in one line why this card.') : tt('Напишите ответ.', 'Write your answer.')); if (t) t.focus(); return; }
       const map = { write: ['write', {}], pick: ['pick', { code: ui.sel.p }], add: ['add', { code: ui.sel.c }], gift: ['pick', { code: ui.sel.g }], answer: ['answer', {}], eagle: ['answer', {}] };
       const [action, extra] = map[kind];
       if (await act(action, { ...extra, text })) { const k = t && t.dataset.draft; if (k) delete ui.draft[k]; ui.edit = {}; lastHtml = ''; draw(); }
     }));
-    const save = $('[data-save]'); if (save) save.onclick = async () => { save.disabled = true; try { const blob = await storyImage(s.story || []); await saveImage(blob, 'dialogue-cards-story.png'); } catch { toast(tt('Не получилось сделать картинку', 'Could not make the image')); } save.disabled = false; };
+    const save = $('[data-save]'); if (save) save.onclick = async () => { save.disabled = true; try { const blob = await storyImage(s.story || []); await saveImage(blob, 'dialogue-cards-story.png'); } catch { actNote(tt('Не получилось сделать картинку', 'Could not make the image')); } save.disabled = false; };
     const end = $('[data-end]'); if (end) end.onclick = () => { if (confirm(tt('Завершить игру для всех?', 'End the game for everyone?'))) act('end'); };
     const lv = $('[data-leave]'); if (lv) lv.onclick = async () => { try { await api(`/api/group/${s.code}/leave`, { method: 'POST', body: { deviceId: dev } }); } catch { /* */ } ctx.navigate('/group/online'); };
     const oj = $('#oj'); if (oj) listen(oj, 'submit', async (e) => {

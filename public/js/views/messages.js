@@ -1,7 +1,7 @@
 // Личная переписка с администрацией (28.11.2026): у каждого вошедшего — «Написать администрации», у администратора —
 // раздел «Сообщения» со всеми переписками. Хранение, вложения, прочитанность — общими механизмами чатов (комната dm-<id>).
 // Права — на сервере: переписку видит только сам участник и администраторы. Без тикетов, категорий и статусов.
-import { esc, tt, u, api, errorText, toast, fmtDate } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtDate } from '../util.js';
 import { session, needLogin, loading, failed, ic, rolesText } from '../ui.js';
 
 const when = (iso) => fmtDate(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -75,7 +75,7 @@ function thread(ctx, host, { room, load, adminView, intro = '', empty = '' }) {
       if (!confirm(tt('Удалить сообщение?', 'Delete the message?'))) return;
       b.disabled = true;
       try { await api(`/api/chats/${room}/messages/${b.dataset.del}`, { method: 'DELETE' }); }
-      catch (e) { b.disabled = false; toast(`${errorText(e)} ${tt('Сообщение не удалено — попробуйте ещё раз.', 'The message was not deleted — please try again.')}`); return; }
+      catch (e) { b.disabled = false; actNote(`${errorText(e)} ${tt('Сообщение не удалено — попробуйте ещё раз.', 'The message was not deleted — please try again.')}`, { error: true }); return; }
       try { await refresh(); } catch { d.messages = d.messages.map((m) => (String(m.id) === b.dataset.del ? { ...m, deleted: true } : m)); draw(); }
     }));
     $('#dmform').addEventListener('submit', async (e) => {
@@ -147,7 +147,7 @@ export async function adminList(ctx, el) {
     const box = el.querySelector('#dmpick'); box.hidden = false;
     box.innerHTML = `<label class="field">${esc(tt('Кому написать', 'Who to message'))}<input id="dmq" type="search" placeholder="${esc(tt('Имя или email', 'Name or email'))}" autocomplete="off"></label><div class="list" id="dmres"></div>`;
     let users = [];
-    try { users = (await api('/api/admin/users')).users; } catch (e) { toast(errorText(e)); return; }
+    try { users = (await api('/api/admin/users')).users; } catch (e) { actNote(errorText(e), { error: true }); return; }
     const q = box.querySelector('#dmq'); const res = box.querySelector('#dmres');
     const show = () => { const v = q.value.trim().toLowerCase(); const list = users.filter((x) => !v || [x.publicName, x.name, x.email].some((s) => String(s || '').toLowerCase().includes(v))).slice(0, 20);
       res.innerHTML = list.map((x) => `<a class="item" href="${u('/admin/messages/' + x.id)}"><span class="body"><b>${esc(x.publicName || x.name || x.email)}</b><span class="small muted">${esc(rolesText(x.roles))}</span></span></a>`).join('') || `<p class="small muted">${esc(tt('Никого не нашли', 'Nobody found'))}</p>`; };

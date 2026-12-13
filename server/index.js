@@ -43,6 +43,7 @@ if (config.demoMode) for (const u of auth.DEMO_USERS) auth.demoUser(u.key);
 
 const site = require('./site');
 const feedback = require('./feedback');
+const userDelete = require('./user-delete');
 const app = express();
 // Адрес клиента: nginx на этом же сервере (127.0.0.1) дописывает его в X-Forwarded-For; верим только ему,
 // иначе первый адрес списка мог бы прислать сам клиент. TRUST_PROXY — для другой схемы (например, контейнер за своим прокси).
@@ -89,7 +90,8 @@ const { MIN, HOUR, DAY } = limits;
 const who = (req) => (req.user ? 'u' + req.user.id : req.visitor || (req.body && typeof req.body.visitorId === 'string' && req.body.visitorId) || (req.body && typeof req.body.deviceId === 'string' && req.body.deviceId) || null);
 const Q = {
   exIpH: limits.win(HOUR, 30), exIpD: limits.win(DAY, 150), exWhoH: limits.win(HOUR, 20), exWhoD: limits.win(DAY, 100),     // обмены
-  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),                                                               // ответы на обмены
+  ansIpH: limits.win(HOUR, 60), ansIpD: limits.win(DAY, 300),
+  soloIpH: limits.win(HOUR, 120),                                                                                            // «Статистика»: начало одиночной игры                                                               // ответы на обмены
   // комнаты игр: по адресу — с запасом для встречи, где несколько компаний в одной сети и «продолжить компанией» — новая комната
   roomIpH: limits.win(HOUR, 40), roomIpD: limits.win(DAY, 120), roomWhoH: limits.win(HOUR, 10),
   chooseIp: limits.win(HOUR, 120), chooseWho: limits.win(HOUR, 60),                                                         // выбор карты
@@ -101,6 +103,8 @@ const Q = {
   // заявки на онлайн-занятия и подписки на встречи без входа: у браузера одна заявка и до 10 подписок, но новый браузер —
   // новый счёт, поэтому ещё и по адресу (с запасом для встречи, где все в одной сети)
   wsIpH: limits.win(HOUR, 20), wsIpD: limits.win(DAY, 60),
+  // заявки на печатные колоды (13.12.2026): гость — по адресу; всего — общий потолок в сутки
+  prIpH: limits.win(HOUR, 10), prIpD: limits.win(DAY, 30), prWhoH: limits.win(HOUR, 30), prAllD: limits.win(DAY, 1000),
   subIpH: limits.win(HOUR, 40), subIpD: limits.win(DAY, 150),
   placeIpM: limits.win(MIN, 60), placeIpH: limits.win(HOUR, 600), // подсказки городов при вводе (запрос на каждую букву)
   // изображения к работе (исходники автора, источник сходства) — по человеку
@@ -372,6 +376,9 @@ r.get('/api/meetings', (req, res) => res.json({ dates: meetings.upcoming({ count
 const msubs = require('./meeting-subs');
 // Предварительные заявки на онлайн-занятия (28.11.2026): без регистрации; повтор — та же заявка.
 const workshops = require('./workshops');
+const stats = require('./stats');
+// «Статистика»: одиночная игра открыта (на сервере у неё нет записи — только этот счётчик, без текстов и выборов)
+r.post('/api/stats/solo', limits.guard((req) => [[Q.soloIpH, req.ip]]), (req, res) => out(res, stats.soloStarted(req.user, req.visitor, req.body)));
 r.get('/api/workshops/mine', (req, res) => res.json({ request: workshops.mine(req.user, req.visitor) }));
 r.post('/api/workshops', workshopQuota, (req, res) => { if (!req.user && !req.visitor) return bad(res, 'bad_visitor'); out(res, workshops.submit(req.user, req.visitor, req.body || {}), 201); });
 // Отзывы о проекте и о прошедших встречах (12.12.2026): без регистрации, закрытые. С одного адреса — 10 в час и 40 в сутки,
@@ -870,12 +877,23 @@ const feedbackUpload = multer({
 });
 const liveDevice = (req, res) => { const v = (req.body && req.body.deviceId) || req.query.device; if (typeof v !== 'string' || !VISITOR_RE.test(v)) { bad(res, 'bad_visitor'); return null; } return v; };
 const liveDone = (res, r) => { if (r && r.ok && r.sessionId) live.touch(r.sessionId); out(res, r); };
+// Начать встречу (12.12.2026): из подборки — { collectionId } (публичная встреча не создаётся); из своей опубликованной встречи —
+// { collectionId, meetingDateId } (дата со страницы /m/<id>). Чужая подборка или встреча — not_found, как несуществующая.
+const posId = (v) => (Number.isSafeInteger(v) && v > 0 ? v : typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) ? Number(v) : null);
 r.post('/api/fac/live', fac, (req, res) => {
-  const cid = Number((req.body || {}).collectionId);
-  const col = db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
-  if (!col) return bad(res, 'not_found', 404);
-  if (!ownsCollection(req, cid)) return bad(res, 'forbidden', 403);
-  const x = live.start(cid, req.user);
+  const body = req.body || {};
+  const cid = posId(body.collectionId);
+  const col = cid && db.prepare('SELECT slug FROM collections WHERE id = ?').get(cid);
+  if (!col || !ownsCollection(req, cid)) return bad(res, 'not_found', 404);
+  let meeting = null;
+  if (body.meetingDateId != null) {
+    const did = posId(body.meetingDateId);
+    const m = did && db.prepare(`SELECT m.id, m.mode FROM meeting_dates d JOIN meetings m ON m.id = d.meeting_id
+      WHERE d.id = ? AND m.facilitator_id = ? AND m.status = 'published'`).get(did, req.user.id);
+    if (!m) return bad(res, 'not_found', 404);
+    meeting = { id: m.id, dateId: did, mode: m.mode };
+  }
+  const x = live.start(cid, req.user, meeting);
   if (x.ok && !x.existing) live.bus.emit('col' + col.slug); // открытые страницы QR узнают о новой встрече
   out(res, x, 201);
 });
@@ -1023,9 +1041,26 @@ r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community
 // Заявка на роль куратора (вошедший пользователь); решение — администратор.
 r.get('/api/curator/application', auth.requireUser, (req, res) => res.json({ isCurator: req.roles.includes('curator'), application: community.curatorApplication(req.user.id) }));
 r.post('/api/curator/application', auth.requireUser, (req, res) => { const r0 = community.submitCuratorApplication(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('curator', req.user.id)); out(res, r0, 201); });
-// Запрос фасилитатора на готовую печатную колоду: уходит команде проекта (виден администратору).
+// Предварительная заявка на печатную колоду (13.12.2026: общая страница /print-request — гость с email или вошедший любой роли).
+// Прежний адрес кабинета фасилитатора — тот же код.
 r.get('/api/fac/print-request', fac, (req, res) => res.json({ request: printRequests.mine(req.user.id) }));
 r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(req.user, req.body || {}), 201));
+r.get('/api/print-request', (req, res) => res.json(req.user
+  ? { request: printRequests.mine(req.user.id), contact: { email: req.user.email || null } }
+  : { request: printRequests.mineGuest(req.visitor), contact: null }));
+r.post('/api/print-request', (req, res) => {
+  const wait = limits.take(req.user ? [[Q.prWhoH, 'u' + req.user.id], [Q.prAllD, 'all']] : [[Q.prIpH, req.ip], [Q.prIpD, req.ip], [Q.prAllD, 'all']]);
+  if (wait) return limits.tooMany(res, wait);
+  out(res, req.user ? printRequests.save(req.user, req.body || {}) : printRequests.saveGuest(req.body || {}, req.visitor), 201);
+});
+// Список заявок — администратору и назначенному ответственному за печать (роль print); только чтение.
+const printStaff = auth.requireRole('print');
+r.get('/api/print-requests', printStaff, (req, res) => res.json({ requests: printRequests.list(demoScope(req)), canMark: req.roles.includes('admin') }));
+r.get('/api/print-requests/:id', printStaff, (req, res) => {
+  const id = /^[1-9]\d{0,15}$/.test(String(req.params.id)) ? Number(req.params.id) : 0;
+  const one = id && printRequests.one(id, demoScope(req));
+  return one ? res.json({ request: one }) : bad(res, 'not_found', 404);
+});
 r.post('/api/fac/application/submit', auth.requireUser, (req, res) => { const r0 = community.submitApplication(req.user); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id)); out(res, r0); });
 r.post('/api/fac/application/quiz', auth.requireUser, (req, res) => out(res, community.checkQuiz(req.user, (req.body || {}).answers)));
 r.post('/api/fac/application/manual', auth.requireUser, (req, res) => { const r0 = community.manualReview(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('facilitator', req.user.id, { manual: true })); out(res, r0); });
@@ -1129,6 +1164,11 @@ admin.post('/users/:id/roles', (req, res) => {
   const id = Number(req.params.id);
   if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return bad(res, 'not_found', 404);
   if (!auth.ROLES.includes(req.body.role)) return bad(res, 'bad_role');
+  // ответственный за печатные колоды видит контакты заявителей — только подтверждённому аккаунту (вошёл по коду на свой email)
+  if (req.body.grant && req.body.role === 'print') {
+    const t = db.prepare('SELECT email, last_login_at, is_demo FROM users WHERE id = ?').get(id);
+    if (!t.email || !t.last_login_at || t.is_demo) return bad(res, 'print_needs_confirmed');
+  }
   if (req.body.grant) auth.grant(id, req.body.role, req.user.id);
   else {
     if (req.body.role === 'admin' && id === req.user.id) return bad(res, 'cannot_revoke_own_admin');
@@ -1136,6 +1176,14 @@ admin.post('/users/:id/roles', (req, res) => {
   }
   res.json({ ok: true, roles: auth.rolesOf(id) });
 });
+// «Удалить тестовый аккаунт» (12.12.2026): предпросмотр и удаление одной транзакцией — server/user-delete.js.
+const userIdOf = (req) => (/^[1-9]\d{0,15}$/.test(String(req.params.id)) ? Number(req.params.id) : 0);
+admin.get('/users/:id/delete-preview', (req, res) => out(res, userDelete.preview(userIdOf(req), req.user)));
+admin.post('/users/:id/delete', (req, res) => {
+  if (req.user.is_demo) return bad(res, 'demo_readonly', 403);
+  out(res, userDelete.remove(userIdOf(req), req.user, req.body && req.body.confirmName));
+});
+admin.get('/user-deletions', (req, res) => res.json({ deletions: req.user.is_demo ? [] : userDelete.journal() }));
 admin.patch('/users/:id', (req, res) => {
   const id = Number(req.params.id);
   const email = req.body.email ? String(req.body.email).trim().toLowerCase() : null;
@@ -1215,6 +1263,8 @@ admin.post('/meetings/:id/restore', (req, res) => out(res, meetings.restoreByAdm
 admin.get('/comments', (req, res) => res.json({ comments: community.recentComments(demoScope(req)) }));
 admin.put('/criteria', (req, res) => out(res, works.setCriteria(req.body && req.body.criteria)));
 // Работы: очередь «Одобрено кураторами» (только рекомендации) и обзор всех решений; окончательное решение — администратор.
+// «Статистика» (12.12.2026): период целыми днями в поясе tz; «Требует внимания сейчас» — без периода.
+admin.get('/stats', (req, res) => out(res, stats.report({ from: req.query.from, to: req.query.to, tz: req.query.tz }, demoScope(req), req.user.id)));
 admin.get('/exchange-stats', (req, res) => res.json(exchanges.stats(Math.min(365, Math.max(1, Number(req.query.days) || 30)), demoScope(req))));
 admin.get('/works', (req, res) => res.json({ recommended: works.recommendedQueue(demoScope(req)), decisions: works.decisionsLog(demoScope(req)), criteria: works.criteriaList() }));
 admin.post('/works/:id/decide', (req, res) => {
@@ -1226,7 +1276,9 @@ admin.get('/outbox', (req, res) => res.json({ letters: db.prepare('SELECT id, to
 admin.post('/demo/seed', wrap(async (req, res) => { if (!config.demoMode) return bad(res, 'demo_disabled', 403); res.json(await demo.seed()); }));
 admin.post('/demo/clear', (req, res) => { if (!config.demoMode) return bad(res, 'demo_disabled', 403); res.json(demo.clear()); });
 
-admin.get('/cards', (req, res) => {
+// «Карты и статистика» и блок «Выбор карт» обзора (13.12.2026) — одна выборка: те же выборы (choices.totalSql, без тестовых и
+// отменённых), тот же учёт демо-данных. Порядок «по числу выборов» — byChoices (так же сортирует таблица).
+function adminCardRows(scope) {
   const rows = db.prepare(`
     SELECT k.*,
       ${choices.totalSql('k')} AS selections,
@@ -1235,12 +1287,21 @@ admin.get('/cards', (req, res) => {
       (SELECT COUNT(*) FROM card_offers o WHERE o.card_id = k.id AND o.is_test = 0) AS offers,
       (SELECT COUNT(*) FROM collection_cards cc WHERE cc.card_id = k.id) AS in_collections,
       (SELECT COUNT(*) FROM comments c WHERE c.card_id = k.id AND c.deleted_at IS NULL) AS comments
-    FROM cards k WHERE ${demoWhere(demoScope(req), 'k.is_demo')} ORDER BY k.number ASC`).all();
-  res.json({ cards: rows.map((x) => ({
+    FROM cards k WHERE ${demoWhere(scope, 'k.is_demo')} ORDER BY k.number ASC`).all();
+  return rows.map((x) => ({
     ...cards.publicCard(x, { withDetails: true }), status: x.status, source: x.source, removedAt: x.removed_at, removedBy: x.removed_by, purged: !!x.purged_at,
     selections: x.selections, colSelections: x.col_selections, testSelections: x.test_selections, offers: x.offers, inCollections: x.in_collections, comments: x.comments,
     printPermission: x.print_permission,
-  })) });
+  }));
+}
+const byChoices = (a, b) => b.selections - a.selections || a.number - b.number;
+admin.get('/cards', (req, res) => res.json({ cards: adminCardRows(demoScope(req)) }));
+// Обзор: до трёх карт с наибольшим числом выборов (накопительно, «за всё время»); карты без выборов в рейтинг не входят.
+admin.get('/top-cards', (req, res) => {
+  const all = adminCardRows(demoScope(req));
+  const top = all.filter((c) => c.selections > 0).sort(byChoices).slice(0, 3)
+    .map((c) => ({ code: c.code, number: c.number, author: c.author, thumb: c.thumb, selections: c.selections, status: c.status }));
+  res.json({ top, period: 'all_time', cards: all.length });
 });
 admin.post('/cards', upload.array('images', 20), wrap(async (req, res) => {
   const files = req.files || [];

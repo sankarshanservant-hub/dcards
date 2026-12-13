@@ -1,6 +1,6 @@
 // Инструмент встречи: подборка по QR/ссылке, без аккаунта. Выбор карты для обсуждения, раунды, случайная карта.
 import { t, lang } from '../i18n.js';
-import { esc, tt, api, errorText, storage, visitorId, toast } from '../util.js';
+import { esc, tt, api, errorText, storage, visitorId, actNote } from '../util.js';
 import { openViewer, refreshViewer, icons, notCountedText, demoSavedText } from '../viewer.js';
 import { tileHtml, loading, failed, diceButtonHtml, wireDice } from '../ui.js';
 import { MEMO } from '../content.js';
@@ -85,11 +85,11 @@ export async function collection(ctx, slug) {
       try {
         const r = await api(`/api/c/${slug}/select`, { method: 'POST', body: { visitorId: vid, code, round: st.round } });
         applyState(r);
-        toast(col.isDemo ? demoSavedText() : r.notCounted === 'own_card' ? notCountedText('own_card') : t('col.saved'));
+        actNote(col.isDemo ? demoSavedText() : r.notCounted === 'own_card' ? notCountedText('own_card') : t('col.saved'));
       } finally { redraw(); }
     },
     async cancel() {
-      try { applyState(await api(`/api/c/${slug}/unselect`, { method: 'POST', body: { visitorId: vid, round: st.round } })); toast(t('col.cancelled')); } finally { redraw(); }
+      try { applyState(await api(`/api/c/${slug}/unselect`, { method: 'POST', body: { visitorId: vid, round: st.round } })); actNote(t('col.cancelled')); } finally { redraw(); }
     },
   };
   const openAt = (i) => openViewer({ cards, index: i, mode: 'collection', collection: collectionApi, onClose: () => {} });
@@ -107,7 +107,7 @@ export async function collection(ctx, slug) {
     }
     if (asking && e.target.closest('[data-no]')) { asking = false; drawBar(); }
     if (asking && e.target.closest('[data-yes]')) {
-      asking = false; st.round = Math.min(st.round + 1, 20); storage.set(roundKey, String(st.round)); redraw(); toast(t('col.roundStarted', { n: st.round }));
+      asking = false; st.round = Math.min(st.round + 1, 20); storage.set(roundKey, String(st.round)); redraw(); actNote(t('col.roundStarted', { n: st.round }));
     }
   });
   redraw();
