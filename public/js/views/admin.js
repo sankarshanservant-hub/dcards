@@ -6,7 +6,7 @@ import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, roles
 import { prepareImage, recrop } from '../cropper.js';
 import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
-import { staffListHtml } from './print-request.js';
+import { staffListHtml, bindQuotes } from './print-request.js';
 
 // Разделы кабинета (28.11.2026, согласовано с владельцем; 13.12.2026 — «Обзор» стартовым, «Требует внимания» — его блок): Обзор
 // (обзор и подробная статистика за период), Карты, Участники, Встречи, Общение, Настройки. На компьютере — меню слева, на телефоне —
@@ -46,6 +46,7 @@ const guard = (ctx) => {
   if (!hasRole('admin') || !session.user.roles.includes('admin')) { noRole(ctx.main, ROLE_LABEL.admin()); return false; }
   return true;
 };
+let staffOpen = false; // «Ответственные» в «Печатных колодах» остаются раскрытыми после добавления и отзыва
 const shell = (ctx, cur, title, inner) => {
   ctx.main.innerHTML = `<div class="wrap page adm-page"><p class="eyebrow">${esc(tt('Кабинет администратора', 'Admin space'))}</p>
     <div class="adm-layout">${tabs(cur)}<div class="adm-main"><h1>${esc(title)}</h1><div id="sec">${inner}</div></div></div></div>`;
@@ -420,14 +421,37 @@ const SECTIONS = {
     sec.addEventListener('click', async (e) => { const b = e.target.closest('[data-ws]'); if (!b) return; b.disabled = true;
       try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); } });
   },
-  // Предварительные заявки на печатные колоды (13.12.2026: общая страница /print-request, гости и участники любой роли).
-  // Тот же список видит назначенный ответственный за печать (/print-requests) — общий компонент staffListHtml.
+  // Предварительные заявки на печатные колоды (общая страница /print-request). 15.12.2026: расчёт заказа (цена за колоду, доставка,
+  // «Опубликовать расчёт» → уведомление заявителю), статусы и суммы; «Ответственные» — назначение роли print по email
+  // подтверждённого аккаунта и отзыв. Тот же список (только чтение) видят ответственные на /print-requests — staffListHtml.
   async decks(ctx) {
-    const { requests } = await api('/api/print-requests'); if (!ctx.alive()) return;
-    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `<div class="row" style="margin:0 0 12px"><a class="btn light" href="${u('/print-request?from=admin')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>${staffListHtml(requests, { canMark: true })}
-      <p class="small muted" style="margin-top:14px">${esc(tt('Ответственный за печать видит этот же список в своём кабинете. Назначить: «Люди и роли» → человек → роль «Печатные колоды» (только аккаунту, который хотя бы раз вошёл по коду на свой email).', 'The person responsible for printing sees the same list in their space. To assign: “People & roles” → the person → the “Printed decks” role (only an account that has signed in with a code to its email at least once).'))}</p>`);
-    sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
-      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
+    const [{ requests }, { people }] = await Promise.all([api('/api/print-requests'), api('/api/admin/print-staff')]); if (!ctx.alive()) return;
+    const staffHtml = `<details class="card-ui flat pr-staff" ${staffOpen ? 'open' : ''}><summary><b>${esc(tt('Ответственные', 'Responsible people'))}</b> <span class="muted">${esc(people.length ? String(people.length) : tt('не назначены', 'none assigned'))}</span></summary>
+      <p class="small muted">${esc(tt('Видят заявки и контакты заявителей, ничего не меняют.', 'They see the requests and requesters’ contacts and change nothing.'))}</p>
+      ${people.length ? `<ul class="pr-staff-list">${people.map((x) => `<li data-staff="${x.id}"><span><b>${esc(x.name || '—')}</b> <span class="small muted">${esc(x.email)}</span></span>
+        <button class="btn light sm" type="button" data-revoke="${x.id}">${esc(tt('Отозвать', 'Revoke'))}</button></li>`).join('')}</ul>` : ''}
+      <form class="form pr-staff-add" id="pr-staff-add" novalidate><label class="field">${esc(tt('Добавить по email', 'Add by email'))}<input name="email" type="email" autocomplete="off" maxlength="200" required></label>
+        <p class="small err" id="pr-staff-err" role="alert" hidden></p>
+        <button class="btn light sm" type="submit">${esc(tt('Добавить', 'Add'))}</button></form>
+      <p class="small muted" style="margin:6px 0 0">${esc(tt('Только аккаунт, который хотя бы раз вошёл в приложение по коду на свою почту.', 'Only an account that has signed in to the app with a code to its email at least once.'))}</p></details>`;
+    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `<div class="row" style="margin:0 0 12px"><a class="btn light" href="${u('/print-request?from=admin')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>${staffHtml}${staffListHtml(requests, { canMark: true })}`);
+    bindQuotes(sec, ctx.rerender);
+    const reopen = () => { staffOpen = true; ctx.rerender(); };
+    sec.querySelector('.pr-staff').addEventListener('toggle', (e) => { staffOpen = e.target.open; });
+    const add = sec.querySelector('#pr-staff-add'); const aerr = sec.querySelector('#pr-staff-err');
+    add.addEventListener('submit', async (e) => {
+      e.preventDefault(); const b = add.querySelector('button'); if (b.disabled) return;
+      if (!add.email.value.trim()) { aerr.textContent = tt('Укажите email.', 'Enter an email.'); aerr.hidden = false; add.email.focus(); return; }
+      b.disabled = true; aerr.hidden = true;
+      try { await api('/api/admin/print-staff', { method: 'POST', body: { email: add.email.value } }); reopen(); }
+      catch (x) { b.disabled = false; aerr.textContent = errorText(x); aerr.hidden = false; add.email.focus(); }
+    });
+    sec.addEventListener('click', async (e) => {
+      const rv = e.target.closest('[data-revoke]');
+      if (rv) { rv.disabled = true; try { await api(`/api/admin/print-staff/${rv.dataset.revoke}/revoke`, { method: 'POST' }); reopen(); } catch (x) { rv.disabled = false; actNote(errorText(x), { error: true }); } return; }
+      const pd = e.target.closest('[data-pdone]'); if (!pd) return;
+      pd.disabled = true;
+      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { pd.disabled = false; actNote(errorText(x), { error: true }); } });
   },
   // Условия для авторов (25.11.2026): черновик → предпросмотр → публикация по явному решению администрации
   async terms(ctx) {

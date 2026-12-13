@@ -27,6 +27,8 @@
     { "file": "server/user-delete.js", "expr": "name", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" },
     { "file": "server/user-delete.js", "expr": "t", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" },
     { "file": "server/user-delete.js", "expr": "c", "reason": "имя таблицы/столбца из схемы самой базы (sqlite_master, PRAGMA foreign_key_list), не из запроса; id — через «?»" },
-    { "file": "server/print-requests.js", "expr": "names", "reason": "миграция заявок на колоды: список столбцов из PRAGMA table_info самой таблицы" }
+    { "file": "server/print-requests.js", "expr": "names", "reason": "миграция заявок на колоды: список столбцов из PRAGMA table_info самой таблицы" },
+    { "file": "server/print-requests.js", "expr": "c", "reason": "миграция заявок на колоды: имя столбца — константа в списке при запуске" },
+    { "file": "server/print-requests.js", "expr": "t", "reason": "миграция заявок на колоды: определение столбца — константа в списке при запуске" }
   ]
 }

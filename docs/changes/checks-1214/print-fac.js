@@ -1,4 +1,4 @@
-// Дополнение 13.12.2026, пп. 2 и 3: страница «Заявка на печатные колоды» по макету (шкала тиража, цены, степпер, входы, возврат)
+// Дополнение 13.12.2026, пп. 2 и 3 (15.12.2026 — заявка только после входа): страница «Заявка на печатные колоды» по макету (шкала тиража, цены, степпер, входы, возврат)
 // и кабинет фасилитатора по макету (два состояния: без пульта / идёт встреча; порядок, стили, переходы).
 // Запуск: B=http://localhost:38xx ADMIN_PASSWORD=<пароль владельца> DB=<DATA_DIR>/dcards.sqlite OUT=/папка/ node print-fac.js
 // Сервер — локальный, своя DATA_DIR (без SMTP_URL: код входа — в ответе). Почты — *@example.org. Сумму тиража задаёт прямо в
@@ -36,7 +36,8 @@ const setTotal = (n) => {
 
   // ---- шкала тиража: 0, 42, 50, 120 ----
   for (const kind of ['iphone', 'desktop']) {
-    const g = await ctxFor(br, kind);
+    // 15.12.2026: форма — только вошедшему; шкала, тексты и степпер проверяются у участника без заявки
+    const g = await ctxFor(br, kind); await emailLogin(g.c, `pf-gauge-${kind}@example.org`, 'Шкала');
     for (const [n, passed] of [[0, []], [42, [30]], [50, [30, 50]], [120, [30, 50, 100]]]) {
       setTotal(n);
       await g.p.goto(B + '/print-request'); await g.p.waitForSelector('.pr-gauge');
@@ -61,7 +62,7 @@ const setTotal = (n) => {
     const h1 = await g.p.locator('h1').innerHTML();
     ok(/Заявка на<br>печатные колоды/.test(h1) && await g.p.locator('h1').count() === 1, `${kind}: заголовок в две строки: «Заявка на» / «печатные колоды»`);
     const page = await g.p.locator('.pr-page').innerText();
-    ok(/Мы собираем предварительные заявки\. Сроки печати ещё не определены/.test(page), `${kind}: подзаголовок`);
+    ok(/Мы собираем предварительные заявки\. Сроки печати ещё не определены\./.test(page), `${kind}: подзаголовок`);
     ok(/Цена за одну колоду из 40 карт в твёрдой коробке\. Доставка оплачивается отдельно\./.test(page), `${kind}: строка о цене (40 карт, твёрдая коробка)`);
     ok(/Когда тираж будет готов к запуску/.test(page) && await css(g.p, '.pr-next', 'color') === 'rgb(255, 255, 255)', `${kind}: абзац о запуске — белым в тёмной теме`);
     const order = await g.p.evaluate(() => ['h1', '.pr-lead', '.pr-gauge', '.pr-price-note', '.pr-next', '#pf'].map((s) => document.querySelector(s).getBoundingClientRect().top));
@@ -85,15 +86,19 @@ const setTotal = (n) => {
   const pu = await emailLogin(printer, 'pf-printer@example.org', 'Ответственный');
   await admin.request.post(B + `/api/admin/users/${pu.id}/roles`, { headers: H, data: { role: 'print', grant: true } });
   for (const kind of ['iphone', 'desktop']) {
-    // гость из галереи
+    // гость из галереи (15.12.2026): вместо формы — вход по коду с возвратом к форме
     const g = await ctxFor(br, kind);
     await g.p.goto(B + '/library'); await g.p.waitForSelector('.gallery-end');
-    await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pf');
-    ok(/from=library/.test(g.p.url()), `${kind}: гость — форма из галереи`);
-    await g.p.fill('#pf [name=country]', 'Таиланд'); await g.p.fill('#pf [name=city]', `Гость-${kind}`); await g.p.fill('#pf [name=email]', `pf-guest-${kind}@example.org`);
+    await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pr-login');
+    ok(/from=library/.test(g.p.url()) && await g.p.locator('#pf').count() === 0, `${kind}: гость из галереи — тираж и «Войти и оставить заявку», формы нет`);
+    const next = new URL(await g.p.locator('#pr-login').getAttribute('href'), B).searchParams.get('next');
+    ok(next === '/print-request?from=library', `${kind}: вход вернёт на страницу заявки (${next})`);
+    await emailLogin(g.c, `pf-guest-${kind}@example.org`, 'Был гостем');
+    await g.p.goto(B + next); await g.p.waitForSelector('#pf');
+    await g.p.fill('#pf [name=country]', 'Таиланд'); await g.p.fill('#pf [name=city]', `Гость-${kind}`);
     await g.p.evaluate(() => { const f = document.querySelector('#pf'); const b = f.querySelector('[type=submit]'); f.requestSubmit(b); f.requestSubmit(b); });
-    await g.p.waitForSelector('.pr-done');
-    ok(/Заявка на печатную колоду принята/.test(await g.p.locator('.pr-done').innerText()), `${kind}: гость — заявка принята`);
+    await g.p.waitForSelector('.pr-state:not([hidden])');
+    ok(/Вы оставили заявку на 1 колоду/.test(await g.p.locator('.pr-state').innerText()), `${kind}: после входа — заявка принята`);
     await g.p.click('#backbar [data-back], #backbar [data-local]'); await g.p.waitForURL(/\/library/);
     ok(/\/library/.test(g.p.url()), `${kind}: возврат — в галерею`);
     await g.c.close();
@@ -106,10 +111,10 @@ const setTotal = (n) => {
     ok(ia >= 0 && items[ia + 1] === 'Запросить печатную колоду', `${kind}: в меню «Запросить печатную колоду» сразу после «Предложить иллюстрацию»`);
     await m.p.click('#sheet-menu .mi:has-text("Запросить печатную колоду")'); await m.p.waitForSelector('#pf');
     ok(/from=menu/.test(m.p.url()), `${kind}: участник — форма из меню`);
-    ok(/Как с вами свяжутся/.test(await m.p.locator('#pf-contact').innerText()) && await m.p.locator('#pf [name=email]').count() === 0, `${kind}: участнику контакт не спрашивают, сказано, как свяжутся`);
+    ok(await m.p.locator('#pf-contact').count() === 0 && await m.p.locator('#pf [name=email]').count() === 0, `${kind}: участнику контакт не спрашивают, блока «Как с вами свяжутся» нет`);
     await m.p.fill('#pf [name=country]', 'Россия'); await m.p.fill('#pf [name=city]', `Участник-${kind}`);
-    await m.p.click('#pf [type=submit]'); await m.p.waitForSelector('.pr-done');
-    ok(/Заявка на печатную колоду принята/.test(await m.p.locator('.pr-done').innerText()), `${kind}: участник — заявка принята`);
+    await m.p.click('#pf [type=submit]'); await m.p.waitForSelector('.pr-state:not([hidden])');
+    ok(/Вы оставили заявку на 1 колоду/.test(await m.p.locator('.pr-state').innerText()), `${kind}: участник — заявка принята`);
     await m.p.click('#backbar [data-back], #backbar [data-local]'); await m.p.waitForURL((u) => new URL(u).pathname === '/');
     ok(new URL(m.p.url()).pathname === '/', `${kind}: из меню — возврат на главную`);
     await m.c.close();
@@ -200,7 +205,7 @@ const setTotal = (n) => {
   if (!/Request for printed decks/.test(await e.p.locator('h1').innerText())) { await e.p.evaluate(() => { try { localStorage.setItem('dc_lang', 'en'); } catch { /* */ } }); await e.p.reload(); await e.p.waitForSelector('.pr-gauge'); }
   const en = await e.p.locator('.pr-page').innerText();
   ok(/Request for printed decks/.test(en) && !(await e.p.locator('h1 br').count()), 'EN: заголовок одной строкой без принудительного переноса');
-  ok(/Price per deck of 40 cards in a hard box\. Delivery is paid separately\./.test(en) && /30–49 decks/.test(en) && /Leave a request/.test(en), 'EN: тексты страницы на английском');
+  ok(/Price per deck of 40 cards in a hard box\. Delivery is paid separately\./.test(en) && /30–49 decks/.test(en) && /Sign in and leave a request/.test(en), 'EN: тексты страницы на английском');
   ok(!/[А-Яа-яЁё]/.test(en), 'EN: на странице нет русского текста');
   ok(!e.errs.length, `EN: без ошибок JS ${e.errs.join('; ')}`);
   await br.close();
