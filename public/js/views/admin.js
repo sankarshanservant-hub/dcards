@@ -1,6 +1,6 @@
 // Администрирование: обзор состояний, роли, заявки фасилитаторов, встречи (снятие), карты и статистика,
 // модерация обсуждений, критерии кураторов, журнал писем, демо-данные.
-import { esc, tt, u, api, errorText, actNote, fmtDate, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtDate, storage, ruPlural } from '../util.js';
 import { openViewer } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
 import { langName, whereText } from './meetings.js';
@@ -66,8 +66,8 @@ async function loadBlock(ctx, box, url, draw) {
   if (ctx.alive()) draw(box, d);
 }
 function drawTotals(box, o) {
-  box.innerHTML = `<a class="ov-total" href="${u('/admin/users')}"><b>${o.users ?? 0}</b><span>${esc(tt('участников зарегистрировано', 'registered members'))}</span></a>
-    <a class="ov-total" href="${u('/library')}"><b>${(o.cards && o.cards.published) || 0}</b><span>${esc(tt('карт в галерее', 'cards in the gallery'))}</span></a>`;
+  box.innerHTML = `<a class="ov-total" href="${u('/admin/users')}"><b>${o.users ?? 0}</b><span>${esc(tt('Зарегистрировано участников', 'Registered members'))}</span></a>
+    <a class="ov-total" href="${u('/library')}"><b>${(o.cards && o.cards.published) || 0}</b><span>${esc(tt('Карт в галерее', 'Cards in the gallery'))}</span></a>`;
 }
 function drawExchanges(box, x) {
   const p = x.personal.all;
@@ -77,10 +77,10 @@ function drawExchanges(box, x) {
   const row = (t0, v) => `<tr><td>${esc(t0)}</td><td><b>${esc(String(v))}</b></td></tr>`;
   const of = (v, d, ru, en) => (d ? tt(`${v} из ${d} ${ru}`, `${v} of ${d} ${en}`) + ` (${pctOf(v, d)})` : tt(`${v} из 0 ${ru} — —`, `${v} of 0 ${en} — —`));
   box.innerHTML = `<ol class="ov-steps">
-      ${step(p.created, 'создано приглашений', 'invitations created')}
-      ${step(p.sent, 'поделились или скопировали ссылку', 'shared or copied the link', share(p.sent, p.created, 'созданных', 'created'))}
-      ${step(p.opened, 'открыли получатели', 'opened by recipients', share(p.opened, p.sent, 'отправленных', 'sent'))}
-      ${step(p.answered, 'получили ответ', 'got an answer', p.opened ? tt(`ответили на ${p.answered} из ${p.opened} открытых · ${pctOf(p.answered, p.opened)}`, `answered ${p.answered} of ${p.opened} opened · ${pctOf(p.answered, p.opened)}`) : tt('из 0 открытых · —', 'of 0 opened · —'))}
+      ${step(p.created, 'Создано приглашений', 'Invitations created')}
+      ${step(p.sent, 'Поделились или скопировали ссылку', 'Shared or copied the link', share(p.sent, p.created, 'созданных', 'created'))}
+      ${step(p.opened, 'Открыли получатели', 'Opened by recipients', share(p.opened, p.sent, 'отправленных', 'sent'))}
+      ${step(p.answered, 'Получили ответ', 'Got an answer', p.opened ? tt(`ответили на ${p.answered} из ${p.opened} открытых · ${pctOf(p.answered, p.opened)}`, `answered ${p.answered} of ${p.opened} opened · ${pctOf(p.answered, p.opened)}`) : tt('из 0 открытых · —', 'of 0 opened · —'))}
     </ol>
     <p class="small" style="margin:0">${esc(tt(`Ответивших (уникальных): ${x.responders}; из них отправили свою карту: ${x.onwardAny}`, `Unique responders: ${x.responders}; of them sent their own card: ${x.onwardAny}`))}${x.responders ? ` (${pctOf(x.onwardAny, x.responders)})` : ''}</p>
     <details class="ov-more"><summary>${esc(tt('Подробнее', 'More'))}</summary>
@@ -102,7 +102,7 @@ function drawTop(box, d) {
   if (!d.top.length) { box.innerHTML = `<p style="margin:0">${esc(tt('Пока ни одну карту не выбрали.', 'No card has been chosen yet.'))}</p><p class="small" style="margin:0">${all}</p>`; return; }
   box.innerHTML = `<ol class="ov-top">${d.top.map((c) => `<li><img src="${esc(c.thumb)}" alt="" width="42" height="72" loading="lazy">
       <span class="body"><b>${esc(c.code)}</b>${c.author ? `<span class="small muted">${esc(c.author)}</span>` : ''}${c.status === 'removed' ? `<span class="small muted">${esc(tt('снята с публикации', 'taken down'))}</span>` : ''}</span>
-      <span class="ov-num"><b>${c.selections}</b><span class="small muted">${esc(tt('выборов', 'choices'))}</span></span></li>`).join('')}</ol>
+      <span class="ov-num"><b>${c.selections}</b><span class="small muted">${esc(tt(ruPlural(c.selections, 'выбор', 'выбора', 'выборов'), c.selections === 1 ? 'choice' : 'choices'))}</span></span></li>`).join('')}</ol>
     <p class="small" style="margin:0">${all}</p>`;
 }
 function drawAttention(box, a) {

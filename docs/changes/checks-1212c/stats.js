@@ -13,8 +13,9 @@ async function check(br, mobile, tag) {
   const o = await c.request.post(B + '/api/auth/owner', { headers: H, data: { password: PASS } });
   ok(o.ok(), `${tag}: вход владельца`);
   await p.goto(B + '/admin/stats'); await p.waitForSelector('.st-kpis');
+  // с 13.12.2026 первая группа — «Обзор», «Статистика» — её подпункт (п. 13 обновлённого аудита)
   const first = (await p.locator('.adm-gl').first().innerText()).trim();
-  ok(/^Статистика/.test(first), `${tag}: «Статистика» — первый пункт меню (${first})`);
+  ok(/^Обзор/.test(first) && await p.locator('.adm-subs.open a[aria-current="page"][href$="/admin/stats"]').count() === 1, `${tag}: «Статистика» — подпункт первой группы «Обзор» (${first.split('\n')[0]})`);
   ok(await p.locator('[data-p="today"][aria-pressed="true"]').count() === 1, `${tag}: по умолчанию «Сегодня»`);
   ok(/часовой пояс: Europe\/Moscow/.test(await p.locator('.st-period').innerText()), `${tag}: подпись часового пояса`);
   ok(await p.locator('.st-kpi').count() === 6, `${tag}: шесть показателей`);
