@@ -1,5 +1,5 @@
 // Фасилитатор: кабинет (подборки, встречи, записи), редактор подборки, редактор встречи, путь получения роли.
-import { esc, tt, u, api, errorText, actNote, fmtTz, fmtDate, ruPlural, enterTimeHint, durationText, storage } from '../util.js';
+import { esc, tt, u, api, errorText, actNote, fmtTz, fmtDate, enterTimeHint, durationText, storage } from '../util.js';
 import { renderBlocks } from '../guide-blocks.js';
 import { lang } from '../i18n.js';
 import { QUESTION_FORMATS } from '../content.js';
@@ -7,6 +7,7 @@ import { openViewer, icons } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timeline, stepsBar, ic, showQr, refreshSession } from '../ui.js';
 import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
 import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
+import { decksText } from './print-request.js';
 import { tzOffset, zonedToDate, addWeeksLocal } from '../tz.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
@@ -57,6 +58,8 @@ function occurrences(meetings) {
 }
 
 export async function cabinet(ctx) {
+  // прежние ссылки на заявку в кабинете (?print=1, уведомления до 13.12.2026) — на общую страницу заявки
+  if (ctx.query.get('print') === '1') { ctx.navigate('/print-request?from=facilitator', { replace: true }); return; }
   if (!session.user) return needLogin(ctx.main, tt('Кабинет фасилитатора.', 'Facilitator space.'));
   if (!hasRole('facilitator')) { ctx.navigate('/facilitator/apply', { replace: true }); return; }
   loading(ctx.main);
@@ -85,7 +88,7 @@ export async function cabinet(ctx) {
     ${questionsBox()}
     <section class="card-ui flat stack" id="print-box" aria-labelledby="print-h"></section>
   </div>`;
-  printBox(ctx, ctx.main.querySelector('#print-box'), pr.request, ctx.query.get('print') === '1');
+  printBox(ctx, ctx.main.querySelector('#print-box'), pr.request);
   wireQuestionsBox(ctx.main);
 }
 
@@ -115,62 +118,12 @@ function wireQuestionsBox(root) {
   }));
 }
 
-// ---------- предварительная заявка на печатные колоды (26.11.2026): колод пока нет, собираем спрос ----------
-const PRINT_INTRO = () => tt('Сейчас мы собираем предварительные заявки. Печатных колод пока нет, а сроки печати ещё не определены. Когда появится возможность заказать колоды, мы проверим возможность доставки в ваш город и свяжемся с вами в приложении.',
-  'We are currently collecting preliminary requests. There are no printed decks yet, and printing dates have not been set. When decks become available to order, we will check whether delivery to your city is possible and contact you in the app.');
-const decksText = (n) => (lang === 'en' ? `${n} ${n === 1 ? 'deck' : 'decks'}` : `${n} ${ruPlural(n, 'колода', 'колоды', 'колод')}`);
-function printBox(ctx, box, req, open) {
-  const contact = `<p class="small muted" style="margin:0">${esc(tt('Вопросы по заявке', 'Questions about the request'))} — <a href="${u('/me/messages')}">${esc(tt('написать администрации', 'contact the administration'))}</a></p>`;
-  const summary = (r) => `<div class="pr-sum"><b>${esc(tt('Ваша заявка', 'Your request'))}</b>
-      <span>${esc(decksText(r.count || 0))} · ${esc([r.city, r.country].filter(Boolean).join(', '))}</span>
-      ${r.comment ? `<span class="small muted">${esc(r.comment)}</span>` : ''}
-      <span class="small muted">${esc(tt('Отправлена', 'Sent'))} ${esc(fmtDate(r.createdAt, { day: 'numeric', month: 'long', year: 'numeric' }))} · ${esc(r.status === 'new' ? tt('предварительная заявка', 'preliminary request') : tt('обработана', 'processed'))}</span></div>`;
-  const closed = () => {
-    box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Нужна печатная колода?', 'Need a printed deck?'))}</h2>
-      ${req ? summary(req) : `<p class="small muted" style="margin:0">${esc(tt('Печатных колод пока нет. Можно оставить предварительную заявку.', 'There are no printed decks yet. You can leave a preliminary request.'))}</p>`}
-      <div class="row"><button class="btn light sm" type="button" id="print-open">${esc(req && req.status === 'new' ? tt('Изменить заявку', 'Edit the request') : tt('Оставить заявку', 'Leave a request'))}</button></div>
-      ${req ? contact : ''}`;
-    box.querySelector('#print-open').addEventListener('click', form);
-  };
-  const form = () => {
-    const cur = req && req.status === 'new' ? req : {};
-    box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Заявка на печатные колоды', 'Request for printed decks'))}</h2>
-      <p style="margin:0">${esc(PRINT_INTRO())}</p>
-      <form class="form" id="pf" novalidate>
-        <div class="field pr-count"><span id="pf-count-l">${esc(tt('Количество колод', 'Number of decks'))}</span>
-          <div class="stepper" role="group" aria-labelledby="pf-count-l"><button class="btn light" type="button" data-step="-1" aria-label="${esc(tt('Меньше', 'Fewer'))}">−</button>
-          <input name="count" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" required aria-labelledby="pf-count-l" value="${esc(cur.count != null ? String(cur.count) : '1')}">
-          <button class="btn light" type="button" data-step="1" aria-label="${esc(tt('Больше', 'More'))}">+</button></div></div>
-        <label class="field">${esc(tt('Страна доставки', 'Delivery country'))}<input name="country" required autocomplete="country-name" maxlength="100" value="${esc(cur.country || '')}"></label>
-        <label class="field">${esc(tt('Город доставки', 'Delivery city'))}<input name="city" required autocomplete="address-level2" maxlength="100" value="${esc(cur.city || '')}"></label>
-        <label class="field">${esc(tt('Комментарий', 'Comment'))} <span class="hint">${esc(tt('необязательно: пожелания и вопросы', 'optional: wishes and questions'))}</span><textarea name="comment" rows="3" maxlength="2000">${esc(cur.comment || '')}</textarea></label>
-        <p class="small err" id="pf-err" role="alert" hidden></p>
-        <div class="row"><button class="btn yellow" type="submit">${esc(tt('Оставить заявку', 'Leave a request'))}</button><button class="linkbtn" type="button" id="pc">${esc(tt('Отмена', 'Cancel'))}</button></div></form>`;
-    box.querySelector('#pc').onclick = closed;
-    const f = box.querySelector('#pf'); const err = box.querySelector('#pf-err');
-    // 11.12.2026: без автофокуса — на телефоне он сразу открывал цифровую клавиатуру на пол-экрана и закрывал заголовок заявки.
-    // Количество меняется кнопками «−»/«+»; клавиатура — только если человек сам нажал на число. Заголовок формы — в начале экрана.
-    const clamp = (v) => Math.min(10000, Math.max(1, Number.isFinite(v) ? Math.round(v) : 1));
-    f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { const v = parseInt(f.count.value, 10); f.count.value = String(clamp((Number.isFinite(v) ? v : 0) + Number(b.dataset.step))); }));
-    requestAnimationFrame(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-    f.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const n = f.count.value.trim(); const bad = (m, el) => { err.textContent = m; err.hidden = false; el.focus(); };
-      if (!/^\d+$/.test(n) || Number(n) < 1) return bad(tt('Укажите количество колод — целое число от 1.', 'Enter the number of decks — a whole number from 1.'), f.count);
-      if (!f.country.value.trim()) return bad(tt('Укажите страну доставки.', 'Enter the delivery country.'), f.country);
-      if (!f.city.value.trim()) return bad(tt('Укажите город доставки.', 'Enter the delivery city.'), f.city);
-      const btn = f.querySelector('[type=submit]'); btn.disabled = true; err.hidden = true;
-      try {
-        const r = await api('/api/fac/print-request', { method: 'POST', body: { count: Number(n), country: f.country.value, city: f.city.value, comment: f.comment.value } });
-        req = r.request;
-        box.innerHTML = `<div class="pr-done" role="status"><p><b>${esc(tt('Спасибо, ваша заявка принята!', 'Thank you, your request has been received!'))}</b></p>
-          <p>${esc(tt('Мы сообщим вам в этом приложении, когда появится возможность заказать печатные колоды, и уточним наличие доставки в ваш город.', 'We will let you know in this app when printed decks become available to order and will check delivery to your city.'))}</p>
-          <p>${esc(tt('Оставайтесь на связи!', 'Stay in touch!'))}</p></div>${summary(req)}<div class="row"><button class="btn light sm" type="button" id="print-open">${esc(tt('Изменить заявку', 'Edit the request'))}</button></div>${contact}`;
-        box.querySelector('#print-open').addEventListener('click', form);
-      } catch (x) { btn.disabled = false; err.textContent = errorText(x); err.hidden = false; }
-    });
-  };
-  if (open) form(); else closed();
+// ---------- предварительная заявка на печатные колоды: с 13.12.2026 — общая страница /print-request, здесь — сводка и вход ----------
+function printBox(ctx, box, req) {
+  box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Нужна печатная колода?', 'Need a printed deck?'))}</h2>
+    ${req ? `<p class="small" style="margin:0"><b>${esc(tt('Ваша заявка', 'Your request'))}:</b> ${esc(decksText(req.count || 0))} · ${esc([req.city, req.country].filter(Boolean).join(', '))} · ${esc(req.status === 'new' ? tt('предварительная заявка', 'preliminary request') : tt('обработана', 'processed'))}</p>`
+      : `<p class="small muted" style="margin:0">${esc(tt('Печатных колод пока нет. Можно оставить предварительную заявку.', 'There are no printed decks yet. You can leave a preliminary request.'))}</p>`}
+    <div class="row"><a class="btn light sm" href="${u('/print-request?from=facilitator')}">${ic.print} ${esc(req && req.status === 'new' ? tt('Изменить заявку', 'Edit the request') : tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>`;
 }
 
 // ---------- Мои встречи: предстоящие и прошедшие проведения ----------

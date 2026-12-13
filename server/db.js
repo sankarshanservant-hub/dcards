@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE TABLE IF NOT EXISTS user_roles (
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role       TEXT NOT NULL CHECK (role IN ('artist','curator','facilitator','admin')),
+  role       TEXT NOT NULL CHECK (role IN ('artist','curator','facilitator','admin','print')),
   granted_by INTEGER,
   granted_at TEXT NOT NULL DEFAULT ${NOW},
   PRIMARY KEY (user_id, role)
@@ -320,12 +320,24 @@ addColumn('meetings', 'currency', "TEXT NOT NULL DEFAULT ''"); // ISO 4217, на
 // Запросы фасилитаторов на готовую печатную колоду — для команды проекта.
 db.exec(`CREATE TABLE IF NOT EXISTS print_requests (
   id         INTEGER PRIMARY KEY,
-  user_id    INTEGER NOT NULL REFERENCES users(id),
+  user_id    INTEGER REFERENCES users(id),           -- пусто у гостевой заявки (13.12.2026)
   note       TEXT NOT NULL DEFAULT '',
   status     TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','done')),
   is_demo    INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 )`);
+// Роль «Ответственный за печатные колоды» (13.12.2026): старые базы — пересобрать user_roles с новым списком ролей.
+{
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'user_roles'").get();
+  if (row && !/'print'/.test(row.sql)) {
+    db.exec(`PRAGMA foreign_keys = OFF; BEGIN;
+      CREATE TABLE user_roles_new (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('artist','curator','facilitator','admin','print')), granted_by INTEGER,
+        granted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), PRIMARY KEY (user_id, role));
+      INSERT INTO user_roles_new (user_id, role, granted_by, granted_at) SELECT user_id, role, granted_by, granted_at FROM user_roles;
+      DROP TABLE user_roles; ALTER TABLE user_roles_new RENAME TO user_roles; COMMIT; PRAGMA foreign_keys = ON;`);
+  }
+}
 addColumn('chat_messages', 'work_id', 'INTEGER REFERENCES works(id)'); // вопрос куратора со ссылкой на работу
 // Старые базы: снять ограничение room IN ('curators','facilitators'), чтобы добавить общий чат (данные переносятся как есть).
 {
