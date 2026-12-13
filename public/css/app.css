@@ -2507,3 +2507,28 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .ann-body p { margin: .5em 0 0; line-height: 1.55; }
 .ann-one h1 { overflow-wrap: anywhere; }
 .ann-done { margin: 0; overflow-wrap: anywhere; }
+/* Заявка на печатные колоды (15.12.2026): блок состояния под заголовком, расчёт и ответственные в кабинете администратора */
+.pr-state { margin: 0 0 18px; padding: 16px 18px; border: 2px solid var(--accent); border-radius: var(--r); }
+.pr-state p { margin: 0 0 8px; }
+.pr-state p:last-child { margin-bottom: 0; }
+.pr-st-head { font-size: 1.1rem; }
+.pr-st-head:focus { outline: none; }
+.pr-st-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.pr-st-sum { margin: 4px 0 12px; }
+.pr-st-sum > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.pr-st-sum > div:first-child { border-top: 0; }
+.pr-st-sum dt, .pr-st-sum dd { margin: 0; }
+.pr-st-sum dd { font-weight: 800; white-space: nowrap; }
+.pr-st-sum > div:last-child dd { font-size: 1.1rem; }
+.pr-sums { display: block; margin-top: 2px; }
+.pr-quote { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin-top: 8px; }
+.pr-quote .field { margin: 0; flex: 1 1 140px; max-width: 200px; }
+.pr-quote .err { flex-basis: 100%; margin: 0; }
+.pr-staff { margin: 0 0 16px; }
+.pr-staff summary { cursor: pointer; }
+.pr-staff-list { list-style: none; margin: 8px 0; padding: 0; }
+.pr-staff-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.pr-staff-list li > span { min-width: 0; overflow-wrap: anywhere; }
+.pr-staff-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.pr-staff-add .field { margin: 0; flex: 1 1 220px; }
+.pr-staff-add .err { flex-basis: 100%; margin: 0; }
