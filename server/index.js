@@ -898,6 +898,7 @@ r.post('/api/fac/live', fac, (req, res) => {
   if (x.ok && !x.existing) live.bus.emit('col' + col.slug); // открытые страницы QR узнают о новой встрече
   out(res, x, 201);
 });
+r.get('/api/fac/live/active', fac, (req, res) => res.json({ session: live.activeOf(req.user.id) }));
 r.get('/api/fac/live', fac, (req, res) => res.json({ sessions: live.mine(req.user.id, req.has('admin')) }));
 const liveFac = (req, res) => { const s = live.forFacilitator(Number(req.params.id), req.user, req.has('admin')); if (!s) { bad(res, 'not_found', 404); return null; } return s; };
 r.get('/api/fac/live/:id', fac, (req, res) => { const s = liveFac(req, res); if (!s) return; const d = req.query.device; if (typeof d === 'string' && VISITOR_RE.test(d)) live.setFacDevice(s, d); res.json(live.panel(live.forFacilitator(s.id, req.user, true))); });
@@ -1049,6 +1050,8 @@ r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(
 r.get('/api/print-request', (req, res) => res.json(req.user
   ? { request: printRequests.mine(req.user.id), contact: { email: req.user.email || null } }
   : { request: printRequests.mineGuest(req.visitor), contact: null }));
+// Сумма колод в предварительных заявках (шкала тиража на странице заявки) — только число, всем.
+r.get('/api/print-request/total', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(printRequests.total()); });
 r.post('/api/print-request', (req, res) => {
   const wait = limits.take(req.user ? [[Q.prWhoH, 'u' + req.user.id], [Q.prAllD, 'all']] : [[Q.prIpH, req.ip], [Q.prIpD, req.ip], [Q.prAllD, 'all']]);
   if (wait) return limits.tooMany(res, wait);

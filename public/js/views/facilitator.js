@@ -7,7 +7,6 @@ import { openViewer, icons } from '../viewer.js';
 import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timeline, stepsBar, ic, showQr, refreshSession } from '../ui.js';
 import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
 import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
-import { decksText } from './print-request.js';
 import { tzOffset, zonedToDate, addWeeksLocal } from '../tz.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
@@ -57,6 +56,19 @@ function occurrences(meetings) {
   };
 }
 
+// «Сегодня, 18:30» / «вчера, 18:30» / «12 дек., 18:30» — время начала идущей встречи.
+function whenStarted(iso) {
+  const d = new Date(iso); const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 864e5);
+  const time = fmtDate(iso, { hour: '2-digit', minute: '2-digit' });
+  if (diff === 0) return tt(`сегодня, ${time}`, `today, ${time}`);
+  if (diff === 1) return tt(`вчера, ${time}`, `yesterday, ${time}`);
+  return `${fmtDate(iso, { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
+// Кабинет фасилитатора (13.12.2026, макет владельца; одинаковый порядок на телефоне и широком экране):
+// «Чат фасилитаторов» → «Мои встречи» (идущая встреча — «Вернуться в пульт») → «Подборки для встреч» → «Материалы для встречи»
+// → внизу ссылка «Изменения в коллекции». Без декоративных стрелок: нажимаема вся строка.
 export async function cabinet(ctx) {
   // прежние ссылки на заявку в кабинете (?print=1, уведомления до 13.12.2026) — на общую страницу заявки
   if (ctx.query.get('print') === '1') { ctx.navigate('/print-request?from=facilitator', { replace: true }); return; }
@@ -64,31 +76,33 @@ export async function cabinet(ctx) {
   if (!hasRole('facilitator')) { ctx.navigate('/facilitator/apply', { replace: true }); return; }
   loading(ctx.main);
   let cols; let mts;
-  let lv = { sessions: [] };
+  let act = { session: null };
   let chg = { changes: [], unreadRemoved: 0, unseen: 0 };
-  let pr = { request: null };
-  try { [cols, mts, lv, chg] = await Promise.all([api('/api/collections'), api('/api/fac/meetings'), api('/api/fac/live').catch(() => ({ sessions: [] })), api('/api/fac/changes').catch(() => ({ changes: [], unreadRemoved: 0, unseen: 0 }))]);
-    pr = await api('/api/fac/print-request').catch(() => ({ request: null })); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  try { [cols, mts, act, chg] = await Promise.all([api('/api/collections'), api('/api/fac/meetings'), api('/api/fac/live/active').catch(() => ({ session: null })), api('/api/fac/changes').catch(() => ({ changes: [], unreadRemoved: 0, unseen: 0 }))]); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   const occ = occurrences(mts.meetings);
-  const kpi = (href, n, label) => `<a class="kpi kpi-link" href="${u(href)}"><b>${n}</b><span>${esc(label)}</span></a>`;
-  ctx.main.innerHTML = `<div class="wrap page stack">
-    <div class="page-head"><h1>${esc(tt('Кабинет фасилитатора', 'Facilitator space'))}</h1><p class="sub">${esc(session.user.publicName)}</p></div>
-    ${lv.sessions.filter((x) => x.status !== 'ended').map((x) => `<a class="notice live-on" href="${u('/facilitator/live/' + x.id)}">${ic.people} <b>${esc(tt('Идёт встреча по телефонам', 'A phone meeting is on'))}: ${esc(x.title)}</b> · ${esc(tt(`участников: ${x.people}`, `participants: ${x.people}`))} · ${esc(tt('открыть пульт', 'open console'))} →</a>`).join('')}
-    <div class="row"><a class="btn yellow" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>
-      <a class="btn y-line" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a></div>
-    ${chg.unreadRemoved ? `<a class="notice red fac-removed" href="${u('/bell')}"><b>${esc(tt(`Карты удалены из коллекции: ${chg.unreadRemoved}`, `Cards removed from the collection: ${chg.unreadRemoved}`))}</b> · ${esc(tt('Пожалуйста, исключите их распечатанные версии из своих материалов', 'Please remove printed copies of them from your materials'))} →</a>` : ''}
-    <div class="row"><a class="btn light sm chat-btn" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a>
-      <a class="btn light sm fac-noprint" href="${u('/facilitator/with-app')}">${esc(tt('Встречи без печатной колоды', 'Meetings without a printed deck'))}</a></div>
-    <a class="fac-changes" href="${u('/facilitator/changes')}">${ic.cards}<span class="fc-t"><b>${esc(tt('Изменения в коллекции', 'Collection changes'))}</b><span class="small muted">${esc(tt('Новые и удалённые карты', 'New and removed cards'))}</span></span>${chg.unseen ? `<span class="fc-dot" aria-label="${esc(tt(`Непросмотренных: ${chg.unseen}`, `Unseen: ${chg.unseen}`))}">${chg.unseen > 99 ? '99+' : chg.unseen}</span>` : ''}<span aria-hidden="true">→</span></a>
-    <div class="kpis three">
-      ${kpi('/facilitator/collections', cols.collections.length, tt('Подборки для встреч', 'Selections for meetings'))}
-      ${kpi('/facilitator/meetings?when=upcoming', occ.upcoming.length, tt('Предстоящие встречи', 'Upcoming meetings'))}
-      ${kpi('/facilitator/meetings?when=past', occ.past.length, tt('Прошедшие встречи', 'Past meetings'))}</div>
-    ${questionsBox()}
-    <section class="card-ui flat stack" id="print-box" aria-labelledby="print-h"></section>
+  const live = act.session;
+  const row = (href, label, n, extra = '') => `<a class="fac-row" href="${u(href)}" ${extra}><span class="fr-t">${esc(label)}</span>${n != null ? `<span class="fr-n">${n}</span>` : ''}</a>`;
+  const create = `<a class="btn ${live ? 'y-line' : 'yellow'} wide fac-create" href="${u('/facilitator/m/new')}">${ic.plus} ${esc(tt('Создать встречу', 'Create a meeting'))}</a>`;
+  ctx.main.innerHTML = `<div class="wrap page fac-cab">
+    <h1>${esc(tt('Кабинет фасилитатора', 'Facilitator space'))}</h1>
+    <a class="btn light wide chat-btn fac-chat" href="${u('/team/facilitators')}">${ic.chat}<span>${esc(tt('Чат фасилитаторов', 'Facilitators’ chat'))}</span></a>
+    ${chg.unreadRemoved ? `<a class="notice red fac-removed" href="${u('/bell')}"><b>${esc(tt(`Карты удалены из коллекции: ${chg.unreadRemoved}`, `Cards removed from the collection: ${chg.unreadRemoved}`))}</b> · ${esc(tt('Пожалуйста, исключите их распечатанные версии из своих материалов', 'Please remove printed copies of them from your materials'))}</a>` : ''}
+    <section class="fac-sec" aria-labelledby="fs-meet"><h2 id="fs-meet">${esc(tt('Мои встречи', 'My meetings'))}</h2>
+      ${live ? `<div class="fac-live" data-live="${live.id}"><b>${esc(tt('Идёт встреча', 'A meeting is on'))}</b><span class="small muted">${esc(live.title)} · ${esc(whenStarted(live.startedAt))}</span></div>
+        <a class="btn yellow wide fac-back" href="${u('/facilitator/live/' + live.id)}">${esc(tt('Вернуться в пульт', 'Back to the console'))}</a>` : ''}
+      ${create}
+      ${row('/facilitator/meetings?when=upcoming', tt('Предстоящие', 'Upcoming'), occ.upcoming.length, 'data-k="upcoming"')}
+      ${row('/facilitator/meetings?when=past', tt('Прошедшие', 'Past'), occ.past.length, 'data-k="past"')}</section>
+    <section class="fac-sec" aria-labelledby="fs-col"><h2 id="fs-col">${esc(tt('Подборки для встреч', 'Selections for meetings'))}</h2>
+      <a class="btn y-line wide fac-newcol" href="${u('/facilitator/collections?new=1')}">${ic.plus} ${esc(tt('Создать подборку', 'Create a selection'))}</a>
+      ${cols.collections.map((c) => row('/facilitator/c/' + c.id, c.title, null, 'data-col')).join('')}</section>
+    <section class="fac-sec" aria-labelledby="fs-mat"><h2 id="fs-mat">${esc(tt('Материалы для встречи', 'Meeting materials'))}</h2>
+      ${questionsBox()}
+      ${row('/facilitator/with-app', tt('Как провести встречу без колоды', 'How to run a meeting without a deck'), null, 'data-k="noprint"')}
+      ${row('/print-request?from=facilitator', tt('Запросить печатную колоду', 'Request a printed deck'), null, 'data-k="print"')}</section>
+    <p class="fac-changes-l"><a href="${u('/facilitator/changes')}">${esc(tt('Изменения в коллекции', 'Collection changes'))}</a>${chg.unseen ? ` <span class="small muted">${esc(tt(`новых: ${chg.unseen > 99 ? '99+' : chg.unseen}`, `new: ${chg.unseen > 99 ? '99+' : chg.unseen}`))}</span>` : ''}</p>
   </div>`;
-  printBox(ctx, ctx.main.querySelector('#print-box'), pr.request);
   wireQuestionsBox(ctx.main);
 }
 
@@ -102,10 +116,10 @@ function questionsBox() {
   const bg = ['white', 'black'].includes(storage.get('dc_q_bg')) ? storage.get('dc_q_bg') : 'white';
   const q = QUESTIONS_PDF[bg];
   // Скачивание — общий помощник PDF (на iPhone в установленном приложении — меню «Поделиться» → «Сохранить в Файлы»).
-  return `<section class="card-ui flat stack fac-q" aria-labelledby="fq-h"><h2 id="fq-h" style="margin:0">${esc(tt('Вопросы для встречи', 'Questions for the meeting'))}</h2>
-      <div class="guide-view" role="group" aria-label="${esc(tt('Фон', 'Background'))}">
+  return `<details class="fac-q fac-row-d"><summary class="fac-row"><span class="fr-t">${esc(tt('Вопросы для встречи', 'Questions for the meeting'))}</span></summary>
+      <div class="fq-body stack"><div class="guide-view" role="group" aria-label="${esc(tt('Фон', 'Background'))}">
         <button type="button" data-qbg="white" aria-pressed="${bg === 'white'}">${esc(tt('Белый фон', 'White background'))}</button><button type="button" data-qbg="black" aria-pressed="${bg === 'black'}">${esc(tt('Чёрный фон', 'Black background'))}</button></div>
-      <div data-qdl-wrap>${qdl(q)}</div></section>`;
+      <div data-qdl-wrap>${qdl(q)}</div></div></details>`;
 }
 function wireQuestionsBox(root) {
   const box = root.querySelector('.fac-q'); if (!box) return;
@@ -116,14 +130,6 @@ function wireQuestionsBox(root) {
     box.querySelectorAll('[data-qbg]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.qbg === bg)));
     wrap.innerHTML = qdl(QUESTIONS_PDF[bg]); wirePdfDownloads(wrap); // помощник запоминает адрес — ссылку создаём заново
   }));
-}
-
-// ---------- предварительная заявка на печатные колоды: с 13.12.2026 — общая страница /print-request, здесь — сводка и вход ----------
-function printBox(ctx, box, req) {
-  box.innerHTML = `<h2 id="print-h" class="h3" style="margin:0">${esc(tt('Нужна печатная колода?', 'Need a printed deck?'))}</h2>
-    ${req ? `<p class="small" style="margin:0"><b>${esc(tt('Ваша заявка', 'Your request'))}:</b> ${esc(decksText(req.count || 0))} · ${esc([req.city, req.country].filter(Boolean).join(', '))} · ${esc(req.status === 'new' ? tt('предварительная заявка', 'preliminary request') : tt('обработана', 'processed'))}</p>`
-      : `<p class="small muted" style="margin:0">${esc(tt('Печатных колод пока нет. Можно оставить предварительную заявку.', 'There are no printed decks yet. You can leave a preliminary request.'))}</p>`}
-    <div class="row"><a class="btn light sm" href="${u('/print-request?from=facilitator')}">${ic.print} ${esc(req && req.status === 'new' ? tt('Изменить заявку', 'Edit the request') : tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>`;
 }
 
 // ---------- Мои встречи: предстоящие и прошедшие проведения ----------

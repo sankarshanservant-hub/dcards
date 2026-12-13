@@ -2438,3 +2438,56 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .dp-prev { width: min(260px, 70vw); aspect-ratio: 7 / 12; border-radius: 14px; overflow: hidden; background: var(--surface-3); border: 1px solid var(--border); }
 .dp-prev img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dp-form .form-error:empty { display: none; }
+/* Заявка на печатные колоды (13.12.2026, макет владельца): шкала тиража, цены, степпер в одну строку. */
+.pr-page h1 { margin-bottom: 10px; }
+.pr-lead { margin: 0 0 16px; color: var(--text-2); }
+.pr-gauge { padding: 18px 18px 8px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); }
+.pr-g-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 18px; flex-wrap: wrap; }
+.pr-g-n { font: 800 2.6rem/1 var(--font-head); color: var(--accent-text, var(--accent)); }
+.pr-g-head span { font-weight: 700; font-size: 1.05rem; }
+.pr-g-scale { position: relative; height: 46px; margin: 0 12px 10px 4px; }
+.pr-g-track { position: absolute; left: 0; right: 0; top: 9px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.pr-g-fill { height: 100%; background: var(--accent); border-radius: 3px; }
+.pr-g-mark { position: absolute; top: 0; width: 24px; height: 24px; margin-left: -12px; border-radius: 50%; box-sizing: border-box;
+  border: 2.5px solid var(--text-2); background: var(--surface-2); display: grid; place-items: center; }
+.pr-g-mark.on { background: var(--accent); border: 0; color: var(--on-accent); box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 5px var(--accent); }
+.pr-g-mark svg { width: 14px; height: 14px; }
+.pr-g-lbl { position: absolute; top: 30px; transform: translateX(-50%); font-size: .82rem; font-weight: 700; color: var(--text-2); }
+.pr-g-lbl.on { color: var(--accent-text, var(--accent)); }
+.pr-g-prices { margin: 0; }
+.pr-g-prices > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.pr-g-prices > div:first-child { border-top: 0; }
+.pr-g-prices dt { margin: 0; }
+.pr-g-prices dd { margin: 0; font-weight: 800; white-space: nowrap; }
+.pr-price-note { margin: 14px 0 8px; }
+.pr-next { margin: 0 0 18px; color: #fff; }
+[data-theme="light"] .pr-next { color: var(--text); }
+.pr-page .pr-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pr-page .pr-count .stepper { margin-top: 0; border: 1px solid var(--border); border-radius: 12px; padding: 2px; gap: 0; }
+.pr-page .pr-count .stepper .btn { border: 0; background: transparent; }
+.pr-page .pr-count .stepper input { width: 3.5em; border: 0; background: transparent; }
+.pr-submit { margin-top: 6px; }
+
+/* Кабинет фасилитатора (13.12.2026, макет): одна колонка и на телефоне, и на широком экране; строки без стрелок. */
+.fac-cab { max-width: 560px; display: grid; gap: 10px; }
+.fac-cab h1 { margin: 0 0 6px; }
+.fac-cab .fac-chat { justify-content: flex-start; }
+.fac-sec { display: grid; gap: 8px; margin-top: 16px; }
+.fac-sec h2 { margin: 0 0 4px; font-size: 1.2rem; }
+.fac-cab .btn.wide { justify-content: flex-start; min-height: 48px; }
+.fac-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 10px 16px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); color: var(--text); text-decoration: none; cursor: pointer; }
+.fac-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fac-row:active { background: var(--surface-3, var(--surface-2)); }
+@media (hover: hover) { .fac-row:hover { border-color: var(--accent); } }
+.fac-row .fr-t { min-width: 0; overflow-wrap: anywhere; }
+.fac-row .fr-n { font-variant-numeric: tabular-nums; flex: none; }
+.fac-row-d > summary { list-style: none; }
+.fac-row-d > summary::-webkit-details-marker { display: none; }
+.fac-row-d > summary::after { content: ''; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 4px 0 0; flex: none; opacity: .7; }
+.fac-row-d[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.fac-row-d .fq-body { padding: 12px 4px 4px; }
+.fac-live { display: grid; gap: 2px; }
+.fac-changes-l { margin: 18px 0 0; }
+.fac-changes-l a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+[data-theme="light"] .fac-changes-l a { color: var(--text); }

@@ -382,7 +382,7 @@ const SECTIONS = {
   // Тот же список видит назначенный ответственный за печать (/print-requests) — общий компонент staffListHtml.
   async decks(ctx) {
     const { requests } = await api('/api/print-requests'); if (!ctx.alive()) return;
-    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `${staffListHtml(requests, { canMark: true })}
+    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `<div class="row" style="margin:0 0 12px"><a class="btn light" href="${u('/print-request?from=admin')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>${staffListHtml(requests, { canMark: true })}
       <p class="small muted" style="margin-top:14px">${esc(tt('Ответственный за печать видит этот же список в своём кабинете. Назначить: «Люди и роли» → человек → роль «Печатные колоды» (только аккаунту, который хотя бы раз вошёл по коду на свой email).', 'The person responsible for printing sees the same list in their space. To assign: “People & roles” → the person → the “Printed decks” role (only an account that has signed in with a code to its email at least once).'))}</p>`);
     sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
       try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });

@@ -37,7 +37,7 @@ const { chromium, devices } = require('playwright'); const B = process.env.B || 
     ok(await item.count() === 1, `${n}: фасилитатору — «Запросить печатную колоду» в меню, один раз`);
     await item.click(); await pf.waitForSelector('#pf'); await pf.waitForTimeout(400);
     const h1 = pf.locator('main h1').first(); const bb = await h1.boundingBox(); const vh = pf.viewportSize().height;
-    ok(/\/print-request/.test(pf.url()) && /Заявка на печатную колоду/.test(await h1.innerText()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
+    ok(/\/print-request/.test(pf.url()) && /Заявка на\s*печатные колоды/.test(await h1.innerText()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
     await pf.screenshot({ path: `${__dirname}/print-${n}.png` });
     await cf.close();
   }
