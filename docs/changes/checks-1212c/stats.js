@@ -13,16 +13,17 @@ async function check(br, mobile, tag) {
   const o = await c.request.post(B + '/api/auth/owner', { headers: H, data: { password: PASS } });
   ok(o.ok(), `${tag}: вход владельца`);
   await p.goto(B + '/admin/stats'); await p.waitForSelector('.st-kpis');
-  // с 13.12.2026 первая группа — «Обзор», «Статистика» — её подпункт (п. 13 обновлённого аудита)
+  // с 15.12.2026 «Статистика» — часть «Обзора» без своего пункта: пункт «Обзор» отмечен текущим, подразделов нет
   const first = (await p.locator('.adm-gl').first().innerText()).trim();
-  ok(/^Обзор/.test(first) && await p.locator('.adm-subs.open a[aria-current="page"][href$="/admin/stats"]').count() === 1, `${tag}: «Статистика» — подпункт первой группы «Обзор» (${first.split('\n')[0]})`);
+  ok(/^Обзор/.test(first) && await p.locator('.adm-gl[aria-current]').first().innerText().then((t) => /^Обзор/.test(t.trim())) && await p.locator('.adm-subs').count() === 0, `${tag}: «Статистика» — в разделе «Обзор» (${first.split('\n')[0]})`);
   ok(await p.locator('[data-p="today"][aria-pressed="true"]').count() === 1, `${tag}: по умолчанию «Сегодня»`);
   ok(/часовой пояс: Europe\/Moscow/.test(await p.locator('.st-period').innerText()), `${tag}: подпись часового пояса`);
   ok(await p.locator('.st-kpi').count() === 6, `${tag}: шесть показателей`);
   await p.screenshot({ path: OUT + `stats-${tag}-today.png`, fullPage: true });
-  for (const [k, n] of [['yesterday', 1], ['7', 7], ['30', 30]]) {
+  for (const [k, n] of [['yesterday', 0], ['7', 7], ['30', 30]]) {
     await p.click(`[data-p="${k}"]`); await p.waitForSelector(`[data-p="${k}"][aria-pressed="true"]`); await p.waitForSelector('.st-kpis');
     const rows = await p.locator('.st-table tbody tr:not(.st-sum)').count();
+    // 15.12.2026: за один день — только цифры, без графика и таблицы по дням
     ok(rows === n, `${tag}: период ${k} — ${rows} дн. в таблице`);
   }
   // график = итоги: сумма столбца таблицы равна строке «Итого» и плитке

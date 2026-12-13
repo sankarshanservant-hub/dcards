@@ -127,7 +127,7 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
   }
 
   // ---- доступ к заявкам: администратор, назначенный ответственный, другой куратор, участник, гость ----
-  await aPage.goto(B + '/admin/decks'); await aPage.waitForSelector('.adm-main h1');
+  await aPage.goto(B + '/admin/decks'); await aPage.waitForSelector('.adm-main .adm-sec');
   const adminRows = await aPage.locator('[data-pr]').count();
   ok(adminRows >= 6, `администратор: в «Печатных колодах» ${adminRows} заявок (гости, участники, фасилитаторы)`);
   const admText = await aPage.locator('.adm-main').innerText();
