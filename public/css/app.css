@@ -1755,31 +1755,35 @@ textarea.autogrow { min-height: 0; resize: none; overflow: hidden; line-height: 
 /* единая стрелка: одинаковый размер и цвет на всех экранах */
 .back-bar .nav-ic { color: var(--text-2); }
 /* кабинет администратора: меню разделов слева (компьютер) / строка сверху (телефон) */
+/* Кабинет администратора (15.12.2026): «Кабинет администратора» — заголовок страницы (белый в тёмной теме, основной цвет текста
+   в светлой), название раздела — h2 меньше. Основное меню — постоянный порядок; подразделы выбранного раздела — отдельной компактной
+   группой после него: на телефоне — строкой ниже, на компьютере — под меню в боковой колонке. */
+.adm-title { color: #fff; margin: 0 0 14px; font-size: clamp(1.6rem, 5vw, 2.2rem); }
+[data-theme="light"] .adm-title { color: var(--text); }
 .adm-layout { display: grid; gap: 16px; }
 .adm-main { min-width: 0; }
-.adm-main > h1 { margin-top: 0; }
-.adm-side { min-width: 0; }
-.adm-groups { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; flex-wrap: wrap; }
+.adm-main > .adm-sec { margin: 0 0 .5em; font-size: clamp(1.2rem, 3.2vw, 1.5rem); }
+/* заголовки внутри раздела — мельче названия раздела */
+.adm-main #sec h2 { font-size: 1.15rem; }
+.adm-side { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.adm-groups { display: flex; gap: 6px; flex-wrap: wrap; }
 .adm-gl { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: var(--text); font-weight: 600; font-size: .95rem; white-space: nowrap; }
 .adm-gl.on { border-color: var(--accent); color: var(--accent-text); }
-.adm-subs { display: none; }
-.adm-subs a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; text-decoration: none; color: var(--text-2); font-size: .92rem; white-space: nowrap; }
+.adm-gl:focus-visible, .adm-subs a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.adm-subs { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; border-top: 1px solid var(--border); }
+.adm-subs a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; text-decoration: none; color: var(--text-2); font-size: .92rem; }
 .adm-subs a.on { color: var(--text); background: var(--surface-3); font-weight: 600; }
+.adm-gl:active, .adm-subs a:active { background: var(--surface-3); }
 .adm-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: #1a1a1a; font-size: .75rem; font-weight: 700; display: inline-grid; place-items: center; }
 .adm-badge[hidden] { display: none; }
-@media (max-width: 899px) {
-  .adm-groups { flex-wrap: nowrap; }
-  .adm-subs.open { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; order: 99; flex: 0 0 100%; }
-  .adm-groups { flex-wrap: wrap; }
-}
 @media (min-width: 900px) {
   .adm-layout { grid-template-columns: 230px minmax(0, 1fr); align-items: start; gap: 28px; }
   .adm-side { position: sticky; top: 76px; }
-  .adm-groups { flex-direction: column; flex-wrap: nowrap; gap: 2px; overflow: visible; }
+  .adm-groups { flex-direction: column; flex-wrap: nowrap; gap: 2px; }
   .adm-gl { border: 0; border-radius: 10px; padding: 9px 12px; justify-content: space-between; }
   .adm-gl.on { background: var(--surface-3); color: var(--text); }
-  .adm-subs.open { display: grid; gap: 1px; padding: 2px 0 8px 12px; }
-  .adm-subs a { justify-content: space-between; }
+  .adm-subs { display: grid; gap: 1px; }
+  .adm-subs a { justify-content: space-between; padding: 7px 12px; }
 }
 .adm-rows .item { align-items: center; }
 .adm-rows .item.unread { border-color: var(--accent); }
@@ -2376,8 +2380,10 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .st-chart { margin: 16px 0; display: grid; gap: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .st-chart > * { min-width: 0; }
 .st-chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.st-chart-head h2 { margin: 0; font-size: 1.1rem; }
+.st-chart-head h3 { margin: 0; font-size: 1.1rem; }
 .st-chart-head select { font-size: 16px; margin-left: 6px; max-width: 100%; width: auto; }
+.st-chart-head label { min-width: 0; max-width: 100%; }
+@media (max-width: 479px) { .st-chart-head label { display: grid; gap: 4px; width: 100%; } .st-chart-head select { margin-left: 0; width: 100%; } }
 .st-svg { width: 100%; height: auto; display: block; }
 .st-fill { fill: var(--accent-text); }
 .st-hit { fill: transparent; }
@@ -2390,16 +2396,23 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .st-table th[scope="row"], .st-table thead th:first-child { text-align: left; }
 .st-table .st-sum { font-weight: 700; }
 .st-table .table-wrap { overflow-x: auto; }
-.st-blocks { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); margin: 16px 0; }
-.st-block { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; }
-.st-block h3 { margin: 0 0 6px; font-size: 1rem; }
-.st-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
-.st-row:last-of-type { border-bottom: 0; }
-.st-row b { font-variant-numeric: tabular-nums; }
-.st-note { margin: 8px 0 0; }
-.st-attn h2 { margin: 8px 0 2px; font-size: 1.1rem; }
+.st-attn h3 { margin: 8px 0 2px; font-size: 1.1rem; }
+/* Подробная статистика (15.12.2026) — один вид для всех групп: заголовок, список «подпись — число» без рамок строк. Строки разделены
+   только отступом: в группах до десятка строк, подписи короткие, число выровнено вправо — линии не нужны и на 320 px шумят. */
+.sg-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); margin: 16px 0; }
+.sg { --sg-pad: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px var(--sg-pad) 14px; min-width: 0; }
+.sg h3 { margin: 0 0 8px; font-size: 1rem; }
+.sg-list { margin: 0; padding: 0; display: grid; gap: 8px; }
+.sg-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border: 0; padding: 0; min-width: 0; }
+.sg-row dt { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sg-row dd { margin: 0; flex: none; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.sg-note { margin: 10px 0 0; }
 
-/* «Обзор» кабинета администратора (13.12.2026): итоги на сегодня, обмены, выбор карт, очереди. Телефон — одна колонка. */
+/* «Обзор» кабинета администратора (13.12.2026): итоги на сегодня, обмены, выбор карт, очереди. Телефон — одна колонка.
+   15.12.2026: непустые очереди — первым блоком, пусто — строка внизу. */
+.ov-att { margin: 0 0 14px; }
+.ov-stats-link { margin: 0 0 14px; font-weight: 600; }
+.ov-done { margin: 16px 0 0; color: var(--text-2); }
 .ov-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
 .ov-total { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
 .ov-total b { font: 800 1.7rem var(--font-head); line-height: 1.1; }
@@ -2425,7 +2438,6 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .ov-num b { font: 800 1.35rem var(--font-head); }
 @media (min-width: 900px) {
   .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-  .ov-grid #ov-att { grid-column: 1 / -1; }
 }
 /* галерея (13.12.2026): «Запросить печатную колоду» и «Участвовать в проекте» одной ширины, подпись переносится по словам */
 .gallery-end .btn.big { width: min(360px, 100%); }

@@ -8,9 +8,10 @@ import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
 import { staffListHtml, bindQuotes } from './print-request.js';
 
-// Разделы кабинета (28.11.2026, согласовано с владельцем; 13.12.2026 — «Обзор» стартовым, «Требует внимания» — его блок): Обзор
-// (обзор и подробная статистика за период), Карты, Участники, Встречи, Общение, Настройки. На компьютере — меню слева, на телефоне —
-// строка разделов и подразделов сверху.
+// Разделы кабинета (28.11.2026, согласовано с владельцем; 13.12.2026 — «Обзор» стартовым; 15.12.2026 — постоянный порядок и
+// подразделы отдельной группой): основное меню всегда Обзор, Карты, Участники, Встречи, Общение, Настройки; подразделы выбранного
+// раздела — компактной группой после него (и на телефоне, и на компьютере). У «Обзора» подразделов нет: «Статистика» — его часть,
+// переход к ней — «Статистика за период» на самом обзоре.
 const TABS = [['', 'Обзор', 'Overview'], ['stats', 'Статистика', 'Statistics'],
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
@@ -18,22 +19,29 @@ const TABS = [['', 'Обзор', 'Overview'], ['stats', 'Статистика', 
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'], ['announcements', 'Объявления', 'Announcements'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
-  ['Обзор', 'Overview', ['', 'stats']], // 13.12.2026: стартовый, вход в кабинет — сюда
+  ['Обзор', 'Overview', ['', 'stats']], // 13.12.2026: стартовый, вход в кабинет — сюда; stats — его часть без своего пункта
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
   ['Общение', 'Communication', ['messages', 'comments', 'feedback', 'announcements']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
 ];
+// подразделы, которые показываются отдельной группой: у «Обзора» и разделов из одной страницы — нет
+const subsOf = (keys) => (keys[0] === '' || keys.length < 2 ? [] : keys);
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
 const BADGE = { '': (a) => (a.works + a.facApps + a.facManual + a.curApps + a.decks + a.messages + a.workshops + (a.reviews || 0)), works: (a) => a.works, reviews: (a) => a.reviews || 0, applications: (a) => a.facApps + a.facManual + a.curApps, decks: (a) => a.decks, messages: (a) => a.messages, workshops: (a) => a.workshops };
 const groupOf = (k) => GROUPS.find((g) => g[2].includes(k)) || GROUPS[0];
 const tabs = (cur) => {
   const g = groupOf(cur); const lbl = (k) => { const t = TABS.find((x) => x[0] === k); return tt(t[1], t[2]); };
   const href = (k) => u('/admin' + (k ? '/' + k : ''));
+  const subs = subsOf(g[2]);
+  const main = GROUPS.map(([ru, en, keys]) => {
+    const on = g[2] === keys; const cs = on ? (cur === keys[0] ? 'aria-current="page"' : 'aria-current="true"') : '';
+    return `<a class="adm-gl ${on ? 'on' : ''}" ${cs} href="${href(keys[0])}">${esc(tt(ru, en))}<span class="adm-badge" data-badge-group="${keys.join(',')}" hidden></span></a>`;
+  }).join('');
   return `<nav class="adm-side" aria-label="${esc(tt('Разделы администрирования', 'Administration sections'))}">
-    <div class="adm-groups">${GROUPS.map(([ru, en, keys]) => `<a class="adm-gl ${g[2] === keys ? 'on' : ''}" ${g[2] === keys ? 'aria-current="true"' : ''} href="${href(keys[0])}">${esc(tt(ru, en))}<span class="adm-badge" data-badge-group="${keys.join(',')}" hidden></span></a>
-      ${keys.length > 1 ? `<div class="adm-subs ${g[2] === keys ? 'open' : ''}">${keys.map((k) => `<a class="${cur === k ? 'on' : ''}" ${cur === k ? 'aria-current="page"' : ''} href="${href(k)}">${esc(lbl(k))}<span class="adm-badge" data-badge="${k}" hidden></span></a>`).join('')}</div>` : ''}`).join('')}</div></nav>`;
+    <div class="adm-groups">${main}</div>
+    ${subs.length ? `<div class="adm-subs open" role="group" aria-label="${esc(tt(`Подразделы: ${g[0]}`, `Subsections: ${g[1]}`))}">${subs.map((k) => `<a class="${cur === k ? 'on' : ''}" ${cur === k ? 'aria-current="page"' : ''} href="${href(k)}">${esc(lbl(k))}<span class="adm-badge" data-badge="${k}" hidden></span></a>`).join('')}</div>` : ''}</nav>`;
 };
 async function fillBadges(root) {
   let a; try { a = await api('/api/admin/attention'); } catch { return; }
@@ -48,13 +56,14 @@ const guard = (ctx) => {
 };
 let staffOpen = false; // «Ответственные» в «Печатных колодах» остаются раскрытыми после добавления и отзыва
 const shell = (ctx, cur, title, inner) => {
-  ctx.main.innerHTML = `<div class="wrap page adm-page"><p class="eyebrow">${esc(tt('Кабинет администратора', 'Admin space'))}</p>
-    <div class="adm-layout">${tabs(cur)}<div class="adm-main"><h1>${esc(title)}</h1><div id="sec">${inner}</div></div></div></div>`;
+  // 15.12.2026: «Кабинет администратора» — заголовок страницы (единственный h1), название раздела — h2 под ним
+  ctx.main.innerHTML = `<div class="wrap page adm-page"><h1 class="adm-title">${esc(tt('Кабинет администратора', 'Admin space'))}</h1>
+    <div class="adm-layout">${tabs(cur)}<div class="adm-main"><h2 class="adm-sec">${esc(title)}</h2><div id="sec">${inner}</div></div></div></div>`;
   fillBadges(ctx.main);
   return ctx.main.querySelector('#sec');
 };
 
-// «Обзор» (13.12.2026) — стартовая страница кабинета. Каркас сразу, каждый блок грузится сам и при ошибке предлагает повторить
+// «Обзор» (13.12.2026) — стартовая страница кабинета. Правила счёта цифр — docs/ADMIN-STATS.md (на экране — только подписи). Каркас сразу, каждый блок грузится сам и при ошибке предлагает повторить
 // только себя. Цифры — из тех же запросов, что и подробные разделы: /overview (итоги), /exchange-stats (обмены),
 // /top-cards (та же выборка, что «Карты и статистика»), /attention (очереди).
 const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
@@ -95,9 +104,6 @@ function drawExchanges(box, x) {
       ${row(tt('…из них отправили свою карту', '…of them sent their own card'), of(x.onwardAny, x.responders, 'ответивших', 'responders'))}
       ${row(tt('— ответной картой в той же переписке', '— a reply card in the same conversation'), of(x.onwardReply, x.responders, 'ответивших', 'responders'))}
       ${row(tt('— в отдельном обмене', '— in a separate exchange'), of(x.onwardNew, x.responders, 'ответивших', 'responders'))}</tbody></table>
-      <p class="small muted" style="margin:0">${esc(tt('Две последние строки могут пересекаться: один человек мог ответить картой и в той же переписке, и в отдельном обмене.', 'The last two rows can overlap: one person may have replied with a card both in the same conversation and in a separate exchange.'))}</p>
-      <p class="small muted" style="margin:0">${esc(tt('Считаются приглашения, созданные за 30 дней. «Поделились или скопировали» — ссылку отправили или скопировали; доставку это не подтверждает. «Открыли» — открыл человек по ссылке, не автор приглашения.', 'Counts invitations created in the last 30 days. “Shared or copied” means the link was sent or copied; it does not confirm delivery. “Opened” means a person other than the sender opened the link.'))}</p>
-      <p class="small muted" style="margin:0">${esc(tt('Ориентиры «ответили больше половины», «каждый третий отправил свою» — гипотезы. Гость на разных устройствах считается разными людьми; отдельный обмен не доказывает нового человека. Групповые ссылки считаются отдельно.', 'Targets “over half answered”, “one in three sent their own” are hypotheses. A guest on different devices counts as different people; a separate exchange does not prove a new person. Group links are counted separately.'))}</p>
     </details>`;
 }
 function drawTop(box, d) {
@@ -108,35 +114,49 @@ function drawTop(box, d) {
       <span class="ov-num"><b>${c.selections}</b><span class="small muted">${esc(tt(ruPlural(c.selections, 'выбор', 'выбора', 'выборов'), c.selections === 1 ? 'choice' : 'choices'))}</span></span></li>`).join('')}</ol>
     <p class="small" style="margin:0">${all}</p>`;
 }
-function drawAttention(box, a) {
-  const items = [
-    [a.reviews, '/admin/reviews', 'Пересмотры и обращения авторов', 'Re-reviews and author appeals'],
-    [a.works, '/admin/works', 'Работы к публикации', 'Works to publish'],
-    [a.messages, '/admin/messages', 'Новые сообщения', 'New messages'],
-    [a.facApps, '/admin/applications?type=fac', 'Заявки фасилитаторов', 'Facilitator applications'],
-    [a.facManual, '/admin/applications?type=fac-manual', 'Заявки на ручной проверке ответов', 'Applications for manual review'],
-    [a.curApps, '/admin/applications?type=cur', 'Заявки кураторов', 'Curator applications'],
-    [a.workshops, '/admin/workshops', 'Заявки на онлайн-занятия', 'Online workshop requests'],
-    [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
-  ].filter((x) => x[0] > 0);
-  box.innerHTML = items.length
-    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}</div>`
-    : `<p style="margin:0">${esc(tt('Сейчас всё разобрано.', 'Everything is handled right now.'))}</p>`;
+// «Требуют внимания» (15.12.2026): непустая очередь — сразу под заголовком обзора, над итогами; пусто — одна строка
+// «Сейчас всё разобрано» внизу страницы. Каждая задача ведёт в свою очередь.
+const ATT_ITEMS = (a) => [
+  [a.reviews, '/admin/reviews', 'Пересмотры и обращения авторов', 'Re-reviews and author appeals'],
+  [a.works, '/admin/works', 'Работы к публикации', 'Works to publish'],
+  [a.messages, '/admin/messages', 'Новые сообщения', 'New messages'],
+  [a.facApps, '/admin/applications?type=fac', 'Заявки фасилитаторов', 'Facilitator applications'],
+  [a.facManual, '/admin/applications?type=fac-manual', 'Заявки на ручной проверке ответов', 'Applications for manual review'],
+  [a.curApps, '/admin/applications?type=cur', 'Заявки кураторов', 'Curator applications'],
+  [a.workshops, '/admin/workshops', 'Заявки на онлайн-занятия', 'Online workshop requests'],
+  [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
+].filter((x) => x[0] > 0);
+function drawAttention(sec, a) {
+  const top = sec.querySelector('#ov-att'); const done = sec.querySelector('#ov-done');
+  const items = ATT_ITEMS(a);
+  if (!items.length) { top.hidden = true; top.querySelector('[data-box]').innerHTML = ''; done.hidden = false; return; }
+  done.hidden = true; top.hidden = false;
+  top.querySelector('[data-box]').innerHTML = `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}</div>`;
+}
+async function loadAttention(ctx, sec) {
+  const top = sec.querySelector('#ov-att'); const box = top.querySelector('[data-box]');
+  let a; try { a = await api('/api/admin/attention'); } catch (e) {
+    if (!ctx.alive()) return;
+    top.hidden = false; blockErr(box, e, () => loadAttention(ctx, sec)); return;
+  }
+  if (ctx.alive()) drawAttention(sec, a);
 }
 export async function overview(ctx) {
   if (!guard(ctx)) return;
-  const h = (id, ru, en, extra = '') => `<section class="card-ui flat stack ov-block" id="ov-${id}" aria-labelledby="ov-${id}-h"><h2 class="h3" id="ov-${id}-h" style="margin:0">${esc(tt(ru, en))}</h2>${extra}<div data-box></div></section>`;
-  const sec = shell(ctx, '', tt('Обзор', 'Overview'), `<div class="ov-totals" id="ov-totals" aria-label="${esc(tt('Итоги на сегодня', 'Totals today'))}"></div>
+  const h = (id, ru, en, extra = '') => `<section class="card-ui flat stack ov-block" id="ov-${id}" aria-labelledby="ov-${id}-h"><h3 id="ov-${id}-h" style="margin:0">${esc(tt(ru, en))}</h3>${extra}<div data-box></div></section>`;
+  const sec = shell(ctx, '', tt('Обзор', 'Overview'), `<section class="card-ui flat stack ov-block ov-att" id="ov-att" aria-labelledby="ov-att-h" hidden><h3 id="ov-att-h" style="margin:0">${esc(tt('Требуют внимания', 'Need attention'))}</h3><div data-box></div></section>
+    <div class="ov-totals" id="ov-totals" aria-label="${esc(tt('Итоги на сегодня', 'Totals today'))}"></div>
+    <p class="ov-stats-link"><a href="${u('/admin/stats')}">${esc(tt('Статистика за период', 'Statistics for a period'))}</a></p>
     <div class="ov-grid">
       ${h('x', 'Обмены за 30 дней', 'Exchanges, last 30 days')}
       ${h('top', 'Выбор карт', 'Card choices', `<p class="small muted" style="margin:0">${esc(tt('За всё время, без тестовых выборов', 'All time, test choices excluded'))}</p>`)}
-      ${h('att', 'Требуют внимания', 'Need attention')}
-    </div>`);
+    </div>
+    <p class="ov-done" id="ov-done" hidden>${esc(tt('Сейчас всё разобрано.', 'Everything is handled right now.'))}</p>`);
   const box = (id) => sec.querySelector(`#ov-${id} [data-box]`);
+  loadAttention(ctx, sec);
   loadBlock(ctx, sec.querySelector('#ov-totals'), '/api/admin/overview', drawTotals);
   loadBlock(ctx, box('x'), '/api/admin/exchange-stats?days=30', drawExchanges);
   loadBlock(ctx, box('top'), '/api/admin/top-cards', drawTop);
-  loadBlock(ctx, box('att'), '/api/admin/attention', drawAttention);
   if (location.hash === '#ov-x') { const t = sec.querySelector('#ov-x'); if (t) t.scrollIntoView(); }
 }
 
@@ -242,7 +262,7 @@ async function settingsSection(ctx) {
   if (!ctx.alive()) return;
   const k = (n, ru, en, href) => (href ? `<a class="kpi" href="${u(href)}"><b>${n ?? 0}</b><span>${esc(tt(ru, en))}</span></a>` : `<div class="kpi"><b>${n ?? 0}</b><span>${esc(tt(ru, en))}</span></div>`);
   const sec = shell(ctx, 'settings', tt('Подключения и данные', 'Connections & data'), `
-    <p class="small muted" style="margin:0 0 8px">${esc(o.demoScope === false ? tt('Без демо-данных — так же, как в списках разделов.', 'Without demo data — the same as the section lists.') : o.demoScope === 'only' ? tt('Только демо-данные (демо-роль).', 'Demo data only (demo role).') : tt('Включая демо-данные — так же, как в списках разделов.', 'Including demo data — the same as the section lists.'))}</p>
+    <p class="small muted" style="margin:0 0 8px">${esc(o.demoScope === false ? tt('Без демо-данных', 'Without demo data') : o.demoScope === 'only' ? tt('Только демо-данные', 'Demo data only') : tt('Включая демо-данные', 'Including demo data'))}</p>
     <div class="kpis">${k(o.cards.published, 'карт в галерее', 'cards in the gallery', '/library')}${k(o.cards.removed, 'карт снято с публикации', 'cards taken down', '/admin/cards')}
       ${k(o.worksCurators, 'работ у кураторов', 'works with curators', '/curator')}${k(o.worksToPublish, 'работ ждут публикации', 'works awaiting publication', '/admin/works')}${k(o.works.needs_changes, 'возвращено на доработку', 'returned for changes')}
       ${k(o.meetings.published, 'встреч опубликовано', 'meetings published', '/admin/meetings')}${k(o.meetings.removed, 'встреч снято администратором', 'meetings taken down by an admin', '/admin/meetings')}
@@ -739,8 +759,7 @@ const SECTIONS = {
       <div class="cols-2"><div class="card-ui flat stack"><h3 style="margin:0">${esc(tt('Добавить иллюстрацию', 'Add an illustration'))}</h3>
           <p class="small muted" style="margin:0">${esc(tt('Прямая публикация администратором: загрузка, кадр 7 : 12, автор и разрешение на печать — и карта сразу в галерее, без рассмотрения кураторами.', 'Direct publication by an administrator: upload, 7 : 12 frame, author and print permission — and the card goes straight to the gallery, without curator review.'))}</p>
           <div class="row"><a class="btn yellow" href="${u('/admin/cards/new')}">${ic.plus}<span>${esc(tt('Добавить иллюстрацию', 'Add an illustration'))}</span></a></div></div>
-        <div class="card-ui flat stack"><h3>${esc(tt('Как считается статистика', 'How statistics are counted'))}</h3>
-          <p class="small muted" style="margin:0">${esc(tt('«Выбрали» — общее число выборов для обсуждения: в подборках и в библиотеке, без отменённых, без выбора автором своей карты. «Предложена» — сколько участников открыли подборку с этой картой; процент — выборы в подборках к предложениям. Без регистрации участник = браузер. Тестовые и демо-подборки считаются отдельно. Правила раундов ещё согласуются.', '“Chosen” — the total number of choices for discussion: in selections and in the library, cancelled and the author’s own choices excluded. “Offered” — how many participants opened a selection with this card; the percentage is selection choices to offers. Without sign-up a participant = a browser. Test and demo selections are counted separately. Round rules are still being agreed.'))}</p>
+        <div class="card-ui flat stack"><h3 style="margin:0">${esc(tt('Статистика карт', 'Card statistics'))}</h3>
           <label class="field">${esc(tt('Сортировка', 'Sort'))}<select id="sort"><option value="number">${esc(tt('по номеру', 'by number'))}</option><option value="popular">${esc(tt('по числу выборов', 'by choices'))}</option><option value="rate">${esc(tt('по доле выборов', 'by choice rate'))}</option></select></label></div></div>
       <div class="list" id="rows" style="margin-top:14px"></div><div id="ask"></div>`);
     const sortSel = sec.querySelector('#sort'); sortSel.value = sortKey;
@@ -893,7 +912,7 @@ async function reviewsSection(ctx) {
       <label class="field small" style="max-width:260px">${esc(tt('Сколько голосов других кураторов нужно', 'How many votes of other curators are needed'))}<input type="number" name="threshold" min="1" max="20" value="${s.threshold}"></label>
       <p class="small" style="margin:0">${esc(tt(`Кураторов сейчас: ${d.curators}. Голосуют все, кроме принявшего решение и автора работы.`, `Curators now: ${d.curators}. Everyone votes except the one who decided and the work’s author.`))}</p>
       ${d.warning ? `<p class="notice small" style="margin:0">${esc(tt(`Кураторов меньше, чем порог + 1: при порог ${s.threshold} голосов может не набраться — пересмотр перейдёт к вам.`, `There are fewer curators than the threshold + 1: with ${s.threshold} the votes may not be reached — the review will come to you.`))}</p>` : ''}
-      <p class="small muted" style="margin:0">${esc(tt('Без большинства или при нехватке голосов итог выносит администратор. Одно решение — один пересмотр, один пересмотр — одно обращение к администратору.', 'Without a majority or enough votes, the administrator decides. One decision — one review; one review — one appeal.'))}</p>
+      <p class="small muted" style="margin:0">${esc(tt('Без большинства или при нехватке голосов итог выносит администратор.', 'Without a majority or enough votes, the administrator decides.'))}</p>
       <div><button class="btn light sm" type="submit">${esc(tt('Сохранить правила', 'Save the rules'))}</button></div></form>
     <h2 style="margin:18px 0 6px">${esc(tt('Пересмотры', 'Re-reviews'))} · ${d.reviews.length}</h2>
     ${d.reviews.length ? d.reviews.map((r) => `<article class="card-ui stack rv-adm" style="gap:8px">${head(r)}
@@ -974,9 +993,11 @@ async function statsSection(ctx) {
   let metric = chartKeys.some(([k]) => k === q.get('m')) ? q.get('m') : 'newUsers';
   const go = (patch) => { const n = new URLSearchParams(location.search); for (const [k, v] of Object.entries(patch)) { if (v == null) n.delete(k); else n.set(k, v); } const qs = String(n); ctx.navigate('/admin/stats' + (qs ? '?' + qs : ''), { replace: true }); };
   const sinceTxt = stDay(d.since.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' });
-  const row = (ru, en, v, hint) => `<div class="st-row"><span>${esc(tt(ru, en))}${hint ? `<span class="small muted"> · ${esc(hint)}</span>` : ''}</span><b>${stNum(v)}</b></div>`;
-  const block = (ru, en, rows, note) => `<section class="st-block"><h3>${esc(tt(ru, en))}</h3>${rows.join('')}${note ? `<p class="small muted st-note">${esc(note)}</p>` : ''}</section>`;
-  const fmtSplit = (sp, ru, en, names) => (sp.total == null ? [row(ru, en, null, tt('нет данных: ещё не записывается', 'no data: not recorded yet'))] : [...names.map(([k, r2, e2]) => row(r2, e2, sp.byKind[k])), ...(sp.byKind.unknown ? [row('— не указано (запуск до учёта или формат неизвестен)', '— not recorded (before tracking or format unknown)', sp.byKind.unknown)] : [])]);
+  // Подробная статистика (15.12.2026) — один вид для всех групп: заголовок и список «подпись — число» без рамок строк;
+  // подпись переносится, число не переносится и не обрезается. Правила счёта — docs/ADMIN-STATS.md, не на экране.
+  const row = (ru, en, v, hint) => `<div class="sg-row"><dt>${esc(tt(ru, en))}${hint ? `<span class="small muted"> · ${esc(hint)}</span>` : ''}</dt><dd>${stNum(v)}</dd></div>`;
+  const block = (ru, en, rows, note) => `<section class="sg"><h3>${esc(tt(ru, en))}</h3><dl class="sg-list">${rows.join('')}</dl>${note ? `<p class="small muted sg-note">${esc(note)}</p>` : ''}</section>`;
+  const fmtSplit = (sp, ru, en, names) => (sp.total == null ? [row(ru, en, null, tt('нет данных', 'no data'))] : [...names.map(([k, r2, e2]) => row(r2, e2, sp.byKind[k])), ...(sp.byKind.unknown ? [row('— не указано', '— not recorded', sp.byKind.unknown)] : [])]);
   const G = S.games; const M = S.meetings;
   const periodTxt = from === to ? stDay(from, { day: 'numeric', month: 'long', year: 'numeric' }) : `${stDay(from, { day: 'numeric', month: 'long' })} — ${stDay(to, { day: 'numeric', month: 'long', year: 'numeric' })}`;
   const chartVals = H[metric].byDay; const chartLbl = tt(...ST_HEAD.find(([k]) => k === metric).slice(1));
@@ -993,38 +1014,37 @@ async function statsSection(ctx) {
       <p class="small muted st-period">${esc(periodTxt)} · ${esc(tt('часовой пояс', 'time zone'))}: <b>${esc(d.tz)}</b></p>
     </div>
     <div class="st-kpis">${ST_HEAD.map(([k, ru, en]) => `<div class="st-kpi"><b>${stNum(H[k].total)}</b><span>${esc(tt(ru, en))}</span></div>`).join('')}</div>
-    <p class="small muted">${esc(tt('Активные — аккаунты, у которых за период есть хотя бы одно из действий:', 'Active — accounts with at least one of these actions in the period:'))} ${esc(d.activeIncludes.map((x) => tt(x.ru, x.en)).join('; '))}.</p>
-    <section class="st-chart card-ui flat">
-      <div class="st-chart-head"><h2>${esc(tt('По дням', 'By day'))}</h2>
+    ${d.days.length > 1 ? `<section class="st-chart card-ui flat">
+      <div class="st-chart-head"><h3>${esc(tt('По дням', 'By day'))}</h3>
         <label class="small">${esc(tt('Показатель', 'Metric'))} <select id="st-metric">${chartKeys.map(([k, ru, en]) => `<option value="${k}" ${k === metric ? 'selected' : ''}>${esc(tt(ru, en))}</option>`).join('')}</select></label></div>
-      ${d.days.length > 1 ? stChart(d.days, chartVals, chartLbl) : `<p class="small muted">${esc(tt('График по дням — для периода от двух дней.', 'The daily chart needs a period of two days or more.'))}</p>`}
+      ${stChart(d.days, chartVals, chartLbl)}
       <details class="st-table"><summary>${esc(tt('Таблица по дням', 'Table by day'))}</summary>
         <div class="table-wrap"><table><thead><tr><th scope="col">${esc(tt('День', 'Day'))}</th>${chartKeys.map(([, ru, en]) => `<th scope="col">${esc(tt(ru, en))}</th>`).join('')}</tr></thead>
         <tbody>${d.days.map((day, i) => `<tr><th scope="row">${esc(stDay(day, { day: 'numeric', month: 'short', year: 'numeric' }))}</th>${chartKeys.map(([k]) => `<td>${stNum(H[k].byDay[i])}</td>`).join('')}</tr>`).join('')}
         <tr class="st-sum"><th scope="row">${esc(tt('Итого', 'Total'))}</th>${chartKeys.map(([k]) => `<td>${stNum(H[k].total)}</td>`).join('')}</tr></tbody></table></div></details>
-    </section>
-    <div class="st-blocks">
+    </section>` : ''}
+    <div class="sg-grid">
       ${block('Участники', 'Members', [row('Новые', 'New', S.people.newUsers), row('Активные', 'Active', S.people.active), row('Всего сейчас', 'Total now', S.people.total)])}
-      ${block('Иллюстрации и карты', 'Illustrations & cards', [row('Поданы', 'Submitted', S.works.submitted), row('Поданы повторно', 'Resubmitted', S.works.resubmitted), row('Возвращены на доработку', 'Returned for changes', S.works.returned), row('Отклонены', 'Rejected', S.works.rejected), row('Опубликованы в галерее', 'Published to the gallery', S.works.published)],
-        tt('Публикация — по дате появления карты в галерее; одобрение куратора и правка карты не считаются.', 'Publication is counted by the date the card appeared in the gallery; curator approval and edits are not counted.'))}
+      ${block('Иллюстрации и карты', 'Illustrations & cards', [row('Поданы', 'Submitted', S.works.submitted), row('Поданы повторно', 'Resubmitted', S.works.resubmitted), row('Возвращены на доработку', 'Returned for changes', S.works.returned), row('Отклонены', 'Rejected', S.works.rejected), row('Опубликованы в галерее', 'Published to the gallery', S.works.published)])}
       ${block('Встречи', 'Meetings', [row('Опубликованы', 'Published', M.published), row('— живые', '— in person', M.publishedLive), row('— онлайн', '— online', M.publishedOnline), row('Запущены', 'Launched', M.launches),
         ...fmtSplit(M.launchFormat, '— запуски по формату', '— launches by format', [['live', '— запуски живых', '— in-person launches'], ['online', '— запуски онлайн', '— online launches']]),
         ...fmtSplit(M.launchMethod, '— запуски по способу', '— launches by method', [['from_meeting', '— из встречи', '— from a meeting'], ['from_collection', '— из подборки', '— from a collection']]),
         row('Участников подключилось', 'Participants joined', M.joined)])}
       ${block('Общение', 'Communication', [row('Сообщений', 'Messages', S.talk.messages, `${stNum(S.talk.senders)} ${tt('авторов', 'senders')}`), row('— в чатах', '— in chats', S.talk.chat, `${stNum(S.talk.chatSenders)} ${tt('авт.', 'snd.')}`), row('— в обсуждениях карт', '— card discussions', S.talk.comments, `${stNum(S.talk.commentSenders)} ${tt('авт.', 'snd.')}`), row('— в переписке с администрацией', '— with the administration', S.talk.dm, `${stNum(S.talk.dmSenders)} ${tt('авт.', 'snd.')}`)])}
       ${block('Истории', 'Stories', [row('Историй', 'Stories', S.stories.stories), row('Авторов', 'Authors', S.stories.authors)])}
-      ${block('Игры и обмены', 'Games & exchanges', [row('Одиночные игры начаты', 'Solo games started', G.soloStarted), row('Одиночные игры завершены', 'Solo games finished', G.soloFinished, tt('нет завершения', 'no end point')), row('Игры компанией начаты', 'Group games started', G.groupStarted), row('Игры компанией завершены', 'Group games finished', G.groupFinished),
+      ${block('Игры и обмены', 'Games & exchanges', [row('Одиночные игры начаты', 'Solo games started', G.soloStarted), row('Одиночные игры завершены', 'Solo games finished', G.soloFinished), row('Игры компанией начаты', 'Group games started', G.groupStarted), row('Игры компанией завершены', 'Group games finished', G.groupFinished),
         row('Вопросы другу отправлены', 'Questions sent to friends', G.questionsSent), row('Обмены с ответом', 'Exchanges answered', G.exchangesAnswered), row('Ответы в групповых обменах', 'Group exchange answers', G.groupAnswers)],
-        `${tt('Игры считаются с', 'Games are counted since')} ${sinceTxt}${G.soloStarted == null ? tt(' — за выбранные дни данных нет.', ' — no data for the selected days.') : G.partial ? tt(' — период начинается раньше, часть дней без данных.', ' — the period starts earlier, some days have no data.') : '.'} ${tt('«Отправлено» — отправитель поделился ссылкой или скопировал её; отменённое меню не считается.', '“Sent” means the sender shared or copied the link; a cancelled share sheet is not counted.')}`)}
+        G.soloStarted == null ? tt(`Данные — с ${sinceTxt}`, `Data since ${sinceTxt}`) : G.partial ? tt(`Данные — с ${sinceTxt}, часть периода без данных`, `Data since ${sinceTxt}; part of the period has none`) : '')}
       ${block('Подборки', 'Collections', [row('Личные', 'Personal', S.collections.personal), row('Для встреч', 'For meetings', S.collections.meeting), row('Использованы в запусках', 'Used in launches', S.collections.usedInLaunches)])}
       ${block('Заявки и отзывы', 'Requests & feedback', [row('Онлайн-занятия', 'Online workshops', S.requests.workshops), row('Печатные колоды', 'Printed decks', S.requests.print), row('Отзывы о проекте', 'Project feedback', S.requests.feedbackProject), row('Отзывы о встречах', 'Meeting feedback', S.requests.feedbackMeeting)])}
     </div>
-    <section class="st-attn"><h2>${esc(tt('Требует внимания сейчас', 'Needs attention now'))}</h2><p class="small muted">${esc(tt('Текущие очереди — не зависят от выбранного периода.', 'Current queues — independent of the selected period.'))}</p>
+    <section class="st-attn"><h3>${esc(tt('Требует внимания сейчас', 'Needs attention now'))}</h3><p class="small muted">${esc(tt('Текущие очереди, без учёта периода', 'Current queues, regardless of the period'))}</p>
       <div class="list adm-rows">${att.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${stNum(n)}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}
-      <div class="item"><span class="adm-count">—</span><span class="body"><b>${esc(tt('Непросмотренные отзывы', 'Unseen feedback'))}</b><span class="small muted">${esc(tt('У отзывов нет отметки «просмотрено» — посчитать нельзя.', 'Feedback has no “seen” mark, so this cannot be counted.'))}</span></span></div></div>
+</div>
     </section>`;
   sec.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => go({ p: b.dataset.p === 'today' ? null : b.dataset.p, from: null, to: null })));
   const f = sec.querySelector('#st-dates');
   if (f) f.addEventListener('submit', (e) => { e.preventDefault(); const a = f.from.value; const b = f.to.value; if (okDay(a) && okDay(b)) go({ p: 'custom', from: a, to: b }); });
-  sec.querySelector('#st-metric').addEventListener('change', (e) => go({ m: e.target.value }));
+  const ms = sec.querySelector('#st-metric'); // график и выбор показателя — только для периода от двух дней
+  if (ms) ms.addEventListener('change', (e) => go({ m: e.target.value }));
 }

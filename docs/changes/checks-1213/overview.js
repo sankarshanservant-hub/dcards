@@ -30,10 +30,11 @@ const blockText = (p, id) => p.locator(`#ov-${id} [data-box]`).innerText();
     const { c, p, errs } = await open(br, mobile);
     await p.goto(B + '/'); // вход в кабинет — из меню профиля
     await p.goto(B + '/admin'); await p.waitForSelector('#ov-top [data-box] p, #ov-top [data-box] ol');
-    ok((await p.locator('h1').innerText()).trim() === 'Обзор', `${tag}: /admin — «Обзор»`);
+    // 15.12.2026: h1 — «Кабинет администратора», название раздела — h2 .adm-sec
+    ok((await p.locator('h1').innerText()).trim() === 'Кабинет администратора' && (await p.locator('.adm-sec').innerText()).trim() === 'Обзор', `${tag}: /admin — «Обзор»`);
     ok(/Пока ни одну карту не выбрали/.test(await blockText(p, 'top')), `${tag}: нули — «Пока ни одну карту не выбрали»`);
-    await p.waitForSelector('#ov-att [data-box] p, #ov-att [data-box] .list');
-    ok(/Сейчас всё разобрано/.test(await blockText(p, 'att')), `${tag}: пусто — «Сейчас всё разобрано»`);
+    await p.waitForSelector('#ov-done:not([hidden]), #ov-att:not([hidden]) .list');
+    ok(/Сейчас всё разобрано/.test(await p.locator('#ov-done').innerText()) && await p.locator('#ov-att').isHidden(), `${tag}: пусто — «Сейчас всё разобрано»`);
     await p.waitForSelector('#ov-x .ov-steps');
     const xs = await blockText(p, 'x');
     ok(/из 0 созданных · —/.test(xs) && !/NaN|Infinity/.test(xs), `${tag}: нулевой знаменатель — тире`);
@@ -76,12 +77,12 @@ const blockText = (p, id) => p.locator(`#ov-${id} [data-box]`).innerText();
     if (await link.count() && await link.isVisible().catch(() => false)) { await link.click(); await p.waitForURL(/\/admin$/); }
     else await p.goto(B + '/admin');
     ok(new URL(p.url()).pathname === '/admin', `${tag}: вход в кабинет → /admin`);
-    await p.waitForSelector('#ov-x .ov-steps'); await p.waitForSelector('#ov-top [data-box] ol'); await p.waitForSelector('#ov-att [data-box] .list, #ov-att [data-box] p');
+    await p.waitForSelector('#ov-x .ov-steps'); await p.waitForSelector('#ov-top [data-box] ol'); await p.waitForSelector('#ov-done:not([hidden]), #ov-att:not([hidden]) .list');
     // навигация: первая группа «Обзор», «Статистика» внутри, «Требует внимания» отдельным пунктом нет
     const groups = await p.locator('.adm-gl').allInnerTexts();
     ok(/^Обзор/.test(groups[0].trim()), `${tag}: первый пункт — «Обзор» (${groups[0].trim()})`);
     ok(!groups.some((g) => /^Требует внимания/.test(g.trim())), `${tag}: пункта «Требует внимания» нет`);
-    ok(await p.locator('.adm-subs.open a[href$="/admin/stats"]').count() === 1, `${tag}: «Статистика» — подпункт обзора`);
+    ok(await p.locator('.adm-subs').count() === 0 && await p.locator('.ov-stats-link a[href$="/admin/stats"]').count() === 1, `${tag}: подпунктов у обзора нет, «Статистика за период» — ссылкой на обзоре`);
     // итоги
     const tot = await p.locator('#ov-totals').innerText();
     ok(tot.includes(String(O.users)) && tot.includes(String(O.cards.published)), `${tag}: итоги = /overview (${O.users} участников, ${O.cards.published} карт)`);
@@ -97,7 +98,7 @@ const blockText = (p, id) => p.locator(`#ov-${id} [data-box]`).innerText();
     await p.locator('#ov-x summary').click();
     const rows = await p.locator('#ov-x .ov-more tr').allInnerTexts();
     ok(rows[0].includes(String(pa.created)) && rows[3].includes(`${pa.answered} из ${pa.opened}`), `${tag}: «Подробнее» — та же таблица`);
-    ok(/могут пересекаться/.test(await p.locator('#ov-x .ov-more').innerText()), `${tag}: пометка о пересечении`);
+    ok(!/могут пересекаться|гипотезы|Считаются приглашения/.test(await p.locator('#ov-x .ov-more').innerText()), `${tag}: в «Подробнее» — только таблица, без пояснений (15.12.2026)`);
     // выбор карт = таблица
     const topCodes = await p.locator('#ov-top .ov-top b:not(.ov-num b)').allInnerTexts();
     const topNums = await p.locator('#ov-top .ov-num b').allInnerTexts();
@@ -113,7 +114,7 @@ const blockText = (p, id) => p.locator(`#ov-${id} [data-box]`).innerText();
     ok(await p.locator('#sort').inputValue() === 'popular', `${tag}: «Статистика всех карт» — сортировка по выборам`);
     const firstRow = await p.locator('#rows .item').first().innerText();
     ok(firstRow.includes(T[0].code), `${tag}: первая строка таблицы — ${T[0].code}`);
-    await p.goBack(); await p.waitForSelector('#ov-att [data-box] .list, #ov-att [data-box] p');
+    await p.goBack(); await p.waitForSelector('#ov-done:not([hidden]), #ov-att:not([hidden]) .list');
     if (AT.curApps === 1) { await p.click('#ov-att a[href$="type=cur"]'); await p.waitForURL(/type=cur/); ok(true, `${tag}: переход к заявкам кураторов с фильтром`); }
     ok(!errs.length, `${tag}: без ошибок JS ${errs.join('; ')}`);
     await c.close();
