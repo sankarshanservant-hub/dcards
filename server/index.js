@@ -511,6 +511,7 @@ r.post('/api/artist/works/:id/withdraw', auth.requireUser, (req, res) => out(res
 const collection = require('./collection');
 const printRequests = require('./print-requests');
 const directPublish = require('./direct-publish');
+const announcements = require('./announcements');
 r.get('/api/fac/changes', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json({ changes: collection.history(req.showDemo), unseen: collection.unseen(req.user.id, req.showDemo), unreadRemoved: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'collection_removed' AND read_at IS NULL").get(req.user.id).n }); });
 r.post('/api/fac/changes/seen', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json(collection.markSeen(req.user.id)); });
 r.get('/api/works/:id', auth.requireUser, (req, res) => {
@@ -1116,6 +1117,9 @@ admin.get('/overview', (req, res) => {
   });
 });
 admin.get('/site-feedback', (req, res) => res.json(siteReviews.adminList(String(req.query.kind || ''), req.showDemo || !!req.user.is_demo)));
+// Объявления проекта (13.12.2026): публикует администратор; рассылка в колокольчик — server/announcements.js
+admin.get('/announcements', (req, res) => res.json({ items: announcements.adminList(req.showDemo) }));
+admin.post('/announcements', (req, res) => out(res, announcements.publish(req.user, req.body || {}), 201));
 admin.post('/site-feedback/:id/publish', (req, res) => out(res, siteReviews.setPublished(req.user, idOf(req.params.id), (req.body || {}).on !== false, req.showDemo || !!req.user.is_demo)));
 admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
 admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
@@ -1456,6 +1460,11 @@ r.post('/api/x/:token/answer', answerQuota, (req, res) => {
   res.status(201).json({ ok: true, repeated: !!r0.repeated, exchange: exchanges.view(x, role) });
 });
 r.post('/api/x/:token/story', (req, res) => out(res, exchanges.story(String(req.params.token), req.user, req.visitor, req.body || {})));
+
+// ---------- объявления проекта (лента в общем чате; чат — только вошедшим) ----------
+r.get('/api/announcements', auth.requireUser, (req, res) => res.set('Cache-Control', 'no-store').json(announcements.list(req.user, req.showDemo)));
+r.get('/api/announcements/:id', auth.requireUser, (req, res) => { res.set('Cache-Control', 'no-store'); out(res, announcements.one(req.user, req.params.id, req.showDemo)); });
+r.post('/api/announcements/:id/read', auth.requireUser, (req, res) => out(res, announcements.markRead(req.user, req.params.id, req.showDemo)));
 
 // ---------- колокольчик (bell.js) ----------
 r.get('/api/bell', (req, res) => res.set('Cache-Control', 'no-store').json(bell.list(req.user, req.visitor, req.showDemo)));

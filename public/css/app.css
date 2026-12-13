@@ -2491,3 +2491,19 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .fac-changes-l { margin: 18px 0 0; }
 .fac-changes-l a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 [data-theme="light"] .fac-changes-l a { color: var(--text); }
+/* Объявления проекта (13.12.2026): вход в общем чате, лента, запись, форма администратора */
+.ann-entry { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text); text-decoration: none; min-height: 48px; }
+.ann-entry svg { flex: none; width: 22px; height: 22px; }
+.ann-entry .grow { display: grid; gap: 2px; min-width: 0; }
+.ann-entry:hover { border-color: var(--accent); }
+.ann-entry:focus-visible, .ann-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ann-entry:active { transform: scale(.99); }
+.ann-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ann-item { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.ann-item.unread { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.ann-link { display: flex; align-items: baseline; gap: 8px; color: var(--text); text-decoration: none; font-size: 1.05rem; overflow-wrap: anywhere; }
+.ann-link:hover b { text-decoration: underline; }
+.ann-body { overflow-wrap: anywhere; }
+.ann-body p { margin: .5em 0 0; line-height: 1.55; }
+.ann-one h1 { overflow-wrap: anywhere; }
+.ann-done { margin: 0; overflow-wrap: anywhere; }

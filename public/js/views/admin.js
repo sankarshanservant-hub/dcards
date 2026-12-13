@@ -15,14 +15,14 @@ const TABS = [['', 'Обзор', 'Overview'], ['stats', 'Статистика', 
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
-  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'],
+  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'], ['announcements', 'Объявления', 'Announcements'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
   ['Обзор', 'Overview', ['', 'stats']], // 13.12.2026: стартовый, вход в кабинет — сюда
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
-  ['Общение', 'Communication', ['messages', 'comments', 'feedback']],
+  ['Общение', 'Communication', ['messages', 'comments', 'feedback', 'announcements']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
 ];
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
@@ -331,6 +331,47 @@ const SECTIONS = {
     const sec = shell(ctx, 'messages', tt('Сообщения', 'Messages'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
     if (uid) await msgs.adminThread(ctx, sec, uid); else await msgs.adminList(ctx, sec);
     fillBadges(ctx.main);
+  },
+  // Объявления проекта (13.12.2026): заголовок обязателен, текст — по желанию. Одна публикация — одна запись в «Объявлениях»
+  // общего чата и одно уведомление в колокольчике каждого участника. Ключ операции живёт до успеха: повтор после сбоя или
+  // двойное нажатие не создают вторую запись (сервер отвечает той же).
+  async announcements(ctx) {
+    const sec = shell(ctx, 'announcements', tt('Объявления', 'Announcements'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
+    const draft = { title: '', body: '', key: '' };
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+    let done = null;
+    const draw = (items) => {
+      sec.innerHTML = `<form class="card-ui flat stack ann-form" id="annf" novalidate>
+          <p class="small muted" style="margin:0">${esc(tt('Объявление появится в разделе «Объявления» общего чата и в колокольчике у каждого участника.', 'The announcement appears in “Announcements” in the general chat and in every participant’s bell.'))}</p>
+          <label class="field"><span>${esc(tt('Заголовок', 'Title'))}</span><input name="title" maxlength="200" required aria-describedby="ann-err" value="${esc(draft.title)}"></label>
+          <label class="field"><span>${esc(tt('Текст объявления', 'Announcement text'))} <span class="hint">${esc(tt('необязательно', 'optional'))}</span></span><textarea name="body" rows="5" maxlength="10000">${esc(draft.body)}</textarea></label>
+          <p class="form-error" id="ann-err" role="alert"></p>
+          <div class="row"><button class="btn yellow" type="submit" id="ann-go">${esc(tt('Опубликовать', 'Publish'))}</button></div>
+          ${done ? `<p class="ann-done" role="status"><b>${esc(tt('Опубликовано', 'Published'))}:</b> ${esc(done.title)} · ${esc(tt(`получателей: ${done.recipients}`, `recipients: ${done.recipients}`))} · <a href="${u(done.url)}">${esc(tt('Открыть запись', 'Open the post'))}</a></p>` : ''}
+        </form>
+        <h2 class="h3">${esc(tt('Опубликованные', 'Published'))}</h2>
+        ${items.length ? `<div class="list adm-rows ann-adm">${items.map((a) => `<a class="item" href="${u(a.url)}"><span class="body"><b>${esc(a.title)}</b><span class="small muted">${esc(fmtDate(a.createdAt, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))} · ${esc(tt(`получателей: ${a.recipients}`, `recipients: ${a.recipients}`))}</span></span></a>`).join('')}</div>`
+          : `<p class="empty">${esc(tt('Объявлений пока нет.', 'No announcements yet.'))}</p>`}`;
+      const f = sec.querySelector('#annf'); const fe = f.elements; const err = sec.querySelector('#ann-err'); const go = sec.querySelector('#ann-go');
+      fe.title.addEventListener('input', () => { draft.title = fe.title.value; });
+      fe.body.addEventListener('input', () => { draft.body = fe.body.value; });
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault(); if (go.disabled) return;
+        err.textContent = ''; done = null; const dn = sec.querySelector('.ann-done'); if (dn) dn.remove(); // прежний итог — не путать с новой публикацией
+        draft.title = fe.title.value; draft.body = fe.body.value;
+        if (!draft.title.trim()) { err.textContent = tt('Укажите заголовок.', 'Enter a title.'); fe.title.focus(); return; }
+        if (!draft.key) draft.key = newKey();
+        go.disabled = true; go.textContent = tt('Публикуем…', 'Publishing…');
+        let r;
+        try { r = await api('/api/admin/announcements', { method: 'POST', body: { title: draft.title, body: draft.body, key: draft.key } }); }
+        catch (x) { go.disabled = false; go.textContent = tt('Опубликовать', 'Publish'); err.textContent = `${errorText(x)} ${tt('Текст сохранён — нажмите «Опубликовать» ещё раз.', 'Your text is kept — press “Publish” again.')}`; return; }
+        if (!ctx.alive()) return;
+        done = r.announcement; draft.title = ''; draft.body = ''; draft.key = '';
+        await load();
+      });
+    };
+    const load = async () => { const d = await api('/api/admin/announcements'); if (ctx.alive()) draw(d.items); };
+    await load();
   },
   // Отзывы о проекте и о прошедших встречах (12.12.2026). Отзыв о проекте с разрешением участника можно опубликовать в «Отзывы» (/feedback).
   async feedback(ctx) {
