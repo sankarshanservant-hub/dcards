@@ -2398,3 +2398,32 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .st-row b { font-variant-numeric: tabular-nums; }
 .st-note { margin: 8px 0 0; }
 .st-attn h2 { margin: 8px 0 2px; font-size: 1.1rem; }
+
+/* «Обзор» кабинета администратора (13.12.2026): итоги на сегодня, обмены, выбор карт, очереди. Телефон — одна колонка. */
+.ov-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.ov-total { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); text-decoration: none; min-width: 0; }
+.ov-total b { font: 800 1.7rem var(--font-head); line-height: 1.1; }
+.ov-total span { color: var(--text-2); font-size: .88rem; overflow-wrap: anywhere; }
+.ov-total:focus-visible { border-color: var(--accent); }
+@media (hover: hover) { .ov-total:hover { border-color: var(--accent); } }
+.ov-grid { display: grid; gap: 14px; }
+.ov-block { min-width: 0; }
+.ov-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ov-step { display: grid; grid-template-columns: 3.2em 1fr; column-gap: 10px; align-items: baseline; min-width: 0; }
+.ov-step > b { font: 800 1.35rem var(--font-head); text-align: right; grid-row: span 2; }
+.ov-step > span { overflow-wrap: anywhere; min-width: 0; }
+.ov-more summary { cursor: pointer; font-weight: 600; }
+.ov-more table { width: 100%; margin: 8px 0; border-collapse: collapse; }
+.ov-more td { padding: 4px 0; vertical-align: top; overflow-wrap: anywhere; }
+.ov-more td + td { padding-left: 10px; text-align: right; }
+.ov-more { display: grid; gap: 6px; }
+.ov-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ov-top li { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ov-top img { width: 42px; height: 72px; object-fit: cover; border-radius: 6px; flex: none; background: var(--surface-3); }
+.ov-top .body { display: grid; min-width: 0; flex: 1; }
+.ov-num { display: grid; justify-items: end; }
+.ov-num b { font: 800 1.35rem var(--font-head); }
+@media (min-width: 900px) {
+  .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ov-grid #ov-att { grid-column: 1 / -1; }
+}

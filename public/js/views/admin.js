@@ -6,17 +6,17 @@ import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, roles
 import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
 
-// Разделы кабинета (28.11.2026, согласовано с владельцем): «Требует внимания» — стартовый; затем Карты, Участники, Встречи,
-// Общение, Настройки. На компьютере — меню слева, на телефоне — строка разделов и подразделов сверху.
-const TABS = [['stats', 'Статистика', 'Statistics'], ['', 'Требует внимания', 'Needs attention'],
+// Разделы кабинета (28.11.2026, согласовано с владельцем; 13.12.2026 — «Обзор» стартовым, «Требует внимания» — его блок): Обзор
+// (обзор и подробная статистика за период), Карты, Участники, Встречи, Общение, Настройки. На компьютере — меню слева, на телефоне —
+// строка разделов и подразделов сверху.
+const TABS = [['', 'Обзор', 'Overview'], ['stats', 'Статистика', 'Statistics'],
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
   ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
-  ['Статистика', 'Statistics', ['stats']], // 12.12.2026: первым пунктом
-  ['Требует внимания', 'Needs attention', ['']],
+  ['Обзор', 'Overview', ['', 'stats']], // 13.12.2026: стартовый, вход в кабинет — сюда
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
@@ -36,7 +36,7 @@ const tabs = (cur) => {
 async function fillBadges(root) {
   let a; try { a = await api('/api/admin/attention'); } catch { return; }
   root.querySelectorAll('[data-badge]').forEach((b) => { const n = BADGE[b.dataset.badge] ? BADGE[b.dataset.badge](a) : 0; b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); });
-  root.querySelectorAll('[data-badge-group]').forEach((b) => { const keys = b.dataset.badgeGroup.split(','); const n = keys.reduce((s, k) => s + (BADGE[k] && k !== '' ? BADGE[k](a) : 0), 0) || (keys[0] === '' ? BADGE[''](a) : 0); b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); });
+  root.querySelectorAll('[data-badge-group]').forEach((b) => { const keys = b.dataset.badgeGroup.split(','); const n = keys[0] === '' ? BADGE[''](a) : keys.reduce((s, k) => s + (BADGE[k] ? BADGE[k](a) : 0), 0); b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); });
   return a;
 }
 const guard = (ctx) => {
@@ -51,26 +51,90 @@ const shell = (ctx, cur, title, inner) => {
   return ctx.main.querySelector('#sec');
 };
 
-// «Требует внимания»: только то, что ждёт решения, со счётчиками; пустые группы не показываются.
+// «Обзор» (13.12.2026) — стартовая страница кабинета. Каркас сразу, каждый блок грузится сам и при ошибке предлагает повторить
+// только себя. Цифры — из тех же запросов, что и подробные разделы: /overview (итоги), /exchange-stats (обмены),
+// /top-cards (та же выборка, что «Карты и статистика»), /attention (очереди).
+const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+const blockErr = (box, e, retry) => {
+  box.innerHTML = `<p class="form-error" role="alert" style="margin:0">${esc(tt('Не удалось загрузить.', 'Could not load.'))} ${esc(errorText(e))}</p>
+    <button class="btn sm light" type="button" data-retry>${esc(tt('Повторить', 'Retry'))}</button>`;
+  box.querySelector('[data-retry]').addEventListener('click', retry);
+};
+async function loadBlock(ctx, box, url, draw) {
+  box.innerHTML = `<p class="small muted" style="margin:0">${esc(tt('Загружаем…', 'Loading…'))}</p>`;
+  let d; try { d = await api(url); } catch (e) { if (ctx.alive()) blockErr(box, e, () => loadBlock(ctx, box, url, draw)); return; }
+  if (ctx.alive()) draw(box, d);
+}
+function drawTotals(box, o) {
+  box.innerHTML = `<a class="ov-total" href="${u('/admin/users')}"><b>${o.users ?? 0}</b><span>${esc(tt('участников зарегистрировано', 'registered members'))}</span></a>
+    <a class="ov-total" href="${u('/library')}"><b>${(o.cards && o.cards.published) || 0}</b><span>${esc(tt('карт в галерее', 'cards in the gallery'))}</span></a>`;
+}
+function drawExchanges(box, x) {
+  const p = x.personal.all;
+  // все ступени — приглашения, созданные за 30 дней; доля — рядом со своим основанием
+  const step = (n, ru, en, note) => `<li class="ov-step"><b>${n}</b><span>${esc(tt(ru, en))}</span>${note ? `<span class="small muted">${esc(note)}</span>` : ''}</li>`;
+  const share = (a, b, ru, en) => (b ? tt(`${a} из ${b} ${ru} · ${pctOf(a, b)}`, `${a} of ${b} ${en} · ${pctOf(a, b)}`) : tt(`из 0 ${ru} · —`, `of 0 ${en} · —`));
+  const row = (t0, v) => `<tr><td>${esc(t0)}</td><td><b>${esc(String(v))}</b></td></tr>`;
+  const of = (v, d, ru, en) => (d ? tt(`${v} из ${d} ${ru}`, `${v} of ${d} ${en}`) + ` (${pctOf(v, d)})` : tt(`${v} из 0 ${ru} — —`, `${v} of 0 ${en} — —`));
+  box.innerHTML = `<ol class="ov-steps">
+      ${step(p.created, 'создано приглашений', 'invitations created')}
+      ${step(p.sent, 'поделились или скопировали ссылку', 'shared or copied the link', share(p.sent, p.created, 'созданных', 'created'))}
+      ${step(p.opened, 'открыли получатели', 'opened by recipients', share(p.opened, p.sent, 'отправленных', 'sent'))}
+      ${step(p.answered, 'получили ответ', 'got an answer', p.opened ? tt(`ответили на ${p.answered} из ${p.opened} открытых · ${pctOf(p.answered, p.opened)}`, `answered ${p.answered} of ${p.opened} opened · ${pctOf(p.answered, p.opened)}`) : tt('из 0 открытых · —', 'of 0 opened · —'))}
+    </ol>
+    <p class="small" style="margin:0">${esc(tt(`Ответивших (уникальных): ${x.responders}; из них отправили свою карту: ${x.onwardAny}`, `Unique responders: ${x.responders}; of them sent their own card: ${x.onwardAny}`))}${x.responders ? ` (${pctOf(x.onwardAny, x.responders)})` : ''}</p>
+    <details class="ov-more"><summary>${esc(tt('Подробнее', 'More'))}</summary>
+      <table class="small"><tbody>${row(tt('Создано приглашений', 'Invitations created'), p.created)}
+      ${row(tt('Поделились или скопировали ссылку', 'Shared or copied the link'), of(p.sent, p.created, 'созданных', 'created'))}
+      ${row(tt('Открыли', 'Opened'), of(p.opened, p.sent, 'отправленных приглашений', 'sent invitations'))}
+      ${row(tt('Ответили', 'Answered'), of(p.answered, p.opened, 'открытых', 'opened'))}
+      ${row(tt('Ответивших (уникальных людей)', 'Responders (unique people)'), x.responders)}
+      ${row(tt('…из них отправили свою карту', '…of them sent their own card'), of(x.onwardAny, x.responders, 'ответивших', 'responders'))}
+      ${row(tt('— ответной картой в той же переписке', '— a reply card in the same conversation'), of(x.onwardReply, x.responders, 'ответивших', 'responders'))}
+      ${row(tt('— в отдельном обмене', '— in a separate exchange'), of(x.onwardNew, x.responders, 'ответивших', 'responders'))}</tbody></table>
+      <p class="small muted" style="margin:0">${esc(tt('Две последние строки могут пересекаться: один человек мог ответить картой и в той же переписке, и в отдельном обмене.', 'The last two rows can overlap: one person may have replied with a card both in the same conversation and in a separate exchange.'))}</p>
+      <p class="small muted" style="margin:0">${esc(tt('Считаются приглашения, созданные за 30 дней. «Поделились или скопировали» — ссылку отправили или скопировали; доставку это не подтверждает. «Открыли» — открыл человек по ссылке, не автор приглашения.', 'Counts invitations created in the last 30 days. “Shared or copied” means the link was sent or copied; it does not confirm delivery. “Opened” means a person other than the sender opened the link.'))}</p>
+      <p class="small muted" style="margin:0">${esc(tt('Ориентиры «ответили больше половины», «каждый третий отправил свою» — гипотезы. Гость на разных устройствах считается разными людьми; отдельный обмен не доказывает нового человека. Групповые ссылки считаются отдельно.', 'Targets “over half answered”, “one in three sent their own” are hypotheses. A guest on different devices counts as different people; a separate exchange does not prove a new person. Group links are counted separately.'))}</p>
+    </details>`;
+}
+function drawTop(box, d) {
+  const all = `<a href="${u('/admin/cards?sort=popular')}">${esc(tt('Статистика всех карт', 'Statistics for all cards'))}</a>`;
+  if (!d.top.length) { box.innerHTML = `<p style="margin:0">${esc(tt('Пока ни одну карту не выбрали.', 'No card has been chosen yet.'))}</p><p class="small" style="margin:0">${all}</p>`; return; }
+  box.innerHTML = `<ol class="ov-top">${d.top.map((c) => `<li><img src="${esc(c.thumb)}" alt="" width="42" height="72" loading="lazy">
+      <span class="body"><b>${esc(c.code)}</b>${c.author ? `<span class="small muted">${esc(c.author)}</span>` : ''}${c.status === 'removed' ? `<span class="small muted">${esc(tt('снята с публикации', 'taken down'))}</span>` : ''}</span>
+      <span class="ov-num"><b>${c.selections}</b><span class="small muted">${esc(tt('выборов', 'choices'))}</span></span></li>`).join('')}</ol>
+    <p class="small" style="margin:0">${all}</p>`;
+}
+function drawAttention(box, a) {
+  const items = [
+    [a.reviews, '/admin/reviews', 'Пересмотры и обращения авторов', 'Re-reviews and author appeals'],
+    [a.works, '/admin/works', 'Работы к публикации', 'Works to publish'],
+    [a.messages, '/admin/messages', 'Новые сообщения', 'New messages'],
+    [a.facApps, '/admin/applications?type=fac', 'Заявки фасилитаторов', 'Facilitator applications'],
+    [a.facManual, '/admin/applications?type=fac-manual', 'Заявки на ручной проверке ответов', 'Applications for manual review'],
+    [a.curApps, '/admin/applications?type=cur', 'Заявки кураторов', 'Curator applications'],
+    [a.workshops, '/admin/workshops', 'Заявки на онлайн-занятия', 'Online workshop requests'],
+    [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
+  ].filter((x) => x[0] > 0);
+  box.innerHTML = items.length
+    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span><span aria-hidden="true">→</span></a>`).join('')}</div>`
+    : `<p style="margin:0">${esc(tt('Сейчас всё разобрано.', 'Everything is handled right now.'))}</p>`;
+}
 export async function overview(ctx) {
   if (!guard(ctx)) return;
-  loading(ctx.main);
-  let a;
-  try { a = await api('/api/admin/attention'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
-  if (!ctx.alive()) return;
-  const items = [
-    [a.reviews, '/admin/reviews', 'Пересмотры и обращения авторов', 'Re-reviews and author appeals', 'Ждут вашего итога или окончательного решения', 'Awaiting your outcome or final decision'],
-    [a.works, '/admin/works', 'Работы к публикации', 'Works to publish', 'Кураторы рекомендовали — ждут вашего решения', 'Recommended by curators — awaiting your decision'],
-    [a.messages, '/admin/messages', 'Новые сообщения', 'New messages', 'Переписки с непрочитанными сообщениями участников', 'Conversations with unread messages from members'],
-    [a.facApps, '/admin/applications?type=fac', 'Заявки фасилитаторов', 'Facilitator applications', 'Курс и проверка пройдены', 'Course and quiz completed'],
-    [a.facManual, '/admin/applications?type=fac-manual', 'Заявки на ручной проверке ответов', 'Applications for manual review', 'Ответы проверки — на ваше решение', 'Quiz answers — for your decision'],
-    [a.curApps, '/admin/applications?type=cur', 'Заявки кураторов', 'Curator applications', '', ''],
-    [a.workshops, '/admin/workshops', 'Заявки на онлайн-занятия', 'Online workshop requests', 'Новые, ещё не просмотренные', 'New, not yet reviewed'],
-    [a.decks, '/admin/decks', 'Заявки на печатные колоды', 'Printed deck requests', 'Новые предварительные заявки', 'New preliminary requests'],
-  ].filter((x) => x[0] > 0);
-  shell(ctx, '', tt('Требует внимания', 'Needs attention'), items.length
-    ? `<div class="list adm-rows">${items.map(([n, href, ru, en, hru, hen]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b>${hru ? `<span class="small muted">${esc(tt(hru, hen))}</span>` : ''}</span><span aria-hidden="true">→</span></a>`).join('')}</div>`
-    : `<div class="card-ui flat"><b>${esc(tt('Всё разобрано', 'All done'))}</b><p class="small muted" style="margin:4px 0 0">${esc(tt('Новых работ, заявок и сообщений нет.', 'No new works, applications or messages.'))}</p></div>`);
+  const h = (id, ru, en, extra = '') => `<section class="card-ui flat stack ov-block" id="ov-${id}" aria-labelledby="ov-${id}-h"><h2 class="h3" id="ov-${id}-h" style="margin:0">${esc(tt(ru, en))}</h2>${extra}<div data-box></div></section>`;
+  const sec = shell(ctx, '', tt('Обзор', 'Overview'), `<div class="ov-totals" id="ov-totals" aria-label="${esc(tt('Итоги на сегодня', 'Totals today'))}"></div>
+    <div class="ov-grid">
+      ${h('x', 'Обмены за 30 дней', 'Exchanges, last 30 days')}
+      ${h('top', 'Выбор карт', 'Card choices', `<p class="small muted" style="margin:0">${esc(tt('За всё время, без тестовых выборов', 'All time, test choices excluded'))}</p>`)}
+      ${h('att', 'Требуют внимания', 'Need attention')}
+    </div>`);
+  const box = (id) => sec.querySelector(`#ov-${id} [data-box]`);
+  loadBlock(ctx, sec.querySelector('#ov-totals'), '/api/admin/overview', drawTotals);
+  loadBlock(ctx, box('x'), '/api/admin/exchange-stats?days=30', drawExchanges);
+  loadBlock(ctx, box('top'), '/api/admin/top-cards', drawTop);
+  loadBlock(ctx, box('att'), '/api/admin/attention', drawAttention);
+  if (location.hash === '#ov-x') { const t = sec.querySelector('#ov-x'); if (t) t.scrollIntoView(); }
 }
 
 async function settingsSection(ctx) {
@@ -94,26 +158,8 @@ async function settingsSection(ctx) {
         <p class="small muted" style="margin:0">${esc(tt('Демо-работы, встречи, подборка, сообщения и заявка. Помечены «демо», видны только в демо-режиме и не смешиваются с реальной статистикой.', 'Demo works, meetings, a selection, messages and an application. Labelled “demo”, visible only in demo mode and kept apart from real statistics.'))}</p>
         <div class="row"><button class="btn dark sm" type="button" id="seed">${esc(tt('Заполнить демо-данными', 'Fill with demo data'))}</button><button class="btn sm danger" type="button" id="clear">${esc(tt('Удалить демо-данные', 'Delete demo data'))}</button></div></div>` : ''}
     </div>`);
-  // обмены: этапы со знаменателями (без имён и текстов); ориентиры — гипотезы для проверки
-  api('/api/admin/exchange-stats?days=30').then((x) => {
-    // Знаменатель — рядом с каждым процентом (аудит 28.11, п.41). События — x_events обмена: sent (поделились или
-    // скопировали ссылку), opened (открыл не автор), answered (друг ответил); считаются обмены, созданные за период.
-    const p = x.personal;
-    const pct = (a, b) => (b ? ` (${Math.round((a / b) * 100)}%)` : '');
-    const of = (v, d, ru, en) => (d ? tt(`${v} из ${d} ${ru}`, `${v} of ${d} ${en}`) + pct(v, d) : tt(`${v} из 0 ${ru} — процент не считается`, `${v} of 0 ${en} — no percentage`));
-    const row = (t0, v) => `<tr><td>${esc(t0)}</td><td><b>${esc(String(v))}</b></td></tr>`;
-    sec.insertAdjacentHTML('beforeend', `<div class="card-ui flat stack" style="margin-top:16px"><h3 style="margin:0">${esc(tt('Обмены за 30 дней', 'Exchanges, last 30 days'))}</h3>
-      <table class="small"><tbody>${row(tt('Создано приглашений', 'Invitations created'), p.all.created)}
-      ${row(tt('Поделились или скопировали ссылку', 'Shared or copied the link'), of(p.all.sent, p.all.created, 'созданных', 'created'))}
-      ${row(tt('Открыли', 'Opened'), of(p.all.opened, p.all.sent, 'отправленных приглашений', 'sent invitations'))}
-      ${row(tt('Ответили', 'Answered'), of(p.all.answered, p.all.opened, 'открытых', 'opened'))}
-      ${row(tt('Ответивших (уникальных людей)', 'Responders (unique people)'), x.responders)}
-      ${row(tt('…из них отправили свою карту', '…of them sent their own card'), of(x.onwardAny, x.responders, 'ответивших', 'responders'))}
-      ${row(tt('— ответной картой в том же разговоре', '— a reply card in the same conversation'), of(x.onwardReply, x.responders, 'ответивших', 'responders'))}
-      ${row(tt('— новым людям (отдельный обмен)', '— to new people (separate exchange)'), of(x.onwardNew, x.responders, 'ответивших', 'responders'))}</tbody></table>
-      <p class="small muted" style="margin:0">${esc(tt('Считаются приглашения, созданные за 30 дней. «Открыли» — открыл человек по ссылке (не автор приглашения).', 'Counts invitations created in the last 30 days. “Opened” means a person other than the sender opened the link.'))}</p>
-      <p class="small muted" style="margin:0">${esc(tt('Ориентиры «ответили больше половины», «каждый третий отправил свою» — гипотезы. Гость на разных устройствах считается разными людьми; новый обмен не доказывает нового человека. Групповые ссылки будут считаться отдельно.', 'Targets “over half answered”, “one in three sent their own” are hypotheses. A guest on different devices counts as different people; a new exchange does not prove a new person. Group links will be counted separately.'))}</p></div>`);
-  }).catch(() => {});
+  // обмены за 30 дней с разбивкой и пояснениями — в «Обзоре» (13.12.2026), здесь — ссылка
+  sec.insertAdjacentHTML('beforeend', `<p class="small" style="margin-top:16px"><a href="${u('/admin#ov-x')}">${esc(tt('Обмены за 30 дней — в обзоре', 'Exchanges for the last 30 days — in the overview'))}</a></p>`);
   const sd = sec.querySelector('#seed');
   if (sd) {
     sd.addEventListener('click', async () => { sd.disabled = true; try { const r = await api('/api/admin/demo/seed', { method: 'POST' }); actNote(r.already ? tt('Демо-данные уже есть', 'Demo data already exists') : tt('Демо-данные добавлены', 'Demo data added')); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); sd.disabled = false; } });
@@ -465,7 +511,7 @@ const SECTIONS = {
   async cards(ctx) {
     const { cards } = await api('/api/admin/cards');
     if (!ctx.alive()) return;
-    const sortKey = storage.get('dc_admin_sort') || 'number';
+    const qs = ctx.query && ctx.query.get('sort'); const sortKey = ['number', 'popular', 'rate'].includes(qs) ? qs : (storage.get('dc_admin_sort') || 'number');
     const rate = (c) => (c.offers ? (c.colSelections ?? c.selections) / c.offers : 0);
     const sec = shell(ctx, 'cards', tt('Карты и статистика', 'Cards & statistics'), `
       <div class="cols-2"><form class="card-ui flat form" id="up"><h3>${esc(tt('Добавить карты', 'Add cards'))}</h3>

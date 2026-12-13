@@ -1252,7 +1252,9 @@ admin.get('/outbox', (req, res) => res.json({ letters: db.prepare('SELECT id, to
 admin.post('/demo/seed', wrap(async (req, res) => { if (!config.demoMode) return bad(res, 'demo_disabled', 403); res.json(await demo.seed()); }));
 admin.post('/demo/clear', (req, res) => { if (!config.demoMode) return bad(res, 'demo_disabled', 403); res.json(demo.clear()); });
 
-admin.get('/cards', (req, res) => {
+// «Карты и статистика» и блок «Выбор карт» обзора (13.12.2026) — одна выборка: те же выборы (choices.totalSql, без тестовых и
+// отменённых), тот же учёт демо-данных. Порядок «по числу выборов» — byChoices (так же сортирует таблица).
+function adminCardRows(scope) {
   const rows = db.prepare(`
     SELECT k.*,
       ${choices.totalSql('k')} AS selections,
@@ -1261,12 +1263,21 @@ admin.get('/cards', (req, res) => {
       (SELECT COUNT(*) FROM card_offers o WHERE o.card_id = k.id AND o.is_test = 0) AS offers,
       (SELECT COUNT(*) FROM collection_cards cc WHERE cc.card_id = k.id) AS in_collections,
       (SELECT COUNT(*) FROM comments c WHERE c.card_id = k.id AND c.deleted_at IS NULL) AS comments
-    FROM cards k WHERE ${demoWhere(demoScope(req), 'k.is_demo')} ORDER BY k.number ASC`).all();
-  res.json({ cards: rows.map((x) => ({
+    FROM cards k WHERE ${demoWhere(scope, 'k.is_demo')} ORDER BY k.number ASC`).all();
+  return rows.map((x) => ({
     ...cards.publicCard(x, { withDetails: true }), status: x.status, source: x.source, removedAt: x.removed_at, removedBy: x.removed_by, purged: !!x.purged_at,
     selections: x.selections, colSelections: x.col_selections, testSelections: x.test_selections, offers: x.offers, inCollections: x.in_collections, comments: x.comments,
     printPermission: x.print_permission,
-  })) });
+  }));
+}
+const byChoices = (a, b) => b.selections - a.selections || a.number - b.number;
+admin.get('/cards', (req, res) => res.json({ cards: adminCardRows(demoScope(req)) }));
+// Обзор: до трёх карт с наибольшим числом выборов (накопительно, «за всё время»); карты без выборов в рейтинг не входят.
+admin.get('/top-cards', (req, res) => {
+  const all = adminCardRows(demoScope(req));
+  const top = all.filter((c) => c.selections > 0).sort(byChoices).slice(0, 3)
+    .map((c) => ({ code: c.code, number: c.number, author: c.author, thumb: c.thumb, selections: c.selections, status: c.status }));
+  res.json({ top, period: 'all_time', cards: all.length });
 });
 admin.post('/cards', upload.array('images', 20), wrap(async (req, res) => {
   const files = req.files || [];
