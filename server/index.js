@@ -510,6 +510,7 @@ r.post('/api/artist/works/:id/withdraw', auth.requireUser, (req, res) => out(res
 // ---------- изменения в коллекции: история для фасилитаторов ----------
 const collection = require('./collection');
 const printRequests = require('./print-requests');
+const directPublish = require('./direct-publish');
 r.get('/api/fac/changes', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json({ changes: collection.history(req.showDemo), unseen: collection.unseen(req.user.id, req.showDemo), unreadRemoved: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'collection_removed' AND read_at IS NULL").get(req.user.id).n }); });
 r.post('/api/fac/changes/seen', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json(collection.markSeen(req.user.id)); });
 r.get('/api/works/:id', auth.requireUser, (req, res) => {
@@ -1303,6 +1304,13 @@ admin.get('/top-cards', (req, res) => {
     .map((c) => ({ code: c.code, number: c.number, author: c.author, thumb: c.thumb, selections: c.selections, status: c.status }));
   res.json({ top, period: 'all_time', cards: all.length });
 });
+// Прямая публикация (13.12.2026): одна иллюстрация, кадр 7 : 12, автор, разрешение на печать — сразу в галерею (server/direct-publish.js).
+admin.get('/cards/artists', (req, res) => res.json({ artists: directPublish.artists() }));
+admin.post('/cards/direct', artistUpload.single('image'), wrap(async (req, res) => {
+  const r = await directPublish.publish(req.user, req.file, req.body || {});
+  if (r.error) return res.status(r.error === 'artist_not_found' ? 404 : 400).json(r);
+  res.status(r.repeated ? 200 : 201).json(r);
+}));
 admin.post('/cards', upload.array('images', 20), wrap(async (req, res) => {
   const files = req.files || [];
   if (!files.length) return bad(res, 'no_images');
