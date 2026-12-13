@@ -76,7 +76,7 @@ export function login(ctx) {
         <form class="form" id="fo" style="margin-top:12px"><label class="field">${esc(tt('Пароль', 'Password'))}<input type="password" name="password" autocomplete="current-password" required></label>
           <p class="form-error" id="oerr" role="alert"></p><button class="btn dark" type="submit">${esc(tt('Войти как владелец', 'Sign in as owner'))}</button></form></details>` : ''}
       ${step === 1 && session.config.demoMode ? `<div class="card-ui flat demo-entry row between" id="demo-entry"><span><b>${esc(tt('Демо-режим', 'Demo mode'))}</b><br><span class="small muted">${esc(tt('Тестовые роли и данные — отдельно от настоящих.', 'Test roles and data, kept apart from real ones.'))}</span></span>
-        <a class="btn sm" href="${u('/demo')}">${esc(tt('Посмотреть демо', 'View the demo'))} →</a></div>` : ''}
+        <a class="btn sm" href="${u('/demo')}">${esc(tt('Посмотреть демо', 'View the demo'))}</a></div>` : ''}
     </div>`;
     const err = (m) => { const e = ctx.main.querySelector('#err'); if (e) e.textContent = m; };
     const sg = ctx.main.querySelector('#site-go');
@@ -158,8 +158,8 @@ export function profile(ctx) {
       <label class="field">${esc(tt('Публичное имя или псевдоним', 'Public name or pen name'))} <span class="hint">${esc(tt('Показывается в обсуждениях и под картами. Пусто — показывается имя.', 'Shown in discussions and under cards. Empty — your name is shown.'))}</span><input type="text" name="publicName" maxlength="100" value="${esc(s.publicName !== s.name ? s.publicName : '')}"></label>
       <p class="small muted" style="margin:0">Email: ${esc(s.email || tt('не указан', 'not set'))}</p>
       <div><button class="btn dark" type="submit">${esc(tt('Сохранить', 'Save'))}</button></div></form>
-    <div class="list">${[['/me/exchanges', ic.chats, tt('Мои обмены', 'My exchanges')], ['/me/collections', ic.cards, tt('Мои подборки', 'My collections')]].map(([href, icon, label]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(label)}</b></span><span>→</span></a>`).join('')}</div>
-    ${links.length ? `<h2 style="margin:8px 0 0">${esc(tt('Мои кабинеты', 'My spaces'))}</h2><div class="list">${links.map(([href, icon, label]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(label)}</b></span><span>→</span></a>`).join('')}</div>` : `<div class="card-ui flat"><p class="muted" style="margin:0 0 10px">${esc(tt('Хотите присоединиться к проекту?', 'Want to join the project?'))}</p><a class="btn dark" href="${u('/start#join')}">${esc(tt('Как участвовать', 'Ways to take part'))}</a></div>`}
+    <div class="list">${[['/me/exchanges', ic.chats, tt('Мои обмены', 'My exchanges')], ['/me/collections', ic.cards, tt('Мои подборки', 'My collections')]].map(([href, icon, label]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(label)}</b></span></a>`).join('')}</div>
+    ${links.length ? `<h2 style="margin:8px 0 0">${esc(tt('Мои кабинеты', 'My spaces'))}</h2><div class="list">${links.map(([href, icon, label]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(label)}</b></span></a>`).join('')}</div>` : `<div class="card-ui flat"><p class="muted" style="margin:0 0 10px">${esc(tt('Хотите присоединиться к проекту?', 'Want to join the project?'))}</p><a class="btn dark" href="${u('/start#join')}">${esc(tt('Как участвовать', 'Ways to take part'))}</a></div>`}
     ${s.isDemo ? '' : securityHtml(s)}
   </div>`;
   wireSecurity(ctx);

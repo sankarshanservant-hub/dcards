@@ -242,7 +242,7 @@ export async function start(ctx) {
     ${assets.pdf ? `<a class="small" href="${u('/guides/project/guide.pdf')}" download>${esc(tt('Полный документ о проекте (PDF)', 'The full project document (PDF)'))}</a>` : ''}
     <section class="join-block" id="join">
       <h2>${esc(tt('Как принять участие', 'How to take part'))}</h2>
-      <div class="list">${more.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></span><span>→</span></a>`).join('')}</div>
+      <div class="list">${more.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b><span class="small">${esc(tt(dru, den))}</span></span></a>`).join('')}</div>
     </section>
   </div>`;
   // переход к нужной части: заголовок не прячется под закреплённой верхней панелью (scroll-margin)

@@ -102,6 +102,7 @@ const POP_SPY = () => {
   }
 
   // --- п. 4: текстовые «Назад» / «← …» / «К …», повторяющие стрелку, — по страницам ---
+  // Строки списков (.list > a.item, например «Кабинет автора» на /me) ведут вперёд; с 13.12 в них нет «→», поэтому их исключаем.
   const work = await submit(artC, '#777');
   const BACKY = /^(←|Назад$|Назад к|Вернуться|К работам$|К подборкам$|К встречам$|К руководству$|К играм$|К чатам$|Кабинет [а-я]+$)/;
   const routes = ['/me', '/me/collections', '/me/exchanges', '/me/notifications', '/me/postcards', '/me/images', '/me/messages',
@@ -117,7 +118,7 @@ const POP_SPY = () => {
       const found = []; let noBar = [];
       for (const r of who === 'owner' ? [...routes, ...ownerRoutes] : routes) {
         await p.goto(B + r); await p.waitForTimeout(700);
-        const t = await p.evaluate((src) => { const re = new RegExp(src); return [...document.querySelectorAll('main a, main button')].filter((x) => x.getClientRects().length && !x.closest('[hidden], .viewer, dialog, .at-pop, .lp-acts, .st-pop')).map((x) => x.textContent.trim()).filter((s) => re.test(s)); }, BACKY.source);
+        const t = await p.evaluate((src) => { const re = new RegExp(src); return [...document.querySelectorAll('main a, main button')].filter((x) => x.getClientRects().length && !x.closest('[hidden], .viewer, dialog, .at-pop, .lp-acts, .st-pop') && !x.matches('.list > a.item')).map((x) => x.textContent.trim()).filter((s) => re.test(s)); }, BACKY.source);
         if (t.length) found.push(`${r}: ${t.join(' / ')}`);
         if (!(await p.locator('#backbar .nav-ic, .sb-nav .nav-ic').count())) noBar.push(r); // мастер подачи — своя строка «домик / шаг назад»
       }

@@ -49,6 +49,7 @@ const TITLES = [
   [/^Работа отклонена( \(решение принято\))?$/, (m) => `Work declined${m[1] ? ' (decided)' : ''}`],
 ];
 const BODIES = [
+  [/^Объявление проекта$/, () => 'Project announcement'],
   [/^Чем вам хочется поделиться об этой карте\?.*$/, () => 'What would you like to share about this card? It can be your inspiration, a personal story, a reflection or how the image came about.'],
   [/^Открой, чтобы сравнить ваши ответы$/, () => 'Open to compare your answers'],
   [/^Карта №(\d+) удалена из коллекции Dialogue Cards\. Если вы используете её распечатанную версию, пожалуйста, исключите её из своих рабочих материалов\.$/, (m) => `Card No. ${m[1]} has been removed from the Dialogue Cards collection. If you use a printed copy of it, please remove it from your working materials.`],

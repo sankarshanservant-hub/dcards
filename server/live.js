@@ -426,7 +426,16 @@ function mine(userId, isAdmin) {
     .map((l) => ({ id: l.id, title: l.title, slug: l.slug, status: l.status, rounds: l.round, people: l.people, feedback: l.fb, createdAt: l.created_at, endedAt: l.ended_at }));
 }
 
+/** Идущая встреча этого фасилитатора (кабинет, 13.12.2026: «Идёт встреча» и «Вернуться в пульт») — только своя, последняя незавершённая. */
+function activeOf(userId) {
+  const l = db.prepare(`SELECT l.id, l.created_at, l.meeting_id, c.title AS ctitle FROM live_sessions l JOIN collections c ON c.id = l.collection_id
+    WHERE l.facilitator_id = ? AND l.status != 'ended' ORDER BY l.id DESC LIMIT 1`).get(userId);
+  if (!l) return null;
+  const m = l.meeting_id ? db.prepare('SELECT title FROM meetings WHERE id = ?').get(l.meeting_id) : null;
+  return { id: l.id, title: (m && m.title) || l.ctitle, startedAt: l.created_at };
+}
+
 module.exports = {
-  bus, touch, version, signOut, SIGNS, pickSign, start, forFacilitator, panel, startRound, advance, startTalk, addTime, endRound, recall, setMinutes, end,
+  activeOf, bus, touch, version, signOut, SIGNS, pickSign, start, forFacilitator, panel, startRound, advance, startTalk, addTime, endRound, recall, setMinutes, end,
   removeMember, selfJoin, setFacDevice, setOddMode, bySlug, join, leave, participantState, holderPick, listenerPick, feedback, feedbackAllowed, feedbackList, feedbackFile, mine,
 };

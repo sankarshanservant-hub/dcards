@@ -119,11 +119,14 @@ const routes = [
   [/^\/chat\/?$/, (ctx) => ctx.navigate('/team/general', { replace: true })], // короткая ссылка для участников Zoom
   [/^\/me\/notifications\/?$/, notif.settings],
   [/^\/team\/(general|curators|facilitators)\/?$/, team.chat],
+  [/^\/team\/general\/announcements\/?$/, team.announcements],
+  [/^\/team\/general\/announcements\/([1-9]\d{0,15})\/?$/, team.announcement],
   [/^\/print\/?$/, team.print],
   [/^\/print-request\/?$/, prq.page],
   [/^\/print-requests\/?$/, prq.staffPage],
   [/^\/admin\/?$/, adm.overview],
-  [/^\/admin\/(stats|users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback)\/?$/, adm.section],
+  [/^\/admin\/cards\/new\/?$/, adm.cardNew],
+  [/^\/admin\/(stats|users|curators|works|applications|meetings|cards|comments|criteria|guide|letters|terms|removals|messages|workshops|decks|settings|reviews|feedback|announcements)\/?$/, adm.section],
   [/^\/admin\/messages\/(\d+)\/?$/, (ctx, id) => adm.section(ctx, 'messages', id)],
   [/^\/me\/messages\/?$/, msgs.mine],
   [/^\/workshops\/?$/, ws.page],
@@ -147,6 +150,8 @@ const PARENTS = [
   [/^\/group\/solo\/?$/, '/games', 'К играм', 'To games'],
   [/^\/group\/?$/, '/games', 'К играм', 'To games'],
   [/^\/group\/online\/?$/, '/games', 'К играм', 'To games'],
+  [/^\/team\/general\/announcements\/./, '/team/general/announcements', 'Объявления', 'Announcements'],
+  [/^\/team\/general\/announcements/, '/team/general', 'Общий чат', 'General chat'],
   [/^\/team\//, '/chats', 'К чатам', 'To chats'],
   [/^\/me\/notifications/, '/me', 'Профиль', 'Profile'],
   [/^\/me\/postcards/, '/me/collections', 'Мои подборки', 'My collections'],
@@ -156,6 +161,7 @@ const PARENTS = [
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
   [/^\/feedback\/new/, '/feedback', 'Отзывы', 'Feedback'],
   [/^\/admin\/messages\/\d/, '/admin/messages', 'Сообщения', 'Messages'],
+  [/^\/admin\/cards\/new/, '/admin/cards', 'Карты и статистика', 'Cards & statistics'],
   [/^\/admin\/./, '/admin', 'Кабинет администратора', 'Admin space'],
   [/^\/me\/messages/, '/me', 'Профиль', 'Profile'],
   [/^\/workshops/, '/artist/about', 'Для авторов', 'For authors'],
@@ -448,7 +454,7 @@ function openMenu() {
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>
       <div class="chips">${demoRoles.map(([k, ru, en]) => `<button class="chip" type="button" data-demo="${k}">${esc(tt(ru, en))}</button>`).join('')}</div>
-      <a class="small" href="${u('/demo')}">${esc(tt('Все демо-роли →', 'All demo roles →'))}</a>
+      <a class="small" href="${u('/demo')}">${esc(tt('Все демо-роли', 'All demo roles'))}</a>
     </div>` : ''}
     ${canOfferInstall() ? `<button class="mi mi-btn" type="button" data-install-app><span class="ic">${ic.phone}</span><span><b>${esc(tt('На экран телефона', 'On your phone’s screen'))}</b><small>${esc(tt('Своим значком, как приложение', 'With its own icon, like an app'))}</small></span></button>` : ''}
     <button class="mi mi-btn" type="button" data-share-app><span class="ic">${ic.share}</span><span><b>${esc(tt('Поделиться приложением', 'Share the app'))}</b></span></button>

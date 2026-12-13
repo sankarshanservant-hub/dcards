@@ -3,13 +3,36 @@
 // Здесь же — список заявок для администратора (/admin/decks) и назначенного ответственного за печать (/print-requests).
 import { esc, tt, u, api, errorText, fmtDate, ruPlural } from '../util.js';
 import { lang } from '../i18n.js';
-import { session, needLogin, noRole, loading, failed, demoPill, ic } from '../ui.js';
+import { session, needLogin, noRole, loading, failed, demoPill } from '../ui.js';
 
 const FROM = {
   library: ['/library', 'Галерея карт', 'Card gallery'],
   menu: ['/', 'На главную', 'Home'],
   facilitator: ['/facilitator', 'Кабинет фасилитатора', 'Facilitator space'],
+  admin: ['/admin/decks', 'Печатные колоды', 'Printed decks'],
 };
+// Тираж (13.12.2026, макет владельца): рубежи шкалы 0–100 и цена одной колоды по тиражу. Рубеж заказ не запускает.
+const MARKS = [30, 50, 100];
+const PRICES = [[30, 49, '1 400'], [50, 99, '1 200'], [100, null, '1 000']];
+const decksWord = (n) => (lang === 'en' ? (n === 1 ? 'deck' : 'decks') : ruPlural(n, 'колода', 'колоды', 'колод'));
+const priceRange = (a, b) => (b ? tt(`${a}–${b} колод`, `${a}–${b} decks`) : tt(`${a} и больше`, `${a} or more`));
+/** Блок «колоды в заявках»: число, шкала с рубежами, цены. n — сумма колод (null — не загрузилось). */
+export function gaugeHtml(n) {
+  const known = Number.isFinite(n); const v = known ? n : 0;
+  const fill = Math.min(100, Math.max(0, v));
+  const passed = MARKS.filter((m) => v >= m);
+  const label = known ? tt(`В предварительных заявках ${v} ${decksWord(v)}. ${passed.length ? `Пройдены рубежи: ${passed.join(', ')}.` : 'Рубеж 30 ещё не пройден.'}`, `Preliminary requests: ${v} ${decksWord(v)}. ${passed.length ? `Milestones reached: ${passed.join(', ')}.` : 'The 30 milestone is not reached yet.'}`)
+    : tt('Сумма колод в заявках не загрузилась.', 'The number of decks in requests did not load.');
+  const check = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return `<section class="pr-gauge card-ui" aria-label="${esc(tt('Тираж', 'Print run'))}">
+    <p class="pr-g-head"><b class="pr-g-n" data-decks>${known ? esc(String(v)) : '—'}</b> <span>${esc(known ? tt(`${decksWord(v)} в заявках`, `${decksWord(v)} requested`) : tt('колод в заявках', 'decks requested'))}</span></p>
+    <div class="pr-g-scale" role="img" aria-label="${esc(label)}">
+      <div class="pr-g-track"><div class="pr-g-fill" style="width:${fill}%"></div></div>
+      ${MARKS.map((m) => `<span class="pr-g-mark ${v >= m ? 'on' : ''}" style="left:${m}%" data-mark="${m}">${v >= m ? check : ''}</span><span class="pr-g-lbl ${v >= m ? 'on' : ''}" style="left:${m}%">${m}</span>`).join('')}
+    </div>
+    <dl class="pr-g-prices">${PRICES.map(([a, b, p]) => `<div><dt>${esc(priceRange(a, b))}</dt><dd>${esc(p)} ₽</dd></div>`).join('')}</dl>
+  </section>`;
+}
 export const decksText = (n) => (lang === 'en' ? `${n} ${n === 1 ? 'deck' : 'decks'}` : `${n} ${ruPlural(n, 'колода', 'колоды', 'колод')}`);
 const newKey = () => {
   try { if (crypto.randomUUID) return crypto.randomUUID(); } catch { /* */ }
@@ -27,13 +50,19 @@ export async function page(ctx) {
   const [bh, bru, ben] = FROM[from];
   ctx.back = { href: u(bh), label: tt(bru, ben) };
   loading(ctx.main);
-  let d;
-  try { d = await api('/api/print-request'); } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  let d; let total = null;
+  try {
+    const [a, t] = await Promise.all([api('/api/print-request'), api('/api/print-request/total').catch(() => null)]);
+    d = a; total = t ? t.decks : null;
+  } catch (e) { return failed(ctx.main, e, ctx.rerender); }
   if (!ctx.alive()) return;
   let req = d.request; const user = session.user;
-  ctx.main.innerHTML = `<div class="wrap page narrow pr-page"><h1>${esc(tt('Заявка на печатную колоду', 'Printed deck request'))}</h1>
-    <p>${esc(tt('Сейчас мы собираем предварительные заявки. Печатных колод пока нет, сроки печати ещё не определены. Когда появится возможность заказать колоды, мы проверим доставку в ваш город и свяжемся с вами.',
-    'We are collecting preliminary requests. There are no printed decks yet, and printing dates have not been set. When decks become available to order, we will check delivery to your city and contact you.'))}</p>
+  const title = lang === 'en' ? esc('Request for printed decks') : `${esc('Заявка на')}<br>${esc('печатные колоды')}`;
+  ctx.main.innerHTML = `<div class="wrap page narrow pr-page"><h1>${title}</h1>
+    <p class="sub pr-lead">${esc(tt('Мы собираем предварительные заявки. Сроки печати ещё не определены', 'We are collecting preliminary requests. Printing dates have not been set yet'))}</p>
+    <div id="pr-gauge">${gaugeHtml(total)}</div>
+    <p class="small muted pr-price-note">${esc(tt('Цена за одну колоду из 40 карт в твёрдой коробке. Доставка оплачивается отдельно.', 'Price per deck of 40 cards in a hard box. Delivery is paid separately.'))}</p>
+    <p class="pr-next">${esc(tt('Когда тираж будет готов к запуску, мы проверим доставку в ваш город, сообщим итоговую стоимость и попросим подтвердить заказ в приложении.', 'When the print run is ready to launch, we will check delivery to your city, tell you the final cost and ask you to confirm the order in the app.'))}</p>
     <div id="pr-box"></div></div>`;
   const box = ctx.main.querySelector('#pr-box');
   const contactHtml = () => (user
@@ -54,16 +83,16 @@ export async function page(ctx) {
     box.innerHTML = `${cur.id ? `<p class="small muted">${esc(tt('Ваша предварительная заявка уже есть — отправка обновит её.', 'You already have a preliminary request — sending will update it.'))}</p>` : ''}
       <form class="form" id="pf" novalidate>
         <div class="field pr-count"><span id="pf-count-l">${esc(tt('Количество колод', 'Number of decks'))}</span>
-          <div class="stepper" role="group" aria-labelledby="pf-count-l"><button class="btn light" type="button" data-step="-1" aria-label="${esc(tt('Меньше', 'Fewer'))}">−</button>
+          <div class="stepper" role="group" aria-labelledby="pf-count-l"><button class="btn light" type="button" data-step="-1" aria-label="${esc(tt('Уменьшить количество колод', 'Fewer decks'))}">−</button>
           <input name="count" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" required aria-labelledby="pf-count-l" value="${esc(cur.count != null ? String(cur.count) : '1')}">
-          <button class="btn light" type="button" data-step="1" aria-label="${esc(tt('Больше', 'More'))}">+</button></div></div>
+          <button class="btn light" type="button" data-step="1" aria-label="${esc(tt('Увеличить количество колод', 'More decks'))}">+</button></div></div>
         <label class="field">${esc(tt('Страна доставки', 'Delivery country'))}<input name="country" required autocomplete="country-name" maxlength="100" value="${esc(cur.country || '')}"></label>
         <label class="field">${esc(tt('Город доставки', 'Delivery city'))}<input name="city" required autocomplete="address-level2" maxlength="100" value="${esc(cur.city || '')}"></label>
-        <label class="field">${esc(tt('Комментарий', 'Comment'))} <span class="hint">${esc(tt('необязательно: пожелания и вопросы', 'optional: wishes and questions'))}</span><textarea name="comment" rows="3" maxlength="2000">${esc(cur.comment || '')}</textarea></label>
+        <label class="field">${esc(tt('Комментарий (по желанию)', 'Comment (optional)'))}<textarea name="comment" rows="3" maxlength="2000">${esc(cur.comment || '')}</textarea></label>
         ${user ? '' : `<label class="field">${esc(tt('Email для связи', 'Contact email'))}<input name="email" type="email" required autocomplete="email" maxlength="200" aria-describedby="pf-contact" value="${esc(cur.email || '')}"></label>`}
         ${contactHtml()}
         <p class="small err" id="pf-err" role="alert" hidden></p>
-        <div class="row"><button class="btn yellow" type="submit">${ic.print} ${esc(tt('Отправить заявку', 'Send the request'))}</button></div></form>`;
+        <button class="btn yellow big wide pr-submit" type="submit">${esc(tt('Оставить заявку', 'Leave a request'))}</button></form>`;
     const f = box.querySelector('#pf'); const err = box.querySelector('#pf-err');
     const clamp = (v) => Math.min(10000, Math.max(1, Number.isFinite(v) ? Math.round(v) : 1));
     f.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { const v = parseInt(f.count.value, 10); f.count.value = String(clamp((Number.isFinite(v) ? v : 0) + Number(b.dataset.step))); }));
@@ -84,6 +113,7 @@ export async function page(ctx) {
         const r = await api('/api/print-request', { method: 'POST', body });
         if (!ctx.alive()) return;
         req = r.request; done();
+        api('/api/print-request/total').then((t) => { const g = ctx.main.querySelector('#pr-gauge'); if (g && ctx.alive()) g.innerHTML = gaugeHtml(t.decks); }).catch(() => {});
       } catch (x) {
         busy = false; btn.disabled = false; err.textContent = errorText(x); err.hidden = false;
         if (x && x.status === 400) key = newKey(); // данные отклонены — следующая отправка новая; при обрыве связи повтор с тем же ключом

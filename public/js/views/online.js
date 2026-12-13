@@ -91,7 +91,7 @@ export async function choose(ctx) {
         <div class="game-how"><p>${esc(tt('Выберите игру, затем создайте комнату и отправьте приглашение. Говорить можно в любом созвоне или переписке — ответы видны прямо в игре. Регистрация не нужна.', 'Choose a game, then create a room and send an invitation. Talk on any call or chat — the answers are shown right in the game. No sign-up needed.'))}</p></div></div>
       ${from ? await crewBox(from) : ''}
       <div class="join-row">${joinButton(ic.qr)}</div>
-      <div class="list">${ONLINE_GAMES.map((g) => `<a class="item group-format" href="${u('/group/online?g=' + g.key + (from ? '&from=' + encodeURIComponent(from) : ''))}"><span class="body"><b>${esc(title(g))}</b><span class="small">${esc(desc(g))}</span><span class="small muted">${esc(limitText(g))}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>
+      <div class="list">${ONLINE_GAMES.map((g) => `<a class="item group-format" href="${u('/group/online?g=' + g.key + (from ? '&from=' + encodeURIComponent(from) : ''))}"><span class="body"><b>${esc(title(g))}</b><span class="small">${esc(desc(g))}</span><span class="small muted">${esc(limitText(g))}</span></span></a>`).join('')}</div>
     </div>`;
     wireScan(ctx.main, ctx.navigate);
     return;

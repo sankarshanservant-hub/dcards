@@ -78,6 +78,8 @@ const ERRORS = {
   image_type: ['Нужен файл JPEG или PNG.', 'A JPEG or PNG file is needed.'],
   image_too_large: ['Файл больше 10 МБ.', 'The file is larger than 10 MB.'],
   image_ratio: ['Нужна вертикальная карта в пропорциях 7 : 12 — выбери фрагмент при загрузке.', 'A vertical card in 7 : 12 proportions is needed — choose the part when uploading.'],
+  author_required: ['Укажите автора работы: выберите аккаунт автора или впишите имя для подписи.', 'Specify the author: choose the author’s account or enter a name for the caption.'],
+  artist_not_found: ['Такого автора нет среди аккаунтов авторов.', 'No such author among author accounts.'],
   criteria_required: ['Перед первой подачей прочитайте все разделы «Кратких критериев для авторов».', 'Before your first submission, read all sections of the “Short criteria for authors”.'],
   upload_error: ['Файлы не удалось принять. Попробуйте ещё раз.', 'The files could not be received. Please try again.'],
   too_large: ['Файлы слишком большие для одной отправки. Отправьте их по частям.', 'The files are too large for one submission. Send them in parts.'],

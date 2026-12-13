@@ -510,6 +510,8 @@ r.post('/api/artist/works/:id/withdraw', auth.requireUser, (req, res) => out(res
 // ---------- изменения в коллекции: история для фасилитаторов ----------
 const collection = require('./collection');
 const printRequests = require('./print-requests');
+const directPublish = require('./direct-publish');
+const announcements = require('./announcements');
 r.get('/api/fac/changes', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json({ changes: collection.history(req.showDemo), unseen: collection.unseen(req.user.id, req.showDemo), unreadRemoved: db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND kind = 'collection_removed' AND read_at IS NULL").get(req.user.id).n }); });
 r.post('/api/fac/changes/seen', auth.requireUser, (req, res) => { if (!req.has('facilitator') && !req.has('admin')) return bad(res, 'forbidden', 403); res.json(collection.markSeen(req.user.id)); });
 r.get('/api/works/:id', auth.requireUser, (req, res) => {
@@ -897,6 +899,7 @@ r.post('/api/fac/live', fac, (req, res) => {
   if (x.ok && !x.existing) live.bus.emit('col' + col.slug); // открытые страницы QR узнают о новой встрече
   out(res, x, 201);
 });
+r.get('/api/fac/live/active', fac, (req, res) => res.json({ session: live.activeOf(req.user.id) }));
 r.get('/api/fac/live', fac, (req, res) => res.json({ sessions: live.mine(req.user.id, req.has('admin')) }));
 const liveFac = (req, res) => { const s = live.forFacilitator(Number(req.params.id), req.user, req.has('admin')); if (!s) { bad(res, 'not_found', 404); return null; } return s; };
 r.get('/api/fac/live/:id', fac, (req, res) => { const s = liveFac(req, res); if (!s) return; const d = req.query.device; if (typeof d === 'string' && VISITOR_RE.test(d)) live.setFacDevice(s, d); res.json(live.panel(live.forFacilitator(s.id, req.user, true))); });
@@ -1048,6 +1051,8 @@ r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(
 r.get('/api/print-request', (req, res) => res.json(req.user
   ? { request: printRequests.mine(req.user.id), contact: { email: req.user.email || null } }
   : { request: printRequests.mineGuest(req.visitor), contact: null }));
+// Сумма колод в предварительных заявках (шкала тиража на странице заявки) — только число, всем.
+r.get('/api/print-request/total', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(printRequests.total()); });
 r.post('/api/print-request', (req, res) => {
   const wait = limits.take(req.user ? [[Q.prWhoH, 'u' + req.user.id], [Q.prAllD, 'all']] : [[Q.prIpH, req.ip], [Q.prIpD, req.ip], [Q.prAllD, 'all']]);
   if (wait) return limits.tooMany(res, wait);
@@ -1112,6 +1117,9 @@ admin.get('/overview', (req, res) => {
   });
 });
 admin.get('/site-feedback', (req, res) => res.json(siteReviews.adminList(String(req.query.kind || ''), req.showDemo || !!req.user.is_demo)));
+// Объявления проекта (13.12.2026): публикует администратор; рассылка в колокольчик — server/announcements.js
+admin.get('/announcements', (req, res) => res.json({ items: announcements.adminList(req.showDemo) }));
+admin.post('/announcements', (req, res) => out(res, announcements.publish(req.user, req.body || {}), 201));
 admin.post('/site-feedback/:id/publish', (req, res) => out(res, siteReviews.setPublished(req.user, idOf(req.params.id), (req.body || {}).on !== false, req.showDemo || !!req.user.is_demo)));
 admin.get('/workshops', (req, res) => res.json(workshops.list(req.showDemo || !!req.user.is_demo)));
 admin.post('/workshops/:id/status', (req, res) => out(res, workshops.setStatus(req.params.id, String((req.body || {}).status || ''), req.user.id)));
@@ -1303,6 +1311,13 @@ admin.get('/top-cards', (req, res) => {
     .map((c) => ({ code: c.code, number: c.number, author: c.author, thumb: c.thumb, selections: c.selections, status: c.status }));
   res.json({ top, period: 'all_time', cards: all.length });
 });
+// Прямая публикация (13.12.2026): одна иллюстрация, кадр 7 : 12, автор, разрешение на печать — сразу в галерею (server/direct-publish.js).
+admin.get('/cards/artists', (req, res) => res.json({ artists: directPublish.artists() }));
+admin.post('/cards/direct', artistUpload.single('image'), wrap(async (req, res) => {
+  const r = await directPublish.publish(req.user, req.file, req.body || {});
+  if (r.error) return res.status(r.error === 'artist_not_found' ? 404 : 400).json(r);
+  res.status(r.repeated ? 200 : 201).json(r);
+}));
 admin.post('/cards', upload.array('images', 20), wrap(async (req, res) => {
   const files = req.files || [];
   if (!files.length) return bad(res, 'no_images');
@@ -1445,6 +1460,11 @@ r.post('/api/x/:token/answer', answerQuota, (req, res) => {
   res.status(201).json({ ok: true, repeated: !!r0.repeated, exchange: exchanges.view(x, role) });
 });
 r.post('/api/x/:token/story', (req, res) => out(res, exchanges.story(String(req.params.token), req.user, req.visitor, req.body || {})));
+
+// ---------- объявления проекта (лента в общем чате; чат — только вошедшим) ----------
+r.get('/api/announcements', auth.requireUser, (req, res) => res.set('Cache-Control', 'no-store').json(announcements.list(req.user, req.showDemo)));
+r.get('/api/announcements/:id', auth.requireUser, (req, res) => { res.set('Cache-Control', 'no-store'); out(res, announcements.one(req.user, req.params.id, req.showDemo)); });
+r.post('/api/announcements/:id/read', auth.requireUser, (req, res) => out(res, announcements.markRead(req.user, req.params.id, req.showDemo)));
 
 // ---------- колокольчик (bell.js) ----------
 r.get('/api/bell', (req, res) => res.set('Cache-Control', 'no-store').json(bell.list(req.user, req.visitor, req.showDemo)));

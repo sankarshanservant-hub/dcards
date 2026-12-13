@@ -2,7 +2,8 @@
 // модерация обсуждений, критерии кураторов, журнал писем, демо-данные.
 import { esc, tt, u, api, errorText, actNote, fmtDate, storage, ruPlural } from '../util.js';
 import { openViewer } from '../viewer.js';
-import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession } from '../ui.js';
+import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, rolesText, demoPill, WORK_STATUS, statusPill, refreshSession, ic } from '../ui.js';
+import { prepareImage, recrop } from '../cropper.js';
 import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
 import { staffListHtml } from './print-request.js';
@@ -14,14 +15,14 @@ const TABS = [['', 'Обзор', 'Overview'], ['stats', 'Статистика', 
   ['works', 'Работы', 'Works'], ['reviews', 'Пересмотры', 'Re-reviews'], ['cards', 'Карты и статистика', 'Cards & statistics'], ['decks', 'Печатные колоды', 'Printed decks'], ['removals', 'Удаления карт', 'Card removals'], ['criteria', 'Причины решений', 'Decision reasons'], ['terms', 'Условия для авторов', 'Author terms'],
   ['users', 'Люди и роли', 'People & roles'], ['curators', 'Кураторы', 'Curators'], ['applications', 'Заявки на роли', 'Role applications'], ['workshops', 'Онлайн-занятия', 'Online workshops'],
   ['meetings', 'Встречи', 'Meetings'],
-  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'],
+  ['messages', 'Сообщения', 'Messages'], ['comments', 'Обсуждения и модерация', 'Discussions & moderation'], ['feedback', 'Отзывы', 'Feedback'], ['announcements', 'Объявления', 'Announcements'],
   ['settings', 'Подключения и данные', 'Connections & data'], ['guide', 'Материалы', 'Materials'], ['letters', 'Письма', 'Letters']];
 const GROUPS = [
   ['Обзор', 'Overview', ['', 'stats']], // 13.12.2026: стартовый, вход в кабинет — сюда
   ['Карты', 'Cards', ['works', 'reviews', 'cards', 'decks', 'removals', 'criteria', 'terms']],
   ['Участники', 'People', ['users', 'curators', 'applications', 'workshops']],
   ['Встречи', 'Meetings', ['meetings']],
-  ['Общение', 'Communication', ['messages', 'comments', 'feedback']],
+  ['Общение', 'Communication', ['messages', 'comments', 'feedback', 'announcements']],
   ['Настройки', 'Settings', ['settings', 'guide', 'letters']],
 ];
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
@@ -118,7 +119,7 @@ function drawAttention(box, a) {
     [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
   ].filter((x) => x[0] > 0);
   box.innerHTML = items.length
-    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span><span aria-hidden="true">→</span></a>`).join('')}</div>`
+    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}</div>`
     : `<p style="margin:0">${esc(tt('Сейчас всё разобрано.', 'Everything is handled right now.'))}</p>`;
 }
 export async function overview(ctx) {
@@ -136,6 +137,101 @@ export async function overview(ctx) {
   loadBlock(ctx, box('top'), '/api/admin/top-cards', drawTop);
   loadBlock(ctx, box('att'), '/api/admin/attention', drawAttention);
   if (location.hash === '#ov-x') { const t = sec.querySelector('#ov-x'); if (t) t.scrollIntoView(); }
+}
+
+// «Добавить иллюстрацию» (13.12.2026): прямая публикация администратором. Загрузка и кадр 7 : 12 — те же, что у авторской
+// подачи (cropper.js), публикация — server/direct-publish.js. Повтор отправки — с тем же ключом операции: одна карта.
+const DP_PRINT = () => ({ not_set: tt('Нет разрешения (как у новых карт)', 'No permission (as for new cards)'), allowed: tt('Разрешена', 'Allowed'), denied: tt('Запрещена', 'Denied') });
+const opKey = () => (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+export async function cardNew(ctx) {
+  if (!guard(ctx)) return;
+  loading(ctx.main);
+  let artists;
+  try { artists = (await api('/api/admin/cards/artists')).artists; } catch (e) { return failed(ctx.main, e, ctx.rerender); }
+  if (!ctx.alive()) return;
+  ctx.back = { href: u('/admin/cards'), label: tt('Карты и статистика', 'Cards & statistics') };
+  const sec = shell(ctx, 'cards', tt('Добавить иллюстрацию', 'Add an illustration'), '');
+  const st = { file: null, original: null, rect: null, url: '', key: opKey(), artistId: '', author: '', print: 'not_set', busy: false, err: '', done: null };
+  const setFile = (r) => {
+    if (st.url) URL.revokeObjectURL(st.url);
+    st.file = r.file; st.original = r.original || null; st.rect = r.rect || null; st.url = URL.createObjectURL(r.file); st.key = opKey(); st.err = '';
+  };
+  const artistName = (id) => { const a = artists.find((x) => String(x.id) === String(id)); return a ? a.name : ''; };
+  const draw = (focusSel) => {
+    if (st.done) {
+      sec.innerHTML = `<div class="card-ui flat stack dp-done" role="status">
+        <h2 style="margin:0">${esc(tt(`Карта ${st.done} опубликована в галерее`, `Card ${st.done} is published in the gallery`))}</h2>
+        <p class="small muted" style="margin:0">${esc(tt('Её уже видят все — в галерее, подборках и играх. Фасилитаторы увидят её в «Изменениях в коллекции».', 'Everyone can see it now — in the gallery, selections and games. Facilitators will see it in “Collection changes”.'))}</p>
+        <div class="row"><a class="btn yellow" id="dp-open" href="${u('/cards/' + encodeURIComponent(st.done))}">${esc(tt(`Открыть карту ${st.done}`, `Open card ${st.done}`))}</a>
+          <button class="btn light" type="button" id="dp-more">${ic.plus}<span>${esc(tt('Добавить ещё иллюстрацию', 'Add another illustration'))}</span></button></div>
+        <a href="${u('/admin/cards')}">${esc(tt('Карты и статистика', 'Cards & statistics'))}</a></div>`;
+      sec.querySelector('#dp-more').onclick = () => { if (st.url) URL.revokeObjectURL(st.url); Object.assign(st, { file: null, original: null, rect: null, url: '', key: opKey(), artistId: '', author: '', print: 'not_set', err: '', done: null }); draw('#dp-pick'); };
+      sec.querySelector('#dp-open').focus({ preventScroll: true });
+      return;
+    }
+    const byAccount = !!st.artistId;
+    sec.innerHTML = `<form class="card-ui flat form dp-form" id="dp" novalidate>
+      <p class="small muted" style="margin:0">${esc(tt('Карта публикуется сразу, без заявки и рассмотрения кураторами. Авторская подача по-прежнему проходит рассмотрение.', 'The card is published immediately, without a submission or curator review. Author submissions still go through review.'))}</p>
+      <div class="stack" style="gap:8px"><b id="dp-file-l">${esc(tt('Иллюстрация', 'Illustration'))}</b>
+        <span class="small muted">${esc(tt('JPEG или PNG до 10 МБ. Если пропорции не 7 : 12 — выберите фрагмент.', 'JPEG or PNG up to 10 MB. If the proportions are not 7 : 12, choose the part.'))}</span>
+        <input type="file" id="dp-file" class="sr-only" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true">
+        ${st.file ? `<div class="dp-prev"><img src="${esc(st.url)}" alt="${esc(tt('Предпросмотр карты', 'Card preview'))}"></div>
+          <div class="row">${st.original ? `<button class="btn light sm" type="button" id="dp-recrop" ${st.busy ? 'disabled' : ''}>${esc(tt('Изменить кадр', 'Change the frame'))}</button>` : ''}
+            <button class="btn light sm" type="button" id="dp-pick" ${st.busy ? 'disabled' : ''}>${esc(tt('Выбрать другой файл', 'Choose another file'))}</button></div>`
+        : `<div class="row"><button class="btn light" type="button" id="dp-pick" aria-describedby="dp-file-l">${ic.plus}<span>${esc(tt('Выбрать файл', 'Choose a file'))}</span></button></div>`}</div>
+      <label class="field" for="dp-artist">${esc(tt('Аккаунт автора', 'Author account'))}
+        <select id="dp-artist" ${st.busy ? 'disabled' : ''}><option value="">${esc(tt('— без аккаунта: имя ниже —', '— no account: name below —'))}</option>${artists.map((a) => `<option value="${a.id}" ${String(st.artistId) === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+      <label class="field" for="dp-author">${esc(tt('Имя автора для подписи', 'Author name for the caption'))}
+        <input type="text" id="dp-author" maxlength="200" autocomplete="off" value="${esc(byAccount ? artistName(st.artistId) : st.author)}" ${byAccount || st.busy ? 'disabled' : ''}>
+        <span class="small muted">${esc(byAccount ? tt('Подпись — имя из аккаунта автора; карта появится в его кабинете.', 'The caption is the name from the author’s account; the card will appear in their space.') : tt('Так подпись увидят под картой.', 'This is the caption shown under the card.'))}</span></label>
+      <label class="field" for="dp-print">${esc(tt('Разрешение на печать', 'Print permission'))}
+        <select id="dp-print" ${st.busy ? 'disabled' : ''}>${Object.entries(DP_PRINT()).map(([v, l]) => `<option value="${v}" ${st.print === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <p class="form-error" id="dp-err" role="alert">${esc(st.err)}</p>
+      <div class="row"><button class="btn yellow" type="submit" id="dp-go" ${st.busy ? 'disabled aria-busy="true"' : ''}>${esc(st.busy ? tt('Публикуем…', 'Publishing…') : st.err ? tt('Повторить публикацию', 'Try publishing again') : tt('Опубликовать в галерее', 'Publish in the gallery'))}</button></div>
+    </form>`;
+    const fi = sec.querySelector('#dp-file');
+    const pick = sec.querySelector('#dp-pick');
+    pick.onclick = () => fi.click();
+    fi.onchange = async () => {
+      const f = fi.files && fi.files[0]; fi.value = ''; if (!f) return;
+      const r = await prepareImage(f);
+      if (!ctx.alive()) return;
+      if (!r) { draw('#dp-pick'); return; }
+      if (r.error) { st.err = r.error; draw('#dp-pick'); return; }
+      setFile(r); draw('#dp-go');
+    };
+    const rc = sec.querySelector('#dp-recrop');
+    if (rc) rc.onclick = async () => {
+      const r = await recrop(st.original, st.rect);
+      if (!ctx.alive()) return;
+      if (r && r.error) { st.err = r.error; } else if (r) setFile(r);
+      draw('#dp-recrop');
+    };
+    sec.querySelector('#dp-artist').onchange = (e) => { st.artistId = e.target.value; st.key = opKey(); draw('#dp-artist'); };
+    sec.querySelector('#dp-author').oninput = (e) => { st.author = e.target.value; st.key = opKey(); };
+    sec.querySelector('#dp-print').onchange = (e) => { st.print = e.target.value; st.key = opKey(); };
+    sec.querySelector('#dp').onsubmit = async (e) => {
+      e.preventDefault();
+      if (st.busy) return;
+      if (!st.file) { st.err = tt('Выберите файл иллюстрации.', 'Choose an illustration file.'); draw('#dp-pick'); return; }
+      if (!st.artistId && !st.author.trim()) { st.err = errorText({ code: 'author_required' }); draw('#dp-author'); return; }
+      st.busy = true; st.err = ''; draw();
+      const form = new FormData();
+      form.append('image', st.file, st.file.name || 'card.jpg');
+      form.append('clientKey', st.key); form.append('artistId', st.artistId); form.append('author', st.author.trim()); form.append('printPermission', st.print);
+      try {
+        const r = await api('/api/admin/cards/direct', { method: 'POST', form });
+        if (!ctx.alive()) return;
+        st.busy = false; st.done = r.cardCode; draw();
+      } catch (x) {
+        if (!ctx.alive()) return;
+        // файл, кадр, автор и ключ операции остаются: «Повторить» не создаст вторую карту, если первая всё же записалась
+        st.busy = false; st.err = errorText(x); draw('#dp-go');
+      }
+    };
+    if (focusSel) { const el = sec.querySelector(focusSel); if (el) el.focus({ preventScroll: false }); }
+  };
+  draw();
 }
 
 async function settingsSection(ctx) {
@@ -236,6 +332,47 @@ const SECTIONS = {
     if (uid) await msgs.adminThread(ctx, sec, uid); else await msgs.adminList(ctx, sec);
     fillBadges(ctx.main);
   },
+  // Объявления проекта (13.12.2026): заголовок обязателен, текст — по желанию. Одна публикация — одна запись в «Объявлениях»
+  // общего чата и одно уведомление в колокольчике каждого участника. Ключ операции живёт до успеха: повтор после сбоя или
+  // двойное нажатие не создают вторую запись (сервер отвечает той же).
+  async announcements(ctx) {
+    const sec = shell(ctx, 'announcements', tt('Объявления', 'Announcements'), `<p class="muted">${esc(tt('Загрузка…', 'Loading…'))}</p>`);
+    const draft = { title: '', body: '', key: '' };
+    const newKey = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''));
+    let done = null;
+    const draw = (items) => {
+      sec.innerHTML = `<form class="card-ui flat stack ann-form" id="annf" novalidate>
+          <p class="small muted" style="margin:0">${esc(tt('Объявление появится в разделе «Объявления» общего чата и в колокольчике у каждого участника.', 'The announcement appears in “Announcements” in the general chat and in every participant’s bell.'))}</p>
+          <label class="field"><span>${esc(tt('Заголовок', 'Title'))}</span><input name="title" maxlength="200" required aria-describedby="ann-err" value="${esc(draft.title)}"></label>
+          <label class="field"><span>${esc(tt('Текст объявления', 'Announcement text'))} <span class="hint">${esc(tt('необязательно', 'optional'))}</span></span><textarea name="body" rows="5" maxlength="10000">${esc(draft.body)}</textarea></label>
+          <p class="form-error" id="ann-err" role="alert"></p>
+          <div class="row"><button class="btn yellow" type="submit" id="ann-go">${esc(tt('Опубликовать', 'Publish'))}</button></div>
+          ${done ? `<p class="ann-done" role="status"><b>${esc(tt('Опубликовано', 'Published'))}:</b> ${esc(done.title)} · ${esc(tt(`получателей: ${done.recipients}`, `recipients: ${done.recipients}`))} · <a href="${u(done.url)}">${esc(tt('Открыть запись', 'Open the post'))}</a></p>` : ''}
+        </form>
+        <h2 class="h3">${esc(tt('Опубликованные', 'Published'))}</h2>
+        ${items.length ? `<div class="list adm-rows ann-adm">${items.map((a) => `<a class="item" href="${u(a.url)}"><span class="body"><b>${esc(a.title)}</b><span class="small muted">${esc(fmtDate(a.createdAt, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))} · ${esc(tt(`получателей: ${a.recipients}`, `recipients: ${a.recipients}`))}</span></span></a>`).join('')}</div>`
+          : `<p class="empty">${esc(tt('Объявлений пока нет.', 'No announcements yet.'))}</p>`}`;
+      const f = sec.querySelector('#annf'); const fe = f.elements; const err = sec.querySelector('#ann-err'); const go = sec.querySelector('#ann-go');
+      fe.title.addEventListener('input', () => { draft.title = fe.title.value; });
+      fe.body.addEventListener('input', () => { draft.body = fe.body.value; });
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault(); if (go.disabled) return;
+        err.textContent = ''; done = null; const dn = sec.querySelector('.ann-done'); if (dn) dn.remove(); // прежний итог — не путать с новой публикацией
+        draft.title = fe.title.value; draft.body = fe.body.value;
+        if (!draft.title.trim()) { err.textContent = tt('Укажите заголовок.', 'Enter a title.'); fe.title.focus(); return; }
+        if (!draft.key) draft.key = newKey();
+        go.disabled = true; go.textContent = tt('Публикуем…', 'Publishing…');
+        let r;
+        try { r = await api('/api/admin/announcements', { method: 'POST', body: { title: draft.title, body: draft.body, key: draft.key } }); }
+        catch (x) { go.disabled = false; go.textContent = tt('Опубликовать', 'Publish'); err.textContent = `${errorText(x)} ${tt('Текст сохранён — нажмите «Опубликовать» ещё раз.', 'Your text is kept — press “Publish” again.')}`; return; }
+        if (!ctx.alive()) return;
+        done = r.announcement; draft.title = ''; draft.body = ''; draft.key = '';
+        await load();
+      });
+    };
+    const load = async () => { const d = await api('/api/admin/announcements'); if (ctx.alive()) draw(d.items); };
+    await load();
+  },
   // Отзывы о проекте и о прошедших встречах (12.12.2026). Отзыв о проекте с разрешением участника можно опубликовать в «Отзывы» (/feedback).
   async feedback(ctx) {
     let kind = new URLSearchParams(location.search).get('kind') === 'meeting' ? 'meeting' : 'project';
@@ -286,7 +423,7 @@ const SECTIONS = {
   // Тот же список видит назначенный ответственный за печать (/print-requests) — общий компонент staffListHtml.
   async decks(ctx) {
     const { requests } = await api('/api/print-requests'); if (!ctx.alive()) return;
-    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `${staffListHtml(requests, { canMark: true })}
+    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `<div class="row" style="margin:0 0 12px"><a class="btn light" href="${u('/print-request?from=admin')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>${staffListHtml(requests, { canMark: true })}
       <p class="small muted" style="margin-top:14px">${esc(tt('Ответственный за печать видит этот же список в своём кабинете. Назначить: «Люди и роли» → человек → роль «Печатные колоды» (только аккаунту, который хотя бы раз вошёл по коду на свой email).', 'The person responsible for printing sees the same list in their space. To assign: “People & roles” → the person → the “Printed decks” role (only an account that has signed in with a code to its email at least once).'))}</p>`);
     sec.addEventListener('click', async (e) => { const pd = e.target.closest('[data-pdone]'); if (!pd) return;
       try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); } });
@@ -507,10 +644,9 @@ const SECTIONS = {
     const qs = ctx.query && ctx.query.get('sort'); const sortKey = ['number', 'popular', 'rate'].includes(qs) ? qs : (storage.get('dc_admin_sort') || 'number');
     const rate = (c) => (c.offers ? (c.colSelections ?? c.selections) / c.offers : 0);
     const sec = shell(ctx, 'cards', tt('Карты и статистика', 'Cards & statistics'), `
-      <div class="cols-2"><form class="card-ui flat form" id="up"><h3>${esc(tt('Добавить карты', 'Add cards'))}</h3>
-          <p class="small muted" style="margin:0">${esc(tt('Прямая загрузка владельцем (без кураторов). Код присваивается автоматически, исходник хранится отдельно.', 'Direct upload by the owner (no curation). Code is assigned automatically; the original is stored separately.'))}</p>
-          <input type="file" name="images" accept="image/jpeg,image/png,image/webp,image/tiff" multiple required><label class="field">${esc(tt('Автор', 'Author'))}<input type="text" name="author" maxlength="200"></label>
-          <button class="btn dark" type="submit">${esc(tt('Загрузить', 'Upload'))}</button></form>
+      <div class="cols-2"><div class="card-ui flat stack"><h3 style="margin:0">${esc(tt('Добавить иллюстрацию', 'Add an illustration'))}</h3>
+          <p class="small muted" style="margin:0">${esc(tt('Прямая публикация администратором: загрузка, кадр 7 : 12, автор и разрешение на печать — и карта сразу в галерее, без рассмотрения кураторами.', 'Direct publication by an administrator: upload, 7 : 12 frame, author and print permission — and the card goes straight to the gallery, without curator review.'))}</p>
+          <div class="row"><a class="btn yellow" href="${u('/admin/cards/new')}">${ic.plus}<span>${esc(tt('Добавить иллюстрацию', 'Add an illustration'))}</span></a></div></div>
         <div class="card-ui flat stack"><h3>${esc(tt('Как считается статистика', 'How statistics are counted'))}</h3>
           <p class="small muted" style="margin:0">${esc(tt('«Выбрали» — общее число выборов для обсуждения: в подборках и в библиотеке, без отменённых, без выбора автором своей карты. «Предложена» — сколько участников открыли подборку с этой картой; процент — выборы в подборках к предложениям. Без регистрации участник = браузер. Тестовые и демо-подборки считаются отдельно. Правила раундов ещё согласуются.', '“Chosen” — the total number of choices for discussion: in selections and in the library, cancelled and the author’s own choices excluded. “Offered” — how many participants opened a selection with this card; the percentage is selection choices to offers. Without sign-up a participant = a browser. Test and demo selections are counted separately. Round rules are still being agreed.'))}</p>
           <label class="field">${esc(tt('Сортировка', 'Sort'))}<select id="sort"><option value="number">${esc(tt('по номеру', 'by number'))}</option><option value="popular">${esc(tt('по числу выборов', 'by choices'))}</option><option value="rate">${esc(tt('по доле выборов', 'by choice rate'))}</option></select></label></div></div>
@@ -558,10 +694,6 @@ const SECTIONS = {
         if (a) { await api(`/api/admin/cards/${a.dataset.author}`, { method: 'PATCH', body: { author: a.value } }); actNote(tt('Автор сохранён', 'Author saved')); }
         if (p) { await api(`/api/admin/cards/${p.dataset.print}/print`, { method: 'PATCH', body: { permission: p.value } }); actNote(tt('Сохранено', 'Saved')); }
       } catch (x) { actNote(errorText(x), { error: true }); }
-    });
-    sec.querySelector('#up').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try { const r = await api('/api/admin/cards', { method: 'POST', form: new FormData(e.target) }); actNote(tt(`Добавлено: ${r.created.length}`, `Added: ${r.created.length}`)); ctx.rerender(); } catch (x) { actNote(errorText(x), { error: true }); }
     });
   },
 

@@ -113,4 +113,12 @@ function notifyAll(eventKey, title, body) {
   }
   return n;
 }
-module.exports = { mine, save, mineGuest, saveGuest, list, one, notifyAll, validate, KEY_RE };
+/**
+ * Сколько колод в предварительных заявках текущего тиража (13.12.2026, страница заявки): сумма «количества» по необработанным
+ * заявкам, без демо. Только число — без людей, городов и комментариев; показывается всем, и гостю.
+ */
+function total() {
+  const r = db.prepare("SELECT COALESCE(SUM(count), 0) AS n, COUNT(*) AS requests FROM print_requests WHERE status = 'new' AND is_demo = 0").get();
+  return { decks: Number(r.n) || 0, requests: Number(r.requests) || 0 };
+}
+module.exports = { total, mine, save, mineGuest, saveGuest, list, one, notifyAll, validate, KEY_RE };

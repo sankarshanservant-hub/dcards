@@ -23,7 +23,7 @@ screen.*
 
 **Two tools:**
 
-- **The meeting console** (Facilitator space → a collection → "Start a phone meeting"). The full Dialogue Flow format: a QR
+- **The meeting console** (Facilitator space → a collection → "Start the meeting"). The full Dialogue Flow format: a QR
   code to join, rounds, pairs, timer, break, feedback. Requires the facilitator role.
 - **"Talking in pairs"** ("Play together at a meeting"). The same format, simpler: the host is one of the participants, no
   facilitator space needed. For friends, small groups and a first try.

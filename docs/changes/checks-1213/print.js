@@ -107,13 +107,15 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
     const f = await ctxFor(br, kind);
     const fu = await emailLogin(f.c, `pr-fac-${kind}@example.org`, 'Фасилитатор');
     await admin.request.post(B + `/api/admin/users/${fu.id}/roles`, { headers: H, data: { role: 'facilitator', grant: true } });
-    await f.p.goto(B + '/facilitator'); await f.p.waitForSelector('#print-box a');
-    await f.p.click('#print-box a'); await f.p.waitForSelector('#pf');
+    await f.p.goto(B + '/facilitator'); await f.p.waitForSelector('[data-k="print"]');
+    await f.p.click('[data-k="print"]'); await f.p.waitForSelector('#pf');
     ok(/from=facilitator/.test(f.p.url()), `${kind}: из кабинета фасилитатора — та же страница заявки`);
     await fillForm(f.p, { count: 1, country: 'Индия', city: 'Маяпур' }); await f.p.click('#pf [type=submit]'); await f.p.waitForSelector('.pr-done');
     await f.p.click('#backbar [data-back], #backbar [data-local]'); await f.p.waitForURL(/\/facilitator/);
     ok(/\/facilitator/.test(f.p.url()), `${kind}: «Назад» — в кабинет фасилитатора`);
-    ok(/Ваша заявка/.test(await f.p.locator('#print-box').innerText()), `${kind}: в кабинете — сводка своей заявки`);
+    await f.p.click('[data-k="print"]'); await f.p.waitForSelector('.pr-sum');
+    ok(/Ваша заявка/.test(await f.p.locator('.pr-sum').first().innerText()), `${kind}: сводка своей заявки — на странице заявки (13.12: в кабинете — только вход)`);
+    await f.p.goto(B + '/facilitator'); await f.p.waitForSelector('[data-k="print"]');
     const fm = await menuItems(f.p);
     const inCab = fm.secs.filter(([s, t]) => /Мои кабинеты/.test(s) && /печатную колоду/.test(t)).length;
     ok(inCab === 0 && fm.items.filter((x) => x.trim() === 'Запросить печатную колоду').length === 1, `${kind}: у фасилитатора пункт один и не в «Мои кабинеты»`);
@@ -173,7 +175,7 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
   const enBtns = (await en.p.locator('.gallery-end .btn').allInnerTexts()).map((x) => x.trim());
   ok(/Request a printed deck/.test(enBtns[0]) && /Take part in the project/.test(enBtns[1]), `EN: кнопки галереи (${enBtns.join(' | ')})`);
   await en.p.click('.gallery-end .btn.yellow'); await en.p.waitForSelector('#pf');
-  ok(/Printed deck request/.test(await en.p.locator('h1').innerText()) && /Contact email/.test(await en.p.locator('#pf').innerText()), 'EN: форма на английском');
+  ok(/Request for printed decks/.test(await en.p.locator('h1').innerText()) && /Contact email/.test(await en.p.locator('#pf').innerText()), 'EN: форма на английском');
   await fillForm(en.p, { country: 'Thailand', city: 'Chiang Mai', email: 'guest-en@example.org' }); await en.p.click('#pf [type=submit]'); await en.p.waitForSelector('.pr-done');
   ok(/Printed deck request received/.test(await en.p.locator('.pr-done').innerText()), 'EN: подтверждение');
   ok(!en.errs.length, `EN: без ошибок JS ${en.errs.join('; ')}`);
