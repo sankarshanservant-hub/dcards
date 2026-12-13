@@ -261,7 +261,7 @@ const SECTIONS = {
       fe.body.addEventListener('input', () => { draft.body = fe.body.value; });
       f.addEventListener('submit', async (e) => {
         e.preventDefault(); if (go.disabled) return;
-        err.textContent = '';
+        err.textContent = ''; done = null; const dn = sec.querySelector('.ann-done'); if (dn) dn.remove(); // прежний итог — не путать с новой публикацией
         draft.title = fe.title.value; draft.body = fe.body.value;
         if (!draft.title.trim()) { err.textContent = tt('Укажите заголовок.', 'Enter a title.'); fe.title.focus(); return; }
         if (!draft.key) draft.key = newKey();
