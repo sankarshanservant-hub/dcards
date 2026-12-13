@@ -46,7 +46,9 @@ test('сумма колод: публично, только число; демо
   limits.reset();
   assert.deepEqual((await call('GET', '/api/print-request/total')).json, { decks: 0, requests: 0 });
   assert.equal((await call('POST', '/api/print-request', { count: 30, country: 'Россия', city: 'Казань', key: 'k-member-0000000001' }, { cookie: member.cookie })).status, 201);
-  assert.equal((await call('POST', '/api/print-request', { count: 12, country: 'Таиланд', city: 'Чиангмай', email: 'prf-guest@example.org', key: 'k-guest-00000000001' }, { visitor: 'prf-guest-visitor-000001' })).status, 201);
+  // гость заявку не отправляет (15.12.2026); заявка, оставленная гостем раньше, считается
+  assert.equal((await call('POST', '/api/print-request', { count: 12, country: 'Таиланд', city: 'Чиангмай', email: 'prf-guest@example.org', key: 'k-guest-00000000001' }, { visitor: 'prf-guest-visitor-000001' })).status, 401);
+  db.prepare("INSERT INTO print_requests (user_id, count, country, city, contact_email) VALUES (NULL, 12, 'Таиланд', 'Чиангмай', 'prf-guest@example.org')").run();
   // демо и обработанная — не в счёт
   db.prepare("INSERT INTO print_requests (user_id, count, country, city, is_demo) VALUES (?, 500, 'X', 'Y', 1)").run(member.user.id);
   db.prepare("INSERT INTO print_requests (user_id, count, country, city, status) VALUES (?, 700, 'X', 'Y', 'done')").run(fac2.user.id);

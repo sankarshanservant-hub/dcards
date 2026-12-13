@@ -9,6 +9,7 @@ const DEFAULT_Q = { 'что ты здесь видишь?': 'what do you see her
 
 const TITLES = [
   [/^Новые истории ждут проверки$/, () => 'New stories are waiting for review'],
+  [/^Колоды готовы к печати\. Подтвердите ваш заказ$/, () => 'The decks are ready to print. Confirm your order'],
   [/^Новые истории проверены$/, () => 'New stories have been reviewed'],
   [/^Поделитесь рассказом о карте №(\d+)$/, (m) => `Share your text about card No. ${m[1]}`],
   [/^Жалобы на истории$/, () => 'Complaints about stories'],

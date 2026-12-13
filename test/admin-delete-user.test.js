@@ -122,6 +122,7 @@ test('тестовая запись удаляется вместе с неоп�
   const mine = db.prepare("INSERT INTO chat_messages (room, user_id, text) VALUES ('general', ?, 'тест')").run(tester.user.id).lastInsertRowid;
   const theirs = db.prepare("INSERT INTO chat_messages (room, user_id, text, reply_to) VALUES ('general', ?, 'ответ на тест', ?)").run(other.user.id, mine).lastInsertRowid;
 
+  // предпросмотр: работа, сообщение, обмен — те же цифры потом сверяются с фактическим удалением
   const p = await preview(owner, tester.user.id);
   assert.equal(p.status, 200);
   assert.deepEqual(p.json.blockers, []);
@@ -133,6 +134,9 @@ test('тестовая запись удаляется вместе с неоп�
   assert.equal((await del(owner, tester.user.id, 'Не то имя')).json.error, 'confirm_name');
   const r = await del(owner, tester.user.id, 'Тестовая Запись');
   assert.equal(r.status, 200, JSON.stringify(r.json)); assert.equal(r.json.ok, true);
+  // последствия из предпросмотра — те же, что фактически сделало удаление
+  assert.deepEqual(r.json.removed, p.json.willChange);
+  assert.equal(r.json.removed.works, 1); assert.equal(r.json.removed.messages, 1); assert.equal(r.json.removed.exchangesAUnlinked, 1);
 
   assert.ok(!db.prepare('SELECT 1 FROM users WHERE id = ?').get(tester.user.id));
   assert.ok(!db.prepare('SELECT 1 FROM works WHERE id = ?').get(workId));
@@ -170,4 +174,32 @@ test('опубликованная работа и решения по чужи�
   db.prepare("UPDATE works SET status = 'published' WHERE id = ?").run(w);
   assert.ok(codes(await preview(owner, author.user.id)).includes('published_works'));
   assert.ok(db.prepare('SELECT 1 FROM users WHERE id = ?').get(cur2.user.id));
+});
+
+test('запись без email, не служебная, удаляется, если ничего не мешает; служебная — нет', async () => {
+  const id = Number(db.prepare("INSERT INTO users (name) VALUES ('Без Почты')").run().lastInsertRowid);
+  const list = (await call('GET', '/api/admin/users', null, { cookie: owner.cookie })).json.users;
+  const row = list.find((x) => x.id === id); assert.ok(row); assert.equal(row.email || null, null); assert.equal(row.isOwner, false);
+  assert.equal(list.find((x) => x.id === owner.user.id).isOwner, true, 'служебная запись помечена');
+  const p = await preview(owner, id);
+  assert.deepEqual(p.json.blockers, []); assert.equal(p.json.facts.email, false); assert.equal(p.json.facts.isOwner, false);
+  const r = await del(owner, id, 'Без Почты');
+  assert.equal(r.json.ok, true, JSON.stringify(r.json));
+  assert.ok(!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id));
+  const log = (await call('GET', '/api/admin/user-deletions', null, { cookie: owner.cookie })).json.deletions;
+  assert.equal(log[0].userId, id); assert.equal(log[0].hadEmail, false);
+
+  // служебная запись владельца: сервер отказывает и предпросмотру-удалению, и прямому запросу
+  const own = await del(owner, owner.user.id, (await preview(owner, owner.user.id)).json.user.name);
+  assert.equal(own.status, 400); assert.ok(codes(own).includes('owner_account'));
+  assert.ok(db.prepare('SELECT 1 FROM users WHERE id = ?').get(owner.user.id));
+});
+
+test('без роли администратора — отказ и в списке, и в удалении', async () => {
+  const plain = await login('plain@example.org', 'Обычный Участник');
+  const victim = Number(db.prepare("INSERT INTO users (name) VALUES ('Цель')").run().lastInsertRowid);
+  assert.equal((await call('GET', '/api/admin/users', null, { cookie: plain.cookie })).status, 403);
+  assert.equal((await del(plain, victim, 'Цель')).status, 403);
+  assert.equal((await del(curator, victim, 'Цель')).status, 403, 'куратор — не администратор');
+  assert.ok(db.prepare('SELECT 1 FROM users WHERE id = ?').get(victim));
 });
