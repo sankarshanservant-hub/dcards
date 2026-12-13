@@ -454,7 +454,7 @@ function openMenu() {
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>
       <div class="chips">${demoRoles.map(([k, ru, en]) => `<button class="chip" type="button" data-demo="${k}">${esc(tt(ru, en))}</button>`).join('')}</div>
-      <a class="small" href="${u('/demo')}">${esc(tt('Все демо-роли →', 'All demo roles →'))}</a>
+      <a class="small" href="${u('/demo')}">${esc(tt('Все демо-роли', 'All demo roles'))}</a>
     </div>` : ''}
     ${canOfferInstall() ? `<button class="mi mi-btn" type="button" data-install-app><span class="ic">${ic.phone}</span><span><b>${esc(tt('На экран телефона', 'On your phone’s screen'))}</b><small>${esc(tt('Своим значком, как приложение', 'With its own icon, like an app'))}</small></span></button>` : ''}
     <button class="mi mi-btn" type="button" data-share-app><span class="ic">${ic.share}</span><span><b>${esc(tt('Поделиться приложением', 'Share the app'))}</b></span></button>

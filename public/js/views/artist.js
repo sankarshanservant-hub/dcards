@@ -25,7 +25,7 @@ function workCard(w) {
     <a class="thumb" href="${u('/artist/works/' + w.id)}" aria-label="${esc(tt(`Работа №${w.id}`, `Work #${w.id}`))}">${w.version && w.version.thumb ? `<img src="${esc(w.version.thumb)}" alt="" loading="lazy">` : ''}</a>
     <div class="body"><div class="row" style="gap:6px">${statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}
       ${w.kind === 'replacement' ? `<span class="pill">${esc(tt('Новая версия', 'New version'))} ${esc(w.targetCard ? w.targetCard.code : '')}</span>` : ''}</div>
-      <a class="small muted" href="${u('/artist/works/' + w.id)}" style="color:inherit">${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(tt('версий', 'versions'))}: ${w.versionsCount} · ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'short' }))} →</a>
+      <a class="small muted" href="${u('/artist/works/' + w.id)}" style="color:inherit">${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(tt('версий', 'versions'))}: ${w.versionsCount} · ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'short' }))}</a>
       ${w.card ? `<span class="small">${esc(tt('Карта', 'Card'))} <b>${esc(w.card.code)}</b></span>` : ''}
       ${['needs_changes', 'rejected'].includes(w.status) ? `<div class="small"><b>${esc(returned ? tt('Почему возвращена:', 'Why it was returned:') : tt('Причина решения:', 'Reason:'))}</b></div>${reasonsHtml(w.lastResult)}` : ''}
       ${returned ? `<form class="work-fix" data-fix="${w.id}">
@@ -266,7 +266,7 @@ export async function submit(ctx) {
         ${files.length ? `${thumbs(true)}
           <div class="sb-more">${pick(tt('Добавить ещё', 'Add more'), 'y-line')}</div>
           <p class="small muted" style="margin:0">${esc(tt('Вертикальный формат 7:12, JPEG или PNG, до 10 МБ на файл. Каждая работа рассматривается отдельно.', 'Vertical format 7:12, JPEG or PNG, up to 10 MB per file. Each work is reviewed separately.'))}</p>${errs}
-          <div class="row sb-acts"><button class="btn yellow" type="button" id="next">${esc(tt('Отправка', 'Submission'))} ${ic.arrow}</button></div>`
+          <div class="row sb-acts"><button class="btn yellow" type="button" id="next">${esc(tt('Отправка', 'Submission'))}</button></div>`
           : `<p class="small muted" style="margin:0">${esc(UPLOAD_HINT())}</p>${note}${errs}<div class="row sb-acts">${pick(tt('Выбрать изображения', 'Choose images'), 'yellow')}</div>`}`;
     } else {
       const busy = send.state === 'uploading' || send.state === 'processing';

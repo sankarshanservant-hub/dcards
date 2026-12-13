@@ -106,7 +106,7 @@ export async function review(ctx, id) {
         ${w.status === 'submitted' ? `<p class="small muted" style="margin:0">${esc(tt('Спорную работу можно обсудить с коллегами.', 'A disputable work can be discussed with colleagues.'))}</p>
           <div id="dbox"><button class="btn" type="button" id="dopen">${esc(tt('Вынести на обсуждение', 'Bring to discussion'))}</button></div>`
         : `<p class="small" style="margin:0">${tally.map(([v, n]) => `${esc(VOTE[v])}: <b>${n}</b>`).join(' · ')}</p>
-          <a class="small" href="${u('/team/curators?work=' + w.id)}">${esc(tt('Открыть обсуждение в чате кураторов →', 'Open the discussion in the curators’ chat →'))}</a>
+          <a class="small" href="${u('/team/curators?work=' + w.id)}">${esc(tt('Открыть обсуждение в чате кураторов', 'Open the discussion in the curators’ chat'))}</a>
           <p class="small muted" style="margin:0">${esc(tt('Коллеги открывают работу по ссылке и оставляют голоса и комментарии здесь. Пороги голосования не согласованы: голоса видны всем кураторам, окончательное решение принимает куратор.', 'Colleagues open the work from the link and leave votes and comments here. Voting thresholds are not agreed: votes are visible to all curators; a curator makes the final decision.'))}</p>
           <div class="chips">${['approve', 'return', 'reject'].map((v) => `<button class="chip" type="button" data-vote="${v}">${esc(VOTE[v])}</button>`).join('')}</div>
           <input type="text" id="vcomment" placeholder="${esc(tt('Комментарий к голосу', 'Comment on your vote'))}">`}

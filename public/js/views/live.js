@@ -137,7 +137,7 @@ export function participant(ctx, slug, col, first) {
         <p class="form-error" id="fberr" role="alert"></p>
         <button class="btn yellow" type="submit" ${ui.sending ? 'disabled' : ''}>${esc(ui.sending ? tt('Отправляем…', 'Sending…') : tt('Отправить отзыв', 'Send feedback'))}</button></form>`}
       <h2 style="margin:10px 0 0;font-size:1.15rem">${esc(tt('Станьте частью сообщества', 'Become part of the community'))}</h2>
-      <div class="list">${links.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b>${dru ? `<span class="small">${esc(tt(dru, den))}</span>` : ''}</span><span aria-hidden="true">→</span></a>`).join('')}</div>`);
+      <div class="list">${links.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b>${dru ? `<span class="small">${esc(tt(dru, den))}</span>` : ''}</span></a>`).join('')}</div>`);
   }
   const memoHtml = () => `<details class="about-df card-ui flat"><summary><span class="grow">${esc(tt('Памятка участника', 'Participant notes'))}</span><span class="chev" aria-hidden="true">▾</span></summary><div class="about-body">${(lang === 'en' ? MEMO.en : MEMO.ru).map((x) => `<p>${esc(x)}</p>`).join('')}</div></details>`;
 

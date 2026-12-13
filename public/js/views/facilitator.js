@@ -146,7 +146,7 @@ export async function meetingsList(ctx) {
   const row = (d) => `<a class="item" href="${u('/facilitator/m/' + d.m.id)}"><span class="cal" style="min-width:58px"><b>${esc(fmtTz(d.startsAt, d.m.timezone, { day: 'numeric' }))}</b><span>${esc(fmtTz(d.startsAt, d.m.timezone, { month: 'short' }))}</span></span>
     <span class="body"><b>${esc(d.m.title)} ${demoPill(d.m.isDemo)}${d.m.status === 'unpublished' ? ` <span class="pill">${esc(tt('Скрыта', 'Hidden'))}</span>` : ''}</b>
       <span class="small">${esc(fmtTz(d.startsAt, d.m.timezone, { weekday: 'long', hour: '2-digit', minute: '2-digit' }))} · ${esc(whereText(d.m))}</span>
-      <span class="small">${esc(tt(`${d.taken} из ${d.capacity} мест занято`, `${d.taken} of ${d.capacity} seats taken`))}</span></span><span aria-hidden="true">→</span></a>`;
+      <span class="small">${esc(tt(`${d.taken} из ${d.capacity} мест занято`, `${d.taken} of ${d.capacity} seats taken`))}</span></span></a>`;
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Мои встречи', 'My meetings'))}</h1></div>
     <div class="row between"><div class="seg" role="tablist">${[['upcoming', tt(`Предстоящие · ${occ.upcoming.length}`, `Upcoming · ${occ.upcoming.length}`)], ['past', tt(`Прошедшие · ${occ.past.length}`, `Past · ${occ.past.length}`)]].map(([k, lab]) => `<a role="tab" aria-selected="${k === when}" href="${u('/facilitator/meetings?when=' + k)}" style="text-decoration:none;padding:8px 14px;border-radius:999px;font-weight:600;font-size:.9rem;${k === when ? 'background:var(--accent);color:var(--on-accent)' : ''}">${esc(lab)}</a>`).join('')}</div>
@@ -804,6 +804,6 @@ export async function changes(ctx) {
       <span class="cc-k">${esc(k[0])}</span>
       <b class="cc-n">${x.current ? `<a href="${u('/library?card=' + encodeURIComponent(x.code))}">№${esc(x.number)}</a>` : `№${esc(x.number)}`}</b>${ver(x) ? ` <span class="small">${ver(x)}</span>` : ''}
       <span class="small muted cc-d">${esc(fmtDate(x.at, { day: 'numeric', month: 'long', year: 'numeric' }))}</span>
-      <span class="small cc-h">${esc(k[1])}${x.current ? ` <a href="${u('/library?card=' + encodeURIComponent(x.code))}">${esc(tt('Открыть карту →', 'Open the card →'))}</a>` : ''}</span></li>`; }).join('')}</ul>` : `<p class="empty">${esc(tt('Изменений пока нет.', 'No changes yet.'))}</p>`}
+      <span class="small cc-h">${esc(k[1])}${x.current ? ` <a href="${u('/library?card=' + encodeURIComponent(x.code))}">${esc(tt('Открыть карту', 'Open the card'))}</a>` : ''}</span></li>`; }).join('')}</ul>` : `<p class="empty">${esc(tt('Изменений пока нет.', 'No changes yet.'))}</p>`}
   </div>`;
 }

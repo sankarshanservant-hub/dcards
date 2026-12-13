@@ -119,7 +119,7 @@ function drawAttention(box, a) {
     [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
   ].filter((x) => x[0] > 0);
   box.innerHTML = items.length
-    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span><span aria-hidden="true">→</span></a>`).join('')}</div>`
+    ? `<div class="list adm-rows">${items.map(([n, href, ru, en]) => `<a class="item" href="${u(href)}"><span class="adm-count">${n}</span><span class="body"><b>${esc(tt(ru, en))}</b></span></a>`).join('')}</div>`
     : `<p style="margin:0">${esc(tt('Сейчас всё разобрано.', 'Everything is handled right now.'))}</p>`;
 }
 export async function overview(ctx) {

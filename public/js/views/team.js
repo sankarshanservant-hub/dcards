@@ -30,7 +30,7 @@ export async function rooms(ctx) {
   if (!ctx.alive()) return;
   if (d.rooms.length === 1) { ctx.navigate('/team/' + d.rooms[0].room, { replace: true }); return; }
   ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="page-head"><h1>${esc(tt('Общение', 'Community'))}</h1><p class="sub">${esc(tt('Ваши чаты. Закрытые отмечены замком.', 'Your chats. Private ones are marked with a lock.'))}</p></div>
-    <div class="list">${d.rooms.map((r) => `<a class="item" href="${u('/team/' + r.room)}"><span class="ic">${r.closed ? ic.lock : ic.chat}</span><span class="body"><b>${esc(rt(r.room))}${r.unread ? ` <span class="room-badge ${r.mentions ? 'at' : ''}">${r.mentions ? '@' : ''}${r.unread}</span>` : ''}</b><span class="small">${esc(tt(...ROOM_NOTE[r.room]))}${r.lastAt ? ` · ${esc(tt('последнее', 'last'))} ${esc(when(r.lastAt))}` : ''}</span></span><span aria-hidden="true">→</span></a>`).join('')}</div>
+    <div class="list">${d.rooms.map((r) => `<a class="item" href="${u('/team/' + r.room)}"><span class="ic">${r.closed ? ic.lock : ic.chat}</span><span class="body"><b>${esc(rt(r.room))}${r.unread ? ` <span class="room-badge ${r.mentions ? 'at' : ''}">${r.mentions ? '@' : ''}${r.unread}</span>` : ''}</b><span class="small">${esc(tt(...ROOM_NOTE[r.room]))}${r.lastAt ? ` · ${esc(tt('последнее', 'last'))} ${esc(when(r.lastAt))}` : ''}</span></span></a>`).join('')}</div>
     <p class="small muted"><a href="${u('/me/notifications')}">${esc(tt('Настройки уведомлений', 'Notification settings'))}</a></p></div>`;
 }
 
@@ -75,7 +75,7 @@ export async function chat(ctx, room) {
       ${m.replyTo ? `<button type="button" class="msg-quote" data-goto="${m.replyTo.id}"><b>${esc(m.replyTo.author)}</b> · ${esc(m.replyTo.deleted ? tt('сообщение удалено', 'message deleted') : m.replyTo.text || tt('изображение', 'image'))}</button>` : ''}
       ${m.text ? `<p>${textHtml(m)}</p>` : ''}
       ${m.attachments.length ? `<div class="msg-imgs">${m.attachments.map((a) => `<button type="button" class="msg-img" data-att="${m.id}:${a.id}" aria-label="${esc(tt('Открыть изображение', 'Open image'))}"><img src="${esc(u(a.thumb))}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
-      ${m.workId ? `<a class="btn sm" href="${u('/curator/works/' + m.workId)}">${esc(tt(`Открыть работу №${m.workId}`, `Open work #${m.workId}`))} →</a>` : ''}
+      ${m.workId ? `<a class="btn sm" href="${u('/curator/works/' + m.workId)}">${esc(tt(`Открыть работу №${m.workId}`, `Open work #${m.workId}`))}</a>` : ''}
       <div class="msg-acts"><button class="linkbtn" type="button" data-reply="${m.id}">${esc(tt('Ответить', 'Reply'))}</button>
         ${room === 'general' && fwdTargets.length ? `<button class="linkbtn" type="button" data-fwd="${m.id}">${esc(tt('Переслать', 'Forward'))}</button>` : ''}
         ${m.userId !== session.user.id ? `<button class="linkbtn" type="button" data-mention="${m.userId}">${esc(tt('Упомянуть', 'Mention'))}</button>` : ''}

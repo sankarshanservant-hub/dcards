@@ -49,7 +49,7 @@ export async function choose(ctx) {
         <p class="small one-phone"><a href="${u('/library?q=group')}">${esc(tt('Один телефон на всех? Открыть карту с вопросами для группы', 'One phone for everyone? Open a card with questions for a group'))}</a></p></div>
       ${crew}
       <div class="join-row">${joinButton(ic.qr)}</div>
-      ${(() => { const item = (f) => `<a class="item group-format" href="${u('/group?f=' + f.key + (pre ? '&collection=' + encodeURIComponent(pre) : '') + fromQ)}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span><span aria-hidden="true">→</span></a>`;
+      ${(() => { const item = (f) => `<a class="item group-format" href="${u('/group?f=' + f.key + (pre ? '&collection=' + encodeURIComponent(pre) : '') + fromQ)}"><span class="body"><b>${esc(fTitle(f))}</b><span class="small">${esc(fDesc(f))}</span></span></a>`;
         const three = GROUP_FORMATS.filter((f) => f.min === 3);
         return `<div class="list">${GROUP_FORMATS.filter((f) => !f.min).map(item).join('')}</div>${three.length ? `<h2 class="h3 g-min-head">${esc(tt('От трёх человек', 'From three people'))}</h2><div class="list">${three.map(item).join('')}</div>` : ''}`; })()}
     </div>`;
