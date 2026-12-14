@@ -1044,12 +1044,15 @@ r.put('/api/fac/application', auth.requireUser, (req, res) => out(res, community
 // Заявка на роль куратора (вошедший пользователь); решение — администратор.
 r.get('/api/curator/application', auth.requireUser, (req, res) => res.json({ isCurator: req.roles.includes('curator'), application: community.curatorApplication(req.user.id) }));
 r.post('/api/curator/application', auth.requireUser, (req, res) => { const r0 = community.submitCuratorApplication(req.user, req.body || {}); if (r0.ok) safe(() => events.applicationSubmitted('curator', req.user.id)); out(res, r0, 201); });
-// Предварительная заявка на печатную колоду (общая страница /print-request; 15.12.2026 — отправить может только вошедший,
-// гостю — 401 need_login). Прежний адрес кабинета фасилитатора — тот же код.
-r.get('/api/fac/print-request', fac, (req, res) => res.json({ request: printRequests.mine(req.user.id) }));
+// Печатные колоды (общая страница /print-request; тиражи — 16.12.2026, server/print-requests.js). Отправить заявку может только
+// вошедший (гостю — 401 need_login). Прежний адрес кабинета фасилитатора — тот же код.
+const prId = (v) => (/^[1-9]\d{0,15}$/.test(String(v ?? '')) ? Number(v) : 0);
+const runQ = (req) => prId(req.query.run) || null;
+r.get('/api/fac/print-request', fac, (req, res) => res.json(printRequests.mine(req.user.id)));
 r.post('/api/fac/print-request', fac, (req, res) => out(res, printRequests.save(req.user, req.body || {}), 201));
-r.get('/api/print-request', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(req.user ? { request: printRequests.mine(req.user.id) } : { request: null }); });
-// Сумма колод в предварительных заявках (шкала тиража на странице заявки) — только число, всем; только чтение.
+// Личная заявка в тираже (по умолчанию — текущем): только своя; гостю — только сведения о тираже.
+r.get('/api/print-request', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(printRequests.mine(req.user ? req.user.id : null, runQ(req))); });
+// Общий итог текущего тиража — всем одинаково: колоды в действующих заявках и подтверждённые; только числа; только чтение.
 r.get('/api/print-request/total', (req, res) => { res.set('Cache-Control', 'no-store'); res.json(printRequests.total()); });
 r.post('/api/print-request', (req, res) => {
   if (!req.user) return bad(res, 'need_login', 401);
@@ -1057,17 +1060,15 @@ r.post('/api/print-request', (req, res) => {
   if (wait) return limits.tooMany(res, wait);
   out(res, printRequests.save(req.user, req.body || {}), 201);
 });
-// «Подтвердить заказ» — только сам заявитель; повтор отвечает тем же подтверждением.
-const prId = (v) => (/^[1-9]\d{0,15}$/.test(String(v)) ? Number(v) : 0);
+// «Подтвердить заказ» — только сам заявитель; price — цена, которую он видел; повтор отвечает тем же подтверждением.
 r.post('/api/print-request/:id/confirm', (req, res) => {
   if (!req.user) return bad(res, 'need_login', 401);
   const id = prId(req.params.id); if (!id) return bad(res, 'not_found', 404);
-  const v = req.body && req.body.version; const version = v == null ? null : Number.isInteger(v) && v >= 0 ? v : -1;
-  out(res, printRequests.confirm(req.user, id, version));
+  out(res, printRequests.confirm(req.user, id, printRequests.priceArg(req.body && req.body.price)));
 });
-// Список заявок — администратору и назначенному ответственному за печать (роль print); только чтение.
+// Тираж и заявки — администратору и назначенному ответственному за печать (роль print); только чтение.
 const printStaff = auth.requireRole('print');
-r.get('/api/print-requests', printStaff, (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ requests: printRequests.list(demoScope(req)), canMark: req.roles.includes('admin') }); });
+r.get('/api/print-requests', printStaff, (req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ...printRequests.list(demoScope(req), runQ(req)), canMark: req.roles.includes('admin') }); });
 r.get('/api/print-requests/:id', printStaff, (req, res) => {
   const id = prId(req.params.id);
   const one = id && printRequests.one(id, demoScope(req));
@@ -1118,7 +1119,6 @@ admin.get('/overview', (req, res) => {
     worksToPublish: count(`SELECT COUNT(*) AS n FROM works WHERE status IN ('submitted','discussion') AND recommended_at IS NOT NULL AND ${dw()}`),
     users: count(`SELECT COUNT(*) AS n FROM users WHERE ${dw()}`),
     pendingApplications: count(`SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND ${dw()}`) + count(`SELECT COUNT(*) AS n FROM curator_applications WHERE status = 'submitted' AND ${dw()}`),
-    printRequests: count(`SELECT COUNT(*) AS n FROM print_requests WHERE status = 'new' AND ${dw()}`),
     registrations: count(`SELECT COUNT(*) AS n FROM registrations r JOIN meeting_dates d ON d.id = r.date_id JOIN meetings m ON m.id = d.meeting_id WHERE r.status = 'active' AND ${dw('m.is_demo')}`),
     comments: count(`SELECT COUNT(*) AS n FROM comments WHERE deleted_at IS NULL AND ${dw()}`),
     demoScope: sc, mailConnected: mail.connected(), demoMode: config.demoMode,
@@ -1145,7 +1145,6 @@ admin.get('/attention', (req, res) => {
     facApps: n(`SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND manual_review = 0 AND ${dw('is_demo')}`),
     facManual: n(`SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND manual_review = 1 AND ${dw('is_demo')}`),
     curApps: n(`SELECT COUNT(*) AS n FROM curator_applications WHERE status = 'submitted' AND ${dw('is_demo')}`),
-    decks: n(`SELECT COUNT(*) AS n FROM print_requests WHERE status = 'new' AND ${dw('is_demo')}`),
     messages: community.dmUnreadAdmin(req.user.id, demo),
     workshops: workshops.newCount(demo),
     reviews: reviews.adminPending(sc),
@@ -1248,11 +1247,17 @@ admin.post('/guides/:g/:kind', (req, res, next) => (req.user.is_demo ? bad(res, 
   if (!name.endsWith('.pdf')) fs.writeFileSync(path.join(assetDir, name + '.type'), req.file.mimetype);
   res.status(201).json({ ok: true });
 });
-admin.get('/print-requests', (req, res) => res.json({ requests: printRequests.list(demoScope(req)) }));
-admin.post('/print-requests/:id/done', (req, res) => out(res, printRequests.markDone(prId(req.params.id))));
-// Расчёт заказа (15.12.2026): черновик сумм и публикация — только администратор; после подтверждения суммы не меняются.
-admin.post('/print-requests/:id/quote', (req, res) => out(res, printRequests.saveQuote(prId(req.params.id), req.body || {})));
-admin.post('/print-requests/:id/publish', (req, res) => out(res, printRequests.publishQuote(prId(req.params.id))));
+admin.get('/print-requests', (req, res) => res.json(printRequests.list(demoScope(req), runQ(req))));
+// Тираж (16.12.2026): запрос подтверждения, сообщение подтвердившим, «Колоды готовы к печати», новый тираж — только администратор;
+// каждое массовое действие — сначала предпросмотр, отправка — отдельным запросом; повтор не дублирует уведомления.
+const printAdminWrite = (req, res, next) => (req.user.is_demo ? bad(res, 'demo_readonly', 403) : next());
+admin.get('/print-runs/:id/ask-preview', (req, res) => out(res, printRequests.askPreview(prId(req.params.id), req.query.price)));
+admin.post('/print-runs/:id/ask', printAdminWrite, (req, res) => out(res, printRequests.ask(prId(req.params.id), req.body && req.body.price)));
+admin.get('/print-runs/:id/message-preview', (req, res) => out(res, printRequests.messagePreview(prId(req.params.id))));
+admin.post('/print-runs/:id/message', printAdminWrite, (req, res) => out(res, printRequests.message(prId(req.params.id), req.body || {})));
+admin.get('/print-runs/:id/launch-preview', (req, res) => out(res, printRequests.launchPreview(prId(req.params.id))));
+admin.post('/print-runs/:id/launch', printAdminWrite, (req, res) => { const r0 = printRequests.launch(prId(req.params.id), req.body && req.body.token, req.user.id); return r0.error === 'print_launch_changed' ? bad(res, r0.error, 409, r0) : out(res, r0); });
+admin.post('/print-runs/new', printAdminWrite, (req, res) => out(res, printRequests.openNew(req.user.id)));
 // Ответственные за печатные колоды (роль print): список, назначение по email подтверждённого аккаунта, отзыв.
 admin.get('/print-staff', (req, res) => res.json({ people: printRequests.staffPeople() }));
 admin.post('/print-staff', (req, res) => {

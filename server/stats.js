@@ -172,7 +172,6 @@ function attention(scope, adminId) {
     roleApplications: n("SELECT COUNT(*) AS n FROM fac_applications WHERE status = 'submitted' AND (@all = 1 OR is_demo = @demo)")
       + n("SELECT COUNT(*) AS n FROM curator_applications WHERE status = 'submitted' AND (@all = 1 OR is_demo = @demo)"),
     workshops: n("SELECT COUNT(*) AS n FROM workshop_requests WHERE status = 'new' AND (@all = 1 OR is_demo = @demo)"),
-    print: n("SELECT COUNT(*) AS n FROM print_requests WHERE status = 'new' AND (@all = 1 OR is_demo = @demo)"),
     feedbackUnseen: null, feedbackNote: 'у отзывов нет отметки «просмотрено»',
     messages: require('./community').dmUnreadAdmin(adminId, scope !== false),
   };

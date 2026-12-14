@@ -140,5 +140,6 @@ test('игра компанией: начало и завершение — по
 test('«Требует внимания» не зависит от периода', async () => {
   db.prepare("INSERT INTO print_requests (user_id, status, created_at) VALUES (?, 'new', '2025-01-01T00:00:00Z')").run(member.user.id);
   const a = (await stats(MSK)).json.attention; const b = (await stats({ from: '2020-01-01', to: '2020-01-01', tz: 'UTC' })).json.attention;
-  assert.deepEqual(a, b); assert.ok(a.print >= 1); assert.equal(a.feedbackUnseen, null);
+  // заявки на печатные колоды ручной обработки не ждут (16.12.2026): в «Требует внимания» их нет
+  assert.deepEqual(a, b); assert.equal(a.print, undefined); assert.equal(a.feedbackUnseen, null);
 });
