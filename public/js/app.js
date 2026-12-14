@@ -439,7 +439,7 @@ function openMenu() {
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
     ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
-    ${mi('/print-request?from=menu', ic.print, 'Запросить печатную колоду', 'Request a printed deck')}
+    ${mi('/print-request?from=menu', ic.print, 'Печатные колоды', 'Printed decks')}
     ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>

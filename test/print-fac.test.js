@@ -42,19 +42,20 @@ before(async () => {
 });
 after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
-test('сумма колод: публично, только число; демо и обработанные не считаются', async () => {
+test('сумма колод: публично, только числа; демо и заявки вне тиража не считаются', async () => {
   limits.reset();
-  assert.deepEqual((await call('GET', '/api/print-request/total')).json, { decks: 0, requests: 0 });
+  const t0 = (await call('GET', '/api/print-request/total')).json; assert.equal(t0.decks, 0); assert.equal(t0.requests, 0);
+  const run = t0.run.id;
   assert.equal((await call('POST', '/api/print-request', { count: 30, country: 'Россия', city: 'Казань', key: 'k-member-0000000001' }, { cookie: member.cookie })).status, 201);
   // гость заявку не отправляет (15.12.2026); заявка, оставленная гостем раньше, считается
   assert.equal((await call('POST', '/api/print-request', { count: 12, country: 'Таиланд', city: 'Чиангмай', email: 'prf-guest@example.org', key: 'k-guest-00000000001' }, { visitor: 'prf-guest-visitor-000001' })).status, 401);
-  db.prepare("INSERT INTO print_requests (user_id, count, country, city, contact_email) VALUES (NULL, 12, 'Таиланд', 'Чиангмай', 'prf-guest@example.org')").run();
-  // демо и обработанная — не в счёт
-  db.prepare("INSERT INTO print_requests (user_id, count, country, city, is_demo) VALUES (?, 500, 'X', 'Y', 1)").run(member.user.id);
-  db.prepare("INSERT INTO print_requests (user_id, count, country, city, status) VALUES (?, 700, 'X', 'Y', 'done')").run(fac2.user.id);
+  db.prepare("INSERT INTO print_requests (user_id, count, country, city, contact_email, run_id) VALUES (NULL, 12, 'Таиланд', 'Чиангмай', 'prf-guest@example.org', ?)").run(run);
+  // демо и заявка вне выпущенного тиража (lapsed) — не в счёт (16.12.2026: «обработана» больше не исключает заявку)
+  db.prepare("INSERT INTO print_requests (user_id, count, country, city, is_demo, run_id) VALUES (?, 500, 'X', 'Y', 1, ?)").run(member.user.id, run);
+  db.prepare("INSERT INTO print_requests (user_id, count, country, city, status, run_id) VALUES (?, 700, 'X', 'Y', 'lapsed', ?)").run(fac2.user.id, run);
   const t = await call('GET', '/api/print-request/total');
   assert.equal(t.status, 200);
-  assert.deepEqual(t.json, { decks: 42, requests: 2 }, 'только число колод и заявок — без людей, городов и комментариев');
+  assert.deepEqual(t.json, { run: { id: run, status: 'collecting', price: null, finalPrice: null }, decks: 42, requests: 2, confirmedDecks: 0 }, 'только числа — без людей, городов и комментариев');
   assert.ok(!JSON.stringify(t.json).includes('example.org'));
 });
 

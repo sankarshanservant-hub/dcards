@@ -1,9 +1,9 @@
-// Предварительная заявка на печатную колоду: общая страница; с 15.12.2026 отправить может только вошедший (гость — 401),
-// одна действующая заявка на человека; повтор той же отправки — одна запись; старые заявки (прежний формат, из кабинета
-// фасилитатора, и гостевые) переносятся и видны администратору; список и запись — только администратору и ответственным
-// (роль print, назначение по email подтверждённого аккаунта, отзыв); расчёт, публикация с одним уведомлением, подтверждение
-// заказа владельцем заявки (повтор и одновременные запросы — одно подтверждение).
-// База создаётся заранее в прежнем формате (user_id NOT NULL, роли без print), чтобы проверить перенос. Адреса — example.org.
+// Печатные колоды: заявка (только вошедший, одна действующая в тираже, повтор — одна запись), перенос старых заявок в тираж
+// (в том числе «обработанной»), общий итог тиража одинаков для всех, список и запись — администратору и ответственным (роль
+// print). Тиражи (16.12.2026): запрос подтверждения с предпросмотром, подтверждение, цена по подтверждённому тиражу, снижение
+// без нового согласия и защита от повышения, «Написать подтвердившим», «Колоды готовы к печати» с перепроверкой, новый тираж.
+// База создаётся заранее в прежнем формате (user_id NOT NULL, статусы new/done, роли без print), чтобы проверить перенос.
+// Адреса — example.org.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -24,8 +24,26 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcards-print-'));
       comment TEXT NOT NULL DEFAULT '', updated_at TEXT);
     INSERT INTO users (id, email, name, last_login_at) VALUES (1, 'old-fac@example.org', 'Прежний фасилитатор', '2026-11-30T10:00:00Z');
     INSERT INTO user_roles (user_id, role) VALUES (1, 'facilitator');
-    INSERT INTO print_requests (user_id, count, country, city, comment) VALUES (1, 3, 'Россия', 'Казань', 'старая заявка');`);
+    INSERT INTO print_requests (user_id, count, country, city, comment) VALUES (1, 3, 'Россия', 'Казань', 'старая заявка');
+    INSERT INTO users (id, email, name, last_login_at) VALUES (2, 'old-done@example.org', 'Прежний заявитель', '2026-12-01T10:00:00Z');`);
   old.close();
+}
+// Счётчик 0/2 (проверка 14.12.2026): одна заявка на 2 колоды со статусом «обработана» (done). Прежний общий итог считал только
+// status = 'new' (до 15.12.2026), затем status IN ('new','quoted','confirmed') — «обработанная» заявка выпадала из итога на любом
+// входе. Воспроизводим на копии базы до переноса: оба прежних запроса дают 0.
+const OLD_TOTAL_1213 = "SELECT COALESCE(SUM(count), 0) AS n FROM print_requests WHERE status = 'new' AND is_demo = 0";
+const OLD_TOTAL_1215 = "SELECT COALESCE(SUM(count), 0) AS n FROM print_requests WHERE status IN ('new','quoted','confirmed') AND is_demo = 0";
+let oldTotals;
+{
+  const copy = path.join(dataDir, 'copy.sqlite'); fs.copyFileSync(path.join(dataDir, 'dcards.sqlite'), copy);
+  const c = new DatabaseSync(copy);
+  c.exec("DELETE FROM print_requests; INSERT INTO print_requests (user_id, count, country, city, status) VALUES (2, 2, 'Россия', 'Москва', 'done');");
+  oldTotals = [c.prepare(OLD_TOTAL_1213).get().n, c.prepare(OLD_TOTAL_1215).get().n];
+  c.close(); fs.rmSync(copy);
+  // та же «обработанная» заявка — в рабочей тестовой базе до переноса
+  const o = new DatabaseSync(path.join(dataDir, 'dcards.sqlite'));
+  o.exec("INSERT INTO print_requests (user_id, count, country, city, comment, status) VALUES (2, 2, 'Россия', 'Москва', 'обработанная', 'done');");
+  o.close();
 }
 process.env.DATA_DIR = dataDir;
 process.env.ADMIN_PASSWORD = 'test-password-long-enough';
@@ -64,12 +82,24 @@ before(async () => {
 });
 after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
+test('причина 0/2: прежний итог не считал «обработанную» заявку; теперь она в итоге тиража', async () => {
+  assert.deepEqual(oldTotals, [0, 0], 'прежние запросы итога на «обработанной» заявке на 2 колоды дают 0');
+  const done = db.prepare('SELECT * FROM print_requests WHERE user_id = 2').get();
+  assert.equal(done.status, 'new'); assert.equal(done.legacy_status, 'done'); assert.equal(done.count, 2); assert.equal(done.comment, 'обработанная');
+  assert.equal(done.run_id, db.prepare('SELECT id FROM print_runs ORDER BY id DESC LIMIT 1').get().id);
+  const t = (await call('GET', '/api/print-request/total')).json;
+  assert.equal(t.decks, 3 + 2, 'старая заявка 3 + «обработанная» 2');
+  // from на итог не влияет: один и тот же ответ, без кэша
+  const res = await fetch(base + '/api/print-request/total'); assert.equal(res.headers.get('cache-control'), 'no-store');
+});
+
 test('перенос: прежняя заявка и роль сохранились, гостевая строка допустима', () => {
   const row = db.prepare('SELECT * FROM print_requests WHERE user_id = 1').get();
-  assert.equal(row.comment, 'старая заявка'); assert.equal(row.count, 3);
+  assert.equal(row.comment, 'старая заявка'); assert.equal(row.count, 3); assert.ok(row.run_id);
   assert.deepEqual(db.prepare('SELECT role FROM user_roles WHERE user_id = 1').all().map((r) => r.role), ['facilitator']);
   assert.doesNotMatch(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'print_requests'").get().sql, /user_id\s+INTEGER\s+NOT NULL/i);
-  assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'print_requests'").get().sql, /'quoted','confirmed'/);
+  assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'print_requests'").get().sql, /'lapsed'/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM print_runs').get().n, 1);
   assert.match(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'user_roles'").get().sql, /'print'/);
 });
 
@@ -82,7 +112,7 @@ test('гость не может оставить заявку: 401 need_login, 
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM print_requests').get().n, n0);
   assert.equal((await call('GET', '/api/print-request', null, { visitor: V1 })).json.request, null);
   // гостевая заявка, оставленная до 15.12.2026, — в базе как была (её увидит администратор)
-  db.prepare("INSERT INTO print_requests (user_id, count, country, city, contact_email, visitor) VALUES (NULL, 2, 'Таиланд', 'Чиангмай', 'guest1@example.org', ?)").run(V1);
+  db.prepare("INSERT INTO print_requests (user_id, count, country, city, contact_email, visitor, run_id) VALUES (NULL, 2, 'Таиланд', 'Чиангмай', 'guest1@example.org', ?, 1)").run(V1);
 });
 
 test('участник: заявка без email в форме, повторная отправка исправляет ту же', async () => {
@@ -92,7 +122,7 @@ test('участник: заявка без email в форме, повторн�
   const r2 = await call('POST', '/api/print-request', { count: 5, country: 'Россия', city: 'Москва', key: 'member-key-0002' }, { cookie: member.cookie });
   assert.ok(r2.json.updated); assert.equal(r2.json.request.id, r1.json.request.id); assert.equal(r2.json.request.count, 5);
   const me = (await call('GET', '/api/print-request', null, { cookie: member.cookie })).json;
-  assert.equal(me.request.count, 5); assert.equal(me.request.quote, null);
+  assert.equal(me.request.count, 5); assert.equal(me.request.agreedPrice, null); assert.equal(me.run.status, 'collecting');
   // двойное нажатие с одним ключом — одна запись
   const n0 = db.prepare('SELECT COUNT(*) AS n FROM print_requests WHERE user_id = ?').get(member.user.id).n;
   const [a, b] = await Promise.all([1, 2].map(() => call('POST', '/api/print-request', { count: 5, country: 'Россия', city: 'Москва', key: 'member-key-0003' }, { cookie: member.cookie })));
@@ -128,7 +158,10 @@ test('назначенный ответственный (print) видит то�
   assert.equal(one.status, 200); assert.equal(one.json.request.id, a[0].id);
   for (const bad of ['999999', '12abc', '0x10']) assert.equal((await call('GET', `/api/print-requests/${bad}`, null, { cookie: curA.cookie })).status, 404, bad);
   assert.equal((await call('GET', '/api/print-requests', null, { cookie: curB.cookie })).status, 403, 'другой куратор');
-  assert.equal((await call('POST', `/api/admin/print-requests/${a[0].id}/done`, {}, { cookie: curA.cookie })).status, 403, 'ответственный не меняет статус');
+  for (const [m, url] of [['GET', '/api/admin/print-runs/1/ask-preview'], ['POST', '/api/admin/print-runs/1/ask'], ['POST', '/api/admin/print-runs/1/launch'], ['POST', '/api/admin/print-runs/new'], ['POST', '/api/admin/print-runs/1/message']]) {
+    assert.equal((await call(m, url, m === 'POST' ? {} : null, { cookie: curA.cookie })).status, 403, `ответственный: ${url}`);
+  }
+  assert.ok(p.json.summary && p.json.run, 'ответственный видит сводку тиража');
   // ответственный видит контакт заявителя: имя и email аккаунта
   const m = p.json.requests.find((x) => x.userId === member.user.id);
   assert.equal(m.email, 'pr-member@example.org'); assert.equal(m.name, 'Участник');
@@ -161,99 +194,11 @@ test('ответственные: только подтверждённый ак
   assert.deepEqual((await call('GET', '/api/admin/print-staff', null, { cookie: admin })).json.people, []);
 });
 
-// Расчёт и подтверждение (15.12.2026)
-let buyerA; let buyerB; let reqA; let reqB;
-const bellOf = (uid) => db.prepare("SELECT * FROM notifications WHERE user_id = ? AND kind = 'print_decks' ORDER BY id").all(uid);
-test('расчёт: черновик не виден заявителю; опубликовать — только после сохранения; одно уведомление', async () => {
-  limits.reset();
-  buyerA = await login('pr-buyer-a@example.org', 'Покупатель А');
-  buyerB = await login('pr-buyer-b@example.org', 'Покупатель Б');
-  reqA = (await call('POST', '/api/print-request', { count: 2, country: 'Россия', city: 'Москва', key: 'buyer-a-key-01' }, { cookie: buyerA.cookie })).json.request;
-  reqB = (await call('POST', '/api/print-request', { count: 2, country: 'Таиланд', city: 'Чиангмай', key: 'buyer-b-key-01' }, { cookie: buyerB.cookie })).json.request;
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/publish`, {}, { cookie: admin })).json.error, 'print_quote_unsaved');
-  for (const bad of [{ pricePerDeck: 0, delivery: 10 }, { pricePerDeck: 'abc', delivery: 10 }, { pricePerDeck: 1200, delivery: -1 }, { pricePerDeck: 1.5, delivery: 1 }]) {
-    assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/quote`, bad, { cookie: admin })).status, 400, JSON.stringify(bad));
-  }
-  const sa = await call('POST', `/api/admin/print-requests/${reqA.id}/quote`, { pricePerDeck: 1200, delivery: 400 }, { cookie: admin });
-  assert.equal(sa.status, 200); assert.deepEqual(sa.json.request.draft, { pricePerDeck: 1200, delivery: 400, total: 2800 });
-  await call('POST', `/api/admin/print-requests/${reqB.id}/quote`, { pricePerDeck: 1200, delivery: 900 }, { cookie: admin });
-  // черновик заявителю не виден
-  assert.equal((await call('GET', '/api/print-request', null, { cookie: buyerA.cookie })).json.request.quote, null);
-  // куратор и ответственный не считают и не публикуют
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/quote`, { pricePerDeck: 1, delivery: 0 }, { cookie: curB.cookie })).status, 403);
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/publish`, {}, { cookie: curB.cookie })).status, 403);
-  // /total ничего не шлёт и суммы не трогает
-  await call('GET', '/api/print-request/total');
-  assert.equal(bellOf(buyerA.user.id).length, 0);
-  for (const r of [reqA, reqB]) {
-    const p1 = await call('POST', `/api/admin/print-requests/${r.id}/publish`, {}, { cookie: admin });
-    assert.equal(p1.status, 200); assert.equal(p1.json.published, true); assert.equal(p1.json.request.status, 'quoted');
-    const p2 = await call('POST', `/api/admin/print-requests/${r.id}/publish`, {}, { cookie: admin });
-    assert.equal(p2.json.published, false, 'тот же расчёт ещё раз — без новой версии');
-  }
-  const bA = bellOf(buyerA.user.id);
-  assert.equal(bA.length, 1, 'одно уведомление');
-  assert.equal(bA[0].title, 'Колоды готовы к печати. Подтвердите ваш заказ');
-  assert.equal(bA[0].url, '/print-request?from=bell#order');
-  assert.equal(bellOf(buyerB.user.id).length, 1);
-  const qa = (await call('GET', '/api/print-request', null, { cookie: buyerA.cookie })).json.request;
-  const qb = (await call('GET', '/api/print-request', null, { cookie: buyerB.cookie })).json.request;
-  assert.equal(qa.status, 'quoted'); assert.deepEqual([qa.quote.pricePerDeck, qa.quote.delivery, qa.quote.total], [1200, 400, 2800]);
-  assert.deepEqual([qb.quote.pricePerDeck, qb.quote.delivery, qb.quote.total], [1200, 900, 3300]);
-  assert.notEqual(qa.quote.total, qb.quote.total, 'разная доставка — разный итог');
-  // пока готовится заказ — новую заявку не создать
-  assert.equal((await call('POST', '/api/print-request', { count: 9, country: 'Россия', city: 'Москва', key: 'buyer-a-key-02' }, { cookie: buyerA.cookie })).json.error, 'print_request_locked');
-  // ответственный за печать видит суммы и статус, но не меняет
-  await call('POST', '/api/admin/print-staff', { email: 'pr-cur-a@example.org' }, { cookie: admin });
-  const st = (await call('GET', `/api/print-requests/${reqA.id}`, null, { cookie: curA.cookie })).json.request;
-  assert.equal(st.status, 'quoted'); assert.equal(st.quote.total, 2800);
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/quote`, { pricePerDeck: 1, delivery: 0 }, { cookie: curA.cookie })).status, 403);
-  await call('POST', `/api/admin/print-staff/${curA.user.id}/revoke`, {}, { cookie: admin });
-});
-
-test('новая версия расчёта — новое уведомление; подтверждение старой версии не проходит', async () => {
-  await call('POST', `/api/admin/print-requests/${reqB.id}/quote`, { pricePerDeck: 1000, delivery: 900 }, { cookie: admin });
-  const before = (await call('GET', '/api/print-request', null, { cookie: buyerB.cookie })).json.request;
-  assert.equal(before.quote.total, 3300, 'до публикации заявитель видит прежний расчёт');
-  await call('POST', `/api/admin/print-requests/${reqB.id}/publish`, {}, { cookie: admin });
-  assert.equal(bellOf(buyerB.user.id).length, 2);
-  const old = await call('POST', `/api/print-request/${reqB.id}/confirm`, { version: before.quote.version }, { cookie: buyerB.cookie });
-  assert.equal(old.status, 400); assert.equal(old.json.error, 'print_quote_changed');
-  const now = (await call('GET', '/api/print-request', null, { cookie: buyerB.cookie })).json.request;
-  assert.equal(now.quote.total, 2900);
-  const ok = await call('POST', `/api/print-request/${reqB.id}/confirm`, { version: now.quote.version }, { cookie: buyerB.cookie });
-  assert.equal(ok.status, 200); assert.equal(ok.json.request.status, 'confirmed'); assert.equal(ok.json.request.confirmedTotal, 2900);
-});
-
-test('подтверждение: чужой — not_found; повтор и одновременные запросы — одно подтверждение; после — расчёт не меняется', async () => {
-  // чужой не подтверждает и не видит
-  for (const c of [buyerB.cookie, member.cookie]) {
-    const r = await call('POST', `/api/print-request/${reqA.id}/confirm`, { version: 1 }, { cookie: c });
-    assert.equal(r.status, 404); assert.equal(r.json.error, 'not_found');
-  }
-  assert.equal((await call('GET', `/api/print-requests/${reqA.id}`, null, { cookie: buyerB.cookie })).status, 403);
-  assert.equal((await call('POST', `/api/print-request/${reqA.id}/confirm`, { version: 1 })).status, 401, 'гость');
-  for (const bad of ['12abc', '0x10', '0']) assert.equal((await call('POST', `/api/print-request/${bad}/confirm`, {}, { cookie: buyerA.cookie })).status, 404, bad);
-  const v = (await call('GET', '/api/print-request', null, { cookie: buyerA.cookie })).json.request.quote.version;
-  const rs = await Promise.all(Array.from({ length: 20 }, () => call('POST', `/api/print-request/${reqA.id}/confirm`, { version: v }, { cookie: buyerA.cookie })));
-  assert.ok(rs.every((r) => r.status === 200 && r.json.request.status === 'confirmed' && r.json.request.confirmedTotal === 2800));
-  assert.equal(rs.filter((r) => r.json.confirmed).length, 1, 'подтверждение записано один раз');
-  const row = db.prepare('SELECT * FROM print_requests WHERE id = ?').get(reqA.id);
-  assert.equal(row.status, 'confirmed'); assert.equal(row.confirmed_total, 2800);
-  const again = await call('POST', `/api/print-request/${reqA.id}/confirm`, { version: v }, { cookie: buyerA.cookie });
-  assert.equal(again.json.request.confirmedAt, row.confirmed_at, 'повтор отвечает тем же');
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/quote`, { pricePerDeck: 1, delivery: 0 }, { cookie: admin })).json.error, 'print_quote_locked');
-  assert.equal((await call('POST', `/api/admin/print-requests/${reqA.id}/publish`, {}, { cookie: admin })).json.error, 'print_quote_locked');
-  // в списке администратора — статус и суммы; старая гостевая заявка — с email
-  const list = (await call('GET', '/api/print-requests', null, { cookie: admin })).json.requests;
-  const la = list.find((x) => x.id === reqA.id);
-  assert.equal(la.status, 'confirmed'); assert.equal(la.confirmedTotal, 2800); assert.equal(la.draft.delivery, 400);
-  assert.ok(list.some((x) => x.guest && x.email === 'guest1@example.org'));
-  // «новая» (без расчёта) подтвердить нельзя
-  const mreq = (await call('GET', '/api/print-request', null, { cookie: member.cookie })).json.request;
-  assert.equal((await call('POST', `/api/print-request/${mreq.id}/confirm`, {}, { cookie: member.cookie })).json.error, 'print_not_quoted');
-  // шкала тиража считает и подтверждённые
-  assert.ok((await call('GET', '/api/print-request/total')).json.decks >= 2 + 2 + 5);
+test('старые маршруты расчёта по заявке убраны; «Требует внимания» без заявок на колоды', async () => {
+  const id = db.prepare('SELECT id FROM print_requests ORDER BY id LIMIT 1').get().id;
+  for (const s of ['done', 'quote', 'publish']) assert.equal((await call('POST', `/api/admin/print-requests/${id}/${s}`, {}, { cookie: admin })).status, 404, s);
+  const att = (await call('GET', '/api/admin/attention', null, { cookie: admin })).json;
+  assert.equal(att.decks, undefined);
 });
 
 test('вошедший: лимит частоты отправок', async () => {

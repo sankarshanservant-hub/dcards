@@ -60,13 +60,13 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
     await g.p.click('[data-pick-close]');
     ok(await g.p.locator('.gallery-end').isVisible(), `${kind}: режим закрыт — кнопки вернулись`);
     await g.p.goto(B + '/library'); await g.p.waitForSelector('.gallery-end');
-    await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pr-login');
+    await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pf');
     ok(/\/print-request\?from=library/.test(g.p.url()), `${kind}: гость открыл страницу заявки из галереи без входа`);
     ok(/предварительные заявки/i.test(await g.p.locator('.pr-page').innerText()), `${kind}: текст о предварительных заявках`);
-    ok(await g.p.locator('#pf, [name=email], #pf-contact').count() === 0 && /Войти и оставить заявку/.test(await g.p.locator('#pr-login').innerText()), `${kind}: гостю — «Войти и оставить заявку» вместо формы и контакта`);
+    ok(await g.p.locator('[name=email], #pf-contact').count() === 0 && /Войти и оставить заявку/.test(await g.p.locator('#pf [type=submit]').innerText()), `${kind}: гостю — форма с «Войти и оставить заявку», без контакта (16.12.2026)`);
     // вход по коду → возврат к форме → двойная отправка — одна заявка
     await emailLogin(g.c, `guest-${kind}@example.org`, 'Был гостем');
-    await g.p.goto(B + new URL(await g.p.locator('#pr-login').getAttribute('href'), B).searchParams.get('next')); await g.p.waitForSelector('#pf');
+    await g.p.goto(B + '/print-request?from=library'); await g.p.waitForSelector('#pf');
     await fillForm(g.p, { comment: 'для клуба' });
     await g.p.evaluate(() => { const b = document.querySelector('#pf [type=submit]'); const f = document.querySelector('#pf'); f.requestSubmit(b); f.requestSubmit(b); b.click(); });
     await g.p.waitForSelector('.pr-state:not([hidden])');
@@ -77,10 +77,10 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
     // гостевое меню: пункт есть, один, порядок
     const gm = await menuItems(g.p);
     const gi = gm.items.map((x) => x.trim());
-    const ia = gi.indexOf('Предложить иллюстрацию'); const ip = gi.indexOf('Запросить печатную колоду'); const ifb = gi.indexOf('Отзывы');
-    ok(ip > 0 && ip === ia + 1 && ifb === ip + 1 && gi.filter((x) => x === 'Запросить печатную колоду').length === 1, `${kind}: гостевое меню — «Предложить иллюстрацию» → «Запросить печатную колоду» → «Отзывы»`);
+    const ia = gi.indexOf('Предложить иллюстрацию'); const ip = gi.indexOf('Печатные колоды'); const ifb = gi.indexOf('Отзывы');
+    ok(ip > 0 && ip === ia + 1 && ifb === ip + 1 && gi.filter((x) => x === 'Печатные колоды').length === 1, `${kind}: гостевое меню — «Предложить иллюстрацию» → «Печатные колоды» → «Отзывы»`);
     // «Назад» из формы — в галерею
-    await g.p.goto(B + '/library'); await g.p.waitForSelector('.gallery-end'); await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pr-login');
+    await g.p.goto(B + '/library'); await g.p.waitForSelector('.gallery-end'); await g.p.click('.gallery-end .btn.yellow'); await g.p.waitForSelector('#pf');
     await g.p.click('#backbar [data-back], #backbar [data-local]'); await g.p.waitForURL(/\/library/);
     ok(/\/library/.test(g.p.url()), `${kind}: «Назад» из формы — в галерею`);
     ok(!g.errs.length, `${kind}: гость — без ошибок JS ${g.errs.join('; ')}`);
@@ -92,10 +92,10 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
     await m.p.goto(B + '/'); await m.p.waitForSelector('[data-menu]');
     const mm = await menuItems(m.p);
     const mi = mm.items.map((x) => x.trim());
-    const ja = mi.indexOf('Предложить иллюстрацию'); const jp = mi.indexOf('Запросить печатную колоду');
-    ok(jp === ja + 1 && mi[jp + 1] === 'Отзывы' && mi.filter((x) => x === 'Запросить печатную колоду').length === 1, `${kind}: меню участника — порядок и один раз`);
+    const ja = mi.indexOf('Предложить иллюстрацию'); const jp = mi.indexOf('Печатные колоды');
+    ok(jp === ja + 1 && mi[jp + 1] === 'Отзывы' && mi.filter((x) => x === 'Печатные колоды').length === 1, `${kind}: меню участника — порядок и один раз`);
     await m.p.click('[data-menu]'); await m.p.waitForSelector('#sheet-menu');
-    await m.p.click('#sheet-menu a.mi:has-text("Запросить печатную колоду")'); await m.p.waitForSelector('#pf');
+    await m.p.click('#sheet-menu a.mi[href*="/print-request"]'); await m.p.waitForSelector('#pf');
     ok(await m.p.locator('#pf [name=email]').count() === 0, `${kind}: участнику email не спрашивают`);
     ok(await m.p.locator('#pf-contact').count() === 0, `${kind}: блока «Как с вами свяжутся» нет`);
     await fillForm(m.p, { count: 4, country: 'Россия', city: 'Казань' });
@@ -118,8 +118,8 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
     ok(/Вы оставили заявку на 1 колоду/.test(await f.p.locator('.pr-state').innerText()), `${kind}: своя заявка — блоком на странице заявки (в кабинете — только вход)`);
     await f.p.goto(B + '/facilitator'); await f.p.waitForSelector('[data-k="print"]');
     const fm = await menuItems(f.p);
-    const inCab = fm.secs.filter(([s, t]) => /Мои кабинеты/.test(s) && /печатную колоду/.test(t)).length;
-    ok(inCab === 0 && fm.items.filter((x) => x.trim() === 'Запросить печатную колоду').length === 1, `${kind}: у фасилитатора пункт один и не в «Мои кабинеты»`);
+    const inCab = fm.secs.filter(([s, t]) => /Мои кабинеты/.test(s) && /Печатные колоды/.test(t)).length;
+    ok(inCab === 0 && fm.items.filter((x) => x.trim() === 'Печатные колоды').length === 1, `${kind}: у фасилитатора пункт один и не в «Мои кабинеты»`);
     // старая ссылка ?print=1 переводит на общую страницу
     await f.p.goto(B + '/facilitator?print=1'); await f.p.waitForURL(/\/print-request/);
     ok(/\/print-request\?from=facilitator/.test(f.p.url()), `${kind}: старая ссылка /facilitator?print=1 — на общую страницу`);
@@ -174,8 +174,8 @@ async function fillForm(p, { count = 2, country = 'Таиланд', city = 'Чи
   await en.p.waitForSelector('.gallery-end');
   const enBtns = (await en.p.locator('.gallery-end .btn').allInnerTexts()).map((x) => x.trim());
   ok(/Request a printed deck/.test(enBtns[0]) && /Take part in the project/.test(enBtns[1]), `EN: кнопки галереи (${enBtns.join(' | ')})`);
-  await en.p.click('.gallery-end .btn.yellow'); await en.p.waitForSelector('#pr-login');
-  ok(/Request for printed decks/.test(await en.p.locator('h1').innerText()) && /Sign in and leave a request/.test(await en.p.locator('#pr-login').innerText()), 'EN: страница на английском, гостю — вход');
+  await en.p.click('.gallery-end .btn.yellow'); await en.p.waitForSelector('#pf');
+  ok(/Printed decks/.test(await en.p.locator('h1').innerText()) && /Sign in and leave a request/.test(await en.p.locator('#pf [type=submit]').innerText()), 'EN: страница на английском, гостю — вход');
   await emailLogin(en.c, 'guest-en@example.org', 'English'); await en.p.reload(); await en.p.waitForSelector('#pf');
   await fillForm(en.p, { country: 'Thailand', city: 'Chiang Mai' }); await en.p.click('#pf [type=submit]'); await en.p.waitForSelector('.pr-state:not([hidden])');
   ok(/You have left a request for 2 decks/.test(await en.p.locator('.pr-state').innerText()), 'EN: блок заявки');
