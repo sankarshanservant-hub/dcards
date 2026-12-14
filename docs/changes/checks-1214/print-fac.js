@@ -63,11 +63,11 @@ const setTotal = (n) => {
     const h1 = (await g.p.locator('h1').innerText()).trim();
     ok(h1 === 'Печатные колоды' && await g.p.locator('h1').count() === 1, `${kind}: заголовок «Печатные колоды» (16.12.2026)`);
     const page = await g.p.locator('.pr-page').innerText();
-    ok(/Мы собираем предварительные заявки\. Сроки печати ещё не определены\./.test(page), `${kind}: подзаголовок`);
-    ok(/Цена за одну колоду в твёрдой коробке\. Доставка оплачивается отдельно/.test(page), `${kind}: строка о цене (16.12.2026)`);
-    ok(/Когда колоды будут готовы к печати, здесь появится цена за колоду\./.test(page) && !/проверим доставку/.test(page), `${kind}: подпись перед формой — без прежнего объяснения о доставке`);
-    const order = await g.p.evaluate(() => ['h1', '.pr-lead', '.pr-gauge', '.pr-price-note', '.pr-next', '#pf'].map((s) => document.querySelector(s).getBoundingClientRect().top));
-    ok(order.every((t, i) => i === 0 || t > order[i - 1]), `${kind}: порядок — заголовок, подзаголовок, шкала, цена, абзац, форма`);
+    ok(/Мы собираем предварительные заявки\.\nКогда их будет достаточно для запуска тиража, вы получите уведомление с ценой за колоду\./.test(page), `${kind}: подзаголовок (14.12.2026)`);
+    ok(/Цена за одну колоду из 40 карт в твёрдой коробке\.\nДоставка оплачивается отдельно\./.test(page), `${kind}: строка о цене (14.12.2026)`);
+    ok(!/здесь появится цена за колоду/.test(page) && !/проверим доставку/.test(page), `${kind}: без отдельной фразы перед формой и без прежнего объяснения о доставке`);
+    const order = await g.p.evaluate(() => ['h1', '.pr-lead', '.pr-gauge', '.pr-price-note', '#pf'].map((s) => document.querySelector(s).getBoundingClientRect().top));
+    ok(order.every((t, i) => i === 0 || t > order[i - 1]), `${kind}: порядок — заголовок, подзаголовок, шкала, цена, форма`);
     // степпер
     ok(await g.p.locator('#pf [name=count]').inputValue() === '1', `${kind}: количество по умолчанию 1`);
     await g.p.click('[data-step="-1"]');
@@ -207,7 +207,7 @@ const setTotal = (n) => {
   if (!/Printed decks/.test(await e.p.locator('h1').innerText())) { await e.p.evaluate(() => { try { localStorage.setItem('dc_lang', 'en'); } catch { /* */ } }); await e.p.reload(); await e.p.waitForSelector('.pr-gauge'); }
   const en = await e.p.locator('.pr-page').innerText();
   ok(/Printed decks/.test(en) && !(await e.p.locator('h1 br').count()), 'EN: заголовок «Printed decks» одной строкой');
-  ok(/Price per deck in a hard box\. Delivery is paid separately/.test(en) && /30–49 decks/.test(en) && /Sign in and leave a request/.test(en), 'EN: тексты страницы на английском');
+  ok(/Price for one deck of 40 cards in a hard box\.\nDelivery is paid separately\./.test(en) && /30–49 decks/.test(en) && /Sign in and leave a request/.test(en), 'EN: тексты страницы на английском');
   ok(!/[А-Яа-яЁё]/.test(en), 'EN: на странице нет русского текста');
   ok(!e.errs.length, `EN: без ошибок JS ${e.errs.join('; ')}`);
   await br.close();
