@@ -6,7 +6,7 @@ import { session, hasRole, needLogin, noRole, loading, failed, ROLE_LABEL, roles
 import { prepareImage, recrop } from '../cropper.js';
 import { langName, whereText } from './meetings.js';
 import * as rui from '../reasons-ui.js';
-import { staffListHtml, bindQuotes } from './print-request.js';
+import { staffListHtml, summaryHtml, runsHtml, bindRunPanel } from './print-request.js';
 
 // Разделы кабинета (28.11.2026, согласовано с владельцем; 13.12.2026 — «Обзор» стартовым; 15.12.2026 — постоянный порядок и
 // подразделы отдельной группой): основное меню всегда Обзор, Карты, Участники, Встречи, Общение, Настройки; подразделы выбранного
@@ -29,7 +29,7 @@ const GROUPS = [
 // подразделы, которые показываются отдельной группой: у «Обзора» и разделов из одной страницы — нет
 const subsOf = (keys) => (keys[0] === '' || keys.length < 2 ? [] : keys);
 // Счётчики «ждёт решения» у разделов (обновляются при каждом открытии раздела).
-const BADGE = { '': (a) => (a.works + a.facApps + a.facManual + a.curApps + a.decks + a.messages + a.workshops + (a.reviews || 0)), works: (a) => a.works, reviews: (a) => a.reviews || 0, applications: (a) => a.facApps + a.facManual + a.curApps, decks: (a) => a.decks, messages: (a) => a.messages, workshops: (a) => a.workshops };
+const BADGE = { '': (a) => (a.works + a.facApps + a.facManual + a.curApps + a.messages + a.workshops + (a.reviews || 0)), works: (a) => a.works, reviews: (a) => a.reviews || 0, applications: (a) => a.facApps + a.facManual + a.curApps, messages: (a) => a.messages, workshops: (a) => a.workshops };
 const groupOf = (k) => GROUPS.find((g) => g[2].includes(k)) || GROUPS[0];
 const tabs = (cur) => {
   const g = groupOf(cur); const lbl = (k) => { const t = TABS.find((x) => x[0] === k); return tt(t[1], t[2]); };
@@ -124,7 +124,6 @@ const ATT_ITEMS = (a) => [
   [a.facManual, '/admin/applications?type=fac-manual', 'Заявки на ручной проверке ответов', 'Applications for manual review'],
   [a.curApps, '/admin/applications?type=cur', 'Заявки кураторов', 'Curator applications'],
   [a.workshops, '/admin/workshops', 'Заявки на онлайн-занятия', 'Online workshop requests'],
-  [a.decks, '/admin/decks', 'Необработанные заявки на печатные колоды', 'Unprocessed printed deck requests'],
 ].filter((x) => x[0] > 0);
 function drawAttention(sec, a) {
   const top = sec.querySelector('#ov-att'); const done = sec.querySelector('#ov-done');
@@ -441,11 +440,14 @@ const SECTIONS = {
     sec.addEventListener('click', async (e) => { const b = e.target.closest('[data-ws]'); if (!b) return; b.disabled = true;
       try { await api(`/api/admin/workshops/${b.dataset.ws}/status`, { method: 'POST', body: { status: b.dataset.to } }); ctx.rerender(); } catch (x) { b.disabled = false; actNote(errorText(x), { error: true }); } });
   },
-  // Предварительные заявки на печатные колоды (общая страница /print-request). 15.12.2026: расчёт заказа (цена за колоду, доставка,
-  // «Опубликовать расчёт» → уведомление заявителю), статусы и суммы; «Ответственные» — назначение роли print по email
-  // подтверждённого аккаунта и отзыв. Тот же список (только чтение) видят ответственные на /print-requests — staffListHtml.
+  // Печатные колоды (16.12.2026): тираж — сводка (заявители, колоды в заявках, подтверждённые) и действия администратора рядом
+  // с ней (запрос подтверждения, «Колоды готовы к печати», «Написать подтвердившим», новый тираж — каждое с предпросмотром);
+  // список заявок тиража; «Ответственные» — роль print по email подтверждённого аккаунта и отзыв. Тот же тираж (только чтение)
+  // видят ответственные на /print-requests.
   async decks(ctx) {
-    const [{ requests }, { people }] = await Promise.all([api('/api/print-requests'), api('/api/admin/print-staff')]); if (!ctx.alive()) return;
+    const runQ = /^[1-9]\d{0,9}$/.test((ctx.query && ctx.query.get('run')) || '') ? `?run=${ctx.query.get('run')}` : '';
+    const [d, { people }] = await Promise.all([api('/api/print-requests' + runQ), api('/api/admin/print-staff')]); if (!ctx.alive()) return;
+    const requests = d.requests;
     const staffHtml = `<details class="card-ui flat pr-staff" ${staffOpen ? 'open' : ''}><summary><b>${esc(tt('Ответственные', 'Responsible people'))}</b> <span class="muted">${esc(people.length ? String(people.length) : tt('не назначены', 'none assigned'))}</span></summary>
       <p class="small muted">${esc(tt('Видят заявки и контакты заявителей, ничего не меняют.', 'They see the requests and requesters’ contacts and change nothing.'))}</p>
       ${people.length ? `<ul class="pr-staff-list">${people.map((x) => `<li data-staff="${x.id}"><span><b>${esc(x.name || '—')}</b> <span class="small muted">${esc(x.email)}</span></span>
@@ -454,8 +456,11 @@ const SECTIONS = {
         <p class="small err" id="pr-staff-err" role="alert" hidden></p>
         <button class="btn light sm" type="submit">${esc(tt('Добавить', 'Add'))}</button></form>
       <p class="small muted" style="margin:6px 0 0">${esc(tt('Только аккаунт, который хотя бы раз вошёл в приложение по коду на свою почту.', 'Only an account that has signed in to the app with a code to its email at least once.'))}</p></details>`;
-    const sec = shell(ctx, 'decks', tt('Заявки на печатные колоды', 'Printed deck requests'), `<div class="row" style="margin:0 0 12px"><a class="btn light" href="${u('/print-request?from=admin')}">${ic.print} ${esc(tt('Запросить печатную колоду', 'Request a printed deck'))}</a></div>${staffHtml}${staffListHtml(requests, { canMark: true })}`);
-    bindQuotes(sec, ctx.rerender);
+    const head = `<section class="card-ui flat pr-run" aria-label="${esc(tt(`Тираж ${d.run.id}`, `Print run ${d.run.id}`))}">
+      <h3 style="margin:0 0 8px">${esc(tt(`Тираж ${d.run.id}`, `Print run ${d.run.id}`))} <span class="small muted">${esc(d.run.status === 'closed' ? tt('колоды готовы к печати', 'decks ready to print') : d.run.status === 'confirming' ? tt('идёт подтверждение', 'confirmation in progress') : tt('идёт сбор заявок', 'collecting requests'))}</span></h3>
+      ${summaryHtml(d)}${d.run.current ? '<div id="pr-run-actions"></div>' : ''}</section>`;
+    const sec = shell(ctx, 'decks', tt('Печатные колоды', 'Printed decks'), `${head}${runsHtml(d, '/admin/decks')}${staffHtml}${staffListHtml(requests, { canMark: true })}`);
+    bindRunPanel(sec, d, ctx.rerender);
     const reopen = () => { staffOpen = true; ctx.rerender(); };
     sec.querySelector('.pr-staff').addEventListener('toggle', (e) => { staffOpen = e.target.open; });
     const add = sec.querySelector('#pr-staff-add'); const aerr = sec.querySelector('#pr-staff-err');
@@ -468,10 +473,7 @@ const SECTIONS = {
     });
     sec.addEventListener('click', async (e) => {
       const rv = e.target.closest('[data-revoke]');
-      if (rv) { rv.disabled = true; try { await api(`/api/admin/print-staff/${rv.dataset.revoke}/revoke`, { method: 'POST' }); reopen(); } catch (x) { rv.disabled = false; actNote(errorText(x), { error: true }); } return; }
-      const pd = e.target.closest('[data-pdone]'); if (!pd) return;
-      pd.disabled = true;
-      try { await api(`/api/admin/print-requests/${pd.dataset.pdone}/done`, { method: 'POST' }); ctx.rerender(); } catch (x) { pd.disabled = false; actNote(errorText(x), { error: true }); } });
+      if (rv) { rv.disabled = true; try { await api(`/api/admin/print-staff/${rv.dataset.revoke}/revoke`, { method: 'POST' }); reopen(); } catch (x) { rv.disabled = false; actNote(errorText(x), { error: true }); } } });
   },
   // Условия для авторов (25.11.2026): черновик → предпросмотр → публикация по явному решению администрации
   async terms(ctx) {
@@ -761,6 +763,7 @@ const SECTIONS = {
           <div class="row"><a class="btn yellow" href="${u('/admin/cards/new')}">${ic.plus}<span>${esc(tt('Добавить иллюстрацию', 'Add an illustration'))}</span></a></div></div>
         <div class="card-ui flat stack"><h3 style="margin:0">${esc(tt('Статистика карт', 'Card statistics'))}</h3>
           <label class="field">${esc(tt('Сортировка', 'Sort'))}<select id="sort"><option value="number">${esc(tt('по номеру', 'by number'))}</option><option value="popular">${esc(tt('по числу выборов', 'by choices'))}</option><option value="rate">${esc(tt('по доле выборов', 'by choice rate'))}</option></select></label></div></div>
+      <div class="row" style="margin-top:12px"><a class="btn light" href="${u('/admin/decks')}" data-k="decks">${ic.print}<span>${esc(tt('Печатные колоды: сбор заявок и тираж', 'Printed decks: requests and print run'))}</span></a></div>
       <div class="list" id="rows" style="margin-top:14px"></div><div id="ask"></div>`);
     const sortSel = sec.querySelector('#sort'); sortSel.value = sortKey;
     let sorted = [];
@@ -1004,7 +1007,7 @@ async function statsSection(ctx) {
   const att = [
     [A.worksReview, '/admin/works', 'Работы у кураторов', 'Works with curators'], [A.worksToPublish, '/admin/works', 'Работы к публикации', 'Works to publish'],
     [A.roleApplications, '/admin/applications', 'Заявки на роли', 'Role applications'], [A.workshops, '/admin/workshops', 'Новые заявки на онлайн-занятия', 'New workshop requests'],
-    [A.print, '/admin/decks', 'Новые заявки на печатные колоды', 'New printed deck requests'], [A.messages, '/admin/messages', 'Переписки с непрочитанными сообщениями', 'Conversations with unread messages'],
+    [A.messages, '/admin/messages', 'Переписки с непрочитанными сообщениями', 'Conversations with unread messages'],
   ];
   sec.innerHTML = `
     <div class="st-filter">

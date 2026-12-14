@@ -29,15 +29,15 @@ const { chromium, devices } = require('playwright'); const B = process.env.B || 
     const email = `pf-${n}@example.org`; const r1 = await (await cf.request.post(B + '/api/auth/request', { headers: H, data: { email } })).json();
     const v = await (await cf.request.post(B + '/api/auth/verify', { headers: H, data: { email, code: r1.demoCode, name: 'Фас ' + n } })).json();
     await pf.goto(B + '/'); await pf.click('[data-menu]'); await pf.waitForSelector('.panel');
-    ok((await pf.locator('.panel a', { hasText: 'Запросить печатную колоду' }).count()) === 1, `${n}: без роли фасилитатора пункт тоже есть (общая заявка)`);
+    ok((await pf.locator('.panel a[href*="/print-request"]', { hasText: 'Печатные колоды' }).count()) === 1, `${n}: без роли фасилитатора пункт тоже есть (общая заявка)`);
     const ad = await br.newContext(); await ad.request.post(B + '/api/auth/owner', { headers: H, data: { password: 'local-check-pass' } });
     await ad.request.post(B + `/api/admin/users/${v.user.id}/roles`, { headers: H, data: { role: 'facilitator', grant: true } }); await ad.close();
     await pf.goto(B + '/'); await pf.click('[data-menu]'); await pf.waitForSelector('.panel');
-    const item = pf.locator('.panel a', { hasText: 'Запросить печатную колоду' });
-    ok(await item.count() === 1, `${n}: фасилитатору — «Запросить печатную колоду» в меню, один раз`);
+    const item = pf.locator('.panel a[href*="/print-request"]', { hasText: 'Печатные колоды' });
+    ok(await item.count() === 1, `${n}: фасилитатору — «Печатные колоды» в меню, один раз (название — 16.12.2026)`);
     await item.click(); await pf.waitForSelector('#pf'); await pf.waitForTimeout(400);
     const h1 = pf.locator('main h1').first(); const bb = await h1.boundingBox(); const vh = pf.viewportSize().height;
-    ok(/\/print-request/.test(pf.url()) && /Заявка на\s*печатные колоды/.test(await h1.innerText()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
+    ok(/\/print-request/.test(pf.url()) && /^Печатные колоды$/.test((await h1.innerText()).trim()) && bb.y >= 0 && bb.y < vh, `${n}: открыта форма заявки и видна на экране (y=${Math.round(bb.y)})`);
     await pf.screenshot({ path: `${__dirname}/print-${n}.png` });
     await cf.close();
   }

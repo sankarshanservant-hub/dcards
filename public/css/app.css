@@ -2565,3 +2565,22 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .pr-staff-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .pr-staff-add .field { margin: 0; flex: 1 1 220px; }
 .pr-staff-add .err { flex-basis: 100%; margin: 0; }
+/* Печатные колоды: тираж (16.12.2026) */
+.pr-g-conf { font-size: .9rem; font-weight: 700; color: var(--text-2); padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; }
+.pr-grow { min-height: 0; resize: none; overflow: hidden; line-height: 1.4; }
+.pr-offer { margin: 4px 0 0; }
+.pr-offer .pr-st-sum { margin: 0 0 6px; }
+.pr-offer p { margin: 0 0 4px; }
+.pr-state .small { color: var(--text-2); }
+.pr-run { margin: 0 0 16px; }
+.pr-sum-grid { margin: 0 0 10px; display: grid; gap: 0; }
+.pr-sum-grid > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.pr-sum-grid dt { margin: 0; color: var(--text-2); }
+.pr-sum-grid dd { margin: 0; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pr-run-btns { flex-wrap: wrap; gap: 8px; }
+.pr-preview { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px; }
+.pr-preview p { margin: 0 0 8px; }
+.pr-preview .field { max-width: 260px; }
+.pr-preview .row { flex-wrap: wrap; gap: 8px; }
+.pr-runs { margin: 0 0 16px; }
+.pr-runs summary { cursor: pointer; }
