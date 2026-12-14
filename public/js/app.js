@@ -200,8 +200,8 @@ function addBackLink(path, ctx) {
   } else if (depth() > 0) back = `<a class="nav-ic" data-back href="${u(par ? par[1] : '/')}" aria-label="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a>`;
   else if (par) back = `<a class="nav-ic" data-local href="${u(par[1])}" aria-label="${esc(tt(par[2], par[3]))}">${ic.arrowLeft}</a>`;
   // «Назад» ведёт туда же, куда домик (на главную), — оставляем только «Назад» (22.11.2026)
-  // В кабинете администратора домик виден всегда, рядом со стрелкой (15.12.2026): кабинет глубокий, «на главную» — отдельно от «назад»
-  const backHome = !/^\/admin(\/|$)/.test(path) && back && (back.includes('data-back') ? prevPath === '/' : par && par[1] === '/');
+  // В кабинете администратора и на «Печатных колодах» (14.12.2026) домик виден всегда, рядом со стрелкой (15.12.2026): кабинет глубокий, «на главную» — отдельно от «назад»
+  const backHome = !/^\/(admin|print-request)(\/|$)/.test(path) && back && (back.includes('data-back') ? prevPath === '/' : par && par[1] === '/');
   const home = backHome ? '' : `<a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a>`;
   backBar.innerHTML = `<div class="wrap back-bar">${home}${back}</div>`;
 }

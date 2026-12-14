@@ -117,15 +117,20 @@ export async function page(ctx) {
     <section class="pr-state" id="pr-order" aria-live="polite" hidden></section>
     <p class="sub pr-lead" id="pr-lead"></p>
     <div id="pr-gauge"></div>
-    <p class="small muted pr-price-note">${esc(tt('Цена за одну колоду в твёрдой коробке. Доставка оплачивается отдельно', 'Price per deck in a hard box. Delivery is paid separately'))}</p>
+    <p class="small muted pr-price-note">${esc(tt('Цена за одну колоду из 40 карт в твёрдой коробке.', 'Price for one deck of 40 cards in a hard box.'))}<br>${esc(tt('Доставка оплачивается отдельно.', 'Delivery is paid separately.'))}</p>
     <div id="pr-box"></div></div>`;
   const box = ctx.main.querySelector('#pr-box'); const stateEl = ctx.main.querySelector('#pr-order'); // не id="order": ссылка колокольчика #order ведёт к началу страницы
   const lead = ctx.main.querySelector('#pr-lead');
   const drawTop = () => {
     ctx.main.querySelector('#pr-gauge').innerHTML = gaugeHtml(total ? total.decks : null, total && run.status !== 'collecting' ? total.confirmedDecks : null);
-    lead.textContent = run.status === 'confirming' && run.price ? tt(`Идёт подтверждение заказов. Цена за колоду — ${rub(run.price)}.`, `Orders are being confirmed. Price per deck: ${rub(run.price)}.`)
+    const leadText = run.status === 'confirming' && run.price ? tt(`Идёт подтверждение заказов. Цена за колоду — ${rub(run.price)}.`, `Orders are being confirmed. Price per deck: ${rub(run.price)}.`)
       : run.status === 'closed' ? tt('Сбор на этот тираж завершён: колоды готовы к печати.', 'Collection for this print run is over: the decks are ready to print.')
-        : tt('Мы собираем предварительные заявки. Сроки печати ещё не определены.', 'We are collecting preliminary requests. Printing dates have not been set yet.');
+        : null;
+    // 14.12.2026: каждое предложение — с новой строки
+    lead.textContent = '';
+    const lines = leadText !== null ? [leadText] : [tt('Мы собираем предварительные заявки.', 'We are collecting preliminary requests.'),
+      tt('Когда их будет достаточно для запуска тиража, вы получите уведомление с ценой за колоду.', 'When there are enough of them to launch a print run, you will get a notification with the price per deck.')];
+    lines.forEach((t, i) => { if (i) lead.appendChild(document.createElement('br')); lead.appendChild(document.createTextNode(t)); });
   };
   drawTop();
   const refreshTop = () => api('/api/print-request/total').then((t) => { if (!ctx.alive()) return; total = t; run = t.run; drawTop(); }).catch(() => {});
@@ -163,8 +168,7 @@ export async function page(ctx) {
     const confirming = run.status === 'confirming' && run.price;
     if (run.status === 'closed') { box.innerHTML = `<p class="pr-next">${esc(tt('Новый сбор откроется позже — заявку можно будет оставить здесь.', 'A new collection will open later — you will be able to leave a request here.'))}</p>`; return; }
     const d = (user && draftGet()) || {};
-    box.innerHTML = `${confirming ? '' : `<p class="pr-next">${esc(tt('Когда колоды будут готовы к печати, здесь появится цена за колоду.', 'When the decks are ready to print, the price per deck will appear here.'))}</p>`}
-      <form class="form" id="pf" novalidate>
+    box.innerHTML = `<form class="form" id="pf" novalidate>
         <div class="field pr-count"><span id="pf-count-l">${esc(tt('Количество колод', 'Number of decks'))}</span>
           <div class="stepper" role="group" aria-labelledby="pf-count-l"><button class="btn light" type="button" data-step="-1" aria-label="${esc(tt('Уменьшить количество колод', 'Fewer decks'))}">−</button>
           <input name="count" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="5" required aria-labelledby="pf-count-l" value="${esc(String(d.count || 1))}">

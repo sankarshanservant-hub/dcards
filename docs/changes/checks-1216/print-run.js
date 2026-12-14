@@ -14,9 +14,8 @@ const PASS = process.env.ADMIN_PASSWORD || '';
 const db = new DatabaseSync(process.env.DB);
 const res = []; const ok = (c, m) => { res.push((c ? 'PASS ' : 'FAIL ') + m); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const H = { Origin: B, 'Content-Type': 'application/json' };
-const LEAD = 'Мы собираем предварительные заявки. Сроки печати ещё не определены.';
-const CAPTION = 'Цена за одну колоду в твёрдой коробке. Доставка оплачивается отдельно';
-const PREFORM = 'Когда колоды будут готовы к печати, здесь появится цена за колоду.';
+const LEAD = 'Мы собираем предварительные заявки.\nКогда их будет достаточно для запуска тиража, вы получите уведомление с ценой за колоду.'; // 14.12.2026, с новой строки
+const CAPTION = 'Цена за одну колоду из 40 карт в твёрдой коробке.\nДоставка оплачивается отдельно.';
 const sp = (s) => s.replace(/[\s ]+/g, ' ').trim();
 const noHScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const txt = async (p, sel) => sp(await p.locator(sel).first().innerText());
@@ -48,9 +47,11 @@ const gaugeN = async (p) => (await p.locator('[data-decks]').innerText()).trim()
   const A = await person(br, 'run-a@example.org', 'Заявитель А', { ...devices['iPhone 13'] });
   await openPage(A);
   ok(await txt(A.p, 'h1') === 'Печатные колоды', 'заголовок страницы — «Печатные колоды»');
-  ok(await txt(A.p, '.pr-lead') === LEAD, `подзаголовок до цены — «${LEAD}»`);
-  ok(await txt(A.p, '.pr-price-note') === CAPTION, `подпись под шкалой — «${CAPTION}»`);
-  ok(await txt(A.p, '.pr-next') === PREFORM, `подпись перед формой — «${PREFORM}» (про доставку — один раз)`);
+  ok((await A.p.locator('.pr-lead').first().innerText()).trim() === LEAD, `подзаголовок до цены — «${LEAD}»`);
+  ok((await A.p.locator('.pr-price-note').first().innerText()).trim() === CAPTION, `подпись под шкалой — «${CAPTION}»`);
+  ok(await A.p.locator('.pr-next').count() === 0 && !(await A.p.locator('.pr-page').innerText()).includes('здесь появится цена за колоду'), 'отдельной фразы «…здесь появится цена за колоду» перед формой нет (14.12.2026)');
+  ok((await A.p.locator('.pr-page').innerText()).split('Доставка оплачивается отдельно').length === 2, 'про доставку — один раз');
+  ok(await A.p.locator('#backbar [data-home]').isVisible() && await A.p.locator('#backbar .back-bar a[href]:not([data-home])').count() === 1, 'домик рядом со стрелкой «Назад» (14.12.2026)');
   ok((await A.p.locator('.pr-page').innerText()).split('Доставка оплачивается отдельно').length === 2, 'фраза про доставку на странице один раз');
   const page0 = await txt(A.p, '.pr-page');
   ok(!/email|проверим доставку|Как с вами свяжутся|администрац/i.test(page0), 'нет прежнего объяснения про email, связь и проверку доставки');
