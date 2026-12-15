@@ -1,7 +1,7 @@
 // Задание 15.12.2026, промпт 5 (пп. 1, 3, 4): временные сбои загрузки кабинета, строка автора в сведениях о карте, возвраты.
 // Запуск: B=http://localhost:4311 [B_NGX=http://localhost:4312] ADMIN_PASSWORD=<пароль владельца> DB=<DATA_DIR>/dcards.sqlite OUT=/папка/ \
 //   NODE_PATH=/opt/node-tools/node_modules node loading.js
-// B_NGX — тот же сервер за nginx с лимитом запросов как на сервере (limit_req rate=50r/s burst=120 nodelay на всё):
+// B_NGX — тот же сервер за nginx с ограничением частоты запросов (локальный стенд; настройки сервера — в закрытом репозитории):
 // без него проверка «несколько вкладок разом» пропускается (пишется SKIP). Почты — только *@example.org; база — тестовая.
 const { chromium, devices } = require('playwright');
 const B = process.env.B || 'http://localhost:4311'; const NGX = process.env.B_NGX || '';
