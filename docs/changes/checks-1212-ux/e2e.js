@@ -237,15 +237,19 @@ const watchInvite = (p) => { p.invite = null; p.on('request', (r) => { if (/\/ap
     await p.goto(B + '/'); ok((await demo('artist')) === 200, 'work: демо-вход автора');
     await p.goto(B + '/artist/submit'); await p.waitForSelector('.sb-flow');
     if (await p.locator('#terms').count()) { if (!(await p.isChecked('#terms'))) await p.check('#terms'); await p.click('#tnext, #next'); }
-    await p.waitForSelector('text=Шаг 2 из 4'); await p.waitForFunction(() => !document.querySelector('#next') || !document.querySelector('#next').disabled);
-    await p.click('#next'); await p.waitForSelector('text=Шаг 3 из 4');
+    // 15.12.2026: у демо-автора уже есть подачи — повторная подача короче («Шаг 1 из 2»); идём до загрузки, сколько бы ни было шагов
+    for (let i = 0; i < 3; i++) {
+      await p.waitForFunction(() => document.querySelector('#files') || (document.querySelector('#next') && !document.querySelector('#next').disabled));
+      if (await p.locator('#files').count()) break;
+      await p.click('#next');
+    }
     await p.setInputFiles('#files', sq);
     await p.waitForSelector('[data-apply]'); ok(true, 'work: квадратный файл — открылось кадрирование');
     await p.screenshot({ path: OUT + 'work-crop.png' });
     await p.click('[data-apply]'); await p.waitForSelector('#prev .cell img');
     const ar = await p.locator('#prev .cell img').evaluate((i) => new Promise((r) => { const f = () => r(i.naturalWidth / i.naturalHeight); i.complete ? f() : i.onload = f; }));
     ok(Math.abs(ar - 7 / 12) < 0.01, `work: после кадрирования файл 7:12 (${ar.toFixed(3)})`);
-    await p.click('#next'); await p.waitForSelector('text=Шаг 4 из 4');
+    await p.click('#next'); await p.waitForSelector('#send');
     const wr = p.waitForResponse((r) => r.url().endsWith('/api/artist/works') && r.request().method() === 'POST');
     await p.click('#send'); const wj = await (await wr).json(); const wid = (wj.ids || [])[0];
     ok(!!wid, 'work: работа отправлена, id ' + wid);

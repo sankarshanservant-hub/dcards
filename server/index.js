@@ -446,6 +446,8 @@ r.post('/api/registrations/:token/cancel', (req, res) => { const r0 = meetings.c
 // ---------- автор ----------
 // Роль автора выдаётся автоматически при первой подаче работ (правила выдачи ролей ещё уточняются).
 r.get('/api/artist/works', auth.requireUser, (req, res) => res.json({ works: works.myWorks(req.user.id), cards: works.myCards(req.user.id), criteria: works.criteriaList() }));
+// повторная подача (15.12.2026): что уже пройдено — только про себя, без кэша
+r.get('/api/artist/submit-state', auth.requireUser, (req, res) => { res.set('Cache-Control', 'no-store'); res.json(works.submitState(req.user)); });
 r.post('/api/artist/works', auth.requireUser, artistUpload.array('images', 20), wrap(async (req, res) => {
   const notes = [].concat(req.body.notes || []);
   const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, part: req.body.part, consentId: req.body.consentId });

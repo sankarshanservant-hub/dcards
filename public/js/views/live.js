@@ -6,6 +6,7 @@ import { ic } from '../ui.js';
 import { openViewer } from '../viewer.js';
 import { QUESTION_FORMATS, MEMO } from '../content.js';
 import { signHtml, unlockSound, soundsReady, play, clock, left, mmss, bellsFor, keepAwake, subscribe } from '../live-common.js';
+import { roleLink } from '../roles.js';
 
 const pairLists = () => (QUESTION_FORMATS.find((f) => f.key === 'pair') || {}).lists || [];
 const items = (key) => { const l = pairLists().find((x) => x.key === key); return l ? (l.items[lang] || l.items.ru) : []; };
@@ -116,8 +117,8 @@ export function participant(ctx, slug, col, first) {
   function finalScreen(s) {
     const sent = ui.fbSent || s.feedbackSent;
     const links = [['/team/general', ic.chat, 'Общий чат сообщества', 'Community chat', 'Остаться на связи, поделиться впечатлениями', 'Stay in touch, share impressions'],
-      ['/artist/about', ic.picPlus, 'Создать свою карту', 'Create your own card', 'Попробуйте себя как иллюстратор', 'Try yourself as an illustrator'],
-      ['/facilitator/about', ic.people, 'Проводить такие встречи', 'Host meetings like this', 'В своём городе', 'In your city'],
+      ['role:illustrate', ic.picPlus, 'Создать свою карту', 'Create your own card', 'Попробуйте себя как иллюстратор', 'Try yourself as an illustrator'],
+      ['role:host', ic.people, 'Проводить такие встречи', 'Host meetings like this', 'В своём городе', 'In your city'],
       ['/meetings', ic.calendar, 'Найти следующую встречу', 'Find the next meeting', '', '']];
     return frame(`<p class="eyebrow">Dialogue Flow</p><h1>${esc(tt('Спасибо за встречу!', 'Thank you for the meeting!'))}</h1>
       <p class="lead">${esc(tt('Спасибо за доверие и за разговор. Каждый разговор сегодня был непохож на остальные — именно это делает Dialogue Flow живым.', 'Thank you for your trust and for the conversation. Every conversation today was unlike the others — that is what keeps Dialogue Flow alive.'))}</p>
@@ -137,7 +138,7 @@ export function participant(ctx, slug, col, first) {
         <p class="form-error" id="fberr" role="alert"></p>
         <button class="btn yellow" type="submit" ${ui.sending ? 'disabled' : ''}>${esc(ui.sending ? tt('Отправляем…', 'Sending…') : tt('Отправить отзыв', 'Send feedback'))}</button></form>`}
       <h2 style="margin:10px 0 0;font-size:1.15rem">${esc(tt('Станьте частью сообщества', 'Become part of the community'))}</h2>
-      <div class="list">${links.map(([href, icon, ru, en, dru, den]) => `<a class="item" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b>${dru ? `<span class="small">${esc(tt(dru, den))}</span>` : ''}</span></a>`).join('')}</div>`);
+      <div class="list">${links.map(([href, icon, ru, en, dru, den]) => `<a class="item" ${href.startsWith('role:') ? roleLink(href.slice(5)) : `href="${u(href)}"`}><span class="ic">${icon}</span><span class="body"><b>${esc(tt(ru, en))}</b>${dru ? `<span class="small">${esc(tt(dru, den))}</span>` : ''}</span></a>`).join('')}</div>`);
   }
   const memoHtml = () => `<details class="about-df card-ui flat"><summary><span class="grow">${esc(tt('Памятка участника', 'Participant notes'))}</span><span class="chev" aria-hidden="true">▾</span></summary><div class="about-body">${(lang === 'en' ? MEMO.en : MEMO.ru).map((x) => `<p>${esc(x)}</p>`).join('')}</div></details>`;
 

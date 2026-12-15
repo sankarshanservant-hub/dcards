@@ -181,12 +181,26 @@ export async function submit(ctx) {
   const newTerms = !!(session.config.authorTerms && session.config.authorTerms.active);
   const preview = !newTerms && ctx.query.get('terms') === 'preview' && hasRole('admin');
   let ed = null; let consentId = null; let checked = false; let termsMsg = '';
+  // Повторная подача (15.12.2026): была подача, гайд засчитан, действующие условия уже принимались — сразу загрузка, «Шаг 1 из 2».
+  // Внутренние номера шагов остаются: 1 — условия, 2 — гайд, 3 — загрузка, 4 — отправка; flow — какие из них показываем.
+  // Первая подача и предпросмотр администрации — все четыре. Не загрузилось состояние — тоже все четыре (ничего не пропускаем).
+  let st = null;
+  if (!preview) { try { st = await api('/api/artist/submit-state'); } catch { st = null; } if (!ctx.alive()) return; }
+  let flow = !st || !st.prior ? [1, 2, 3, 4] : [...(st.termsAccepted ? [] : [1]), ...(st.guideDone ? [] : [2]), 3, 4];
+  // прежние условия (их текст: «согласие запомнится для следующих подач») — прежнее согласие этого аккаунта, подтверждённое сервером
+  if (st && st.mode === 'legacy' && st.termsAccepted) accepted = true;
+  // опубликованная редакция: согласие фиксируется для каждой работы — без шага условий галочка стоит на шаге отправки
+  const tickOnSend = () => !!(st && st.perWork && ed && !flow.includes(1));
+  const pos = () => Math.max(0, flow.indexOf(step));
+  const go = (d) => { step = flow[Math.min(flow.length - 1, Math.max(0, pos() + d))]; };
   // возврат из полного гайда или профиля — на то же место (07.12.2026); файлы не сохраняются — после шага 3 вернёмся к загрузке
   const saved = loadSubmit();
-  if (saved && !ctx.query.get('terms')) { step = Math.min(Math.max(1, saved.step | 0), 3); consentId = saved.consentId || null; checked = !!saved.checked; if (saved.accepted) accepted = true; }
+  const fit = (n) => { const k = Math.min(Math.max(1, n | 0), 4); return flow.includes(k) ? k : flow.find((x) => x >= k) || flow[0]; };
+  step = flow[0];
+  if (saved && !ctx.query.get('terms')) { step = fit(Math.min(saved.step | 0, 3)); consentId = saved.consentId || null; checked = !!saved.checked; if (saved.accepted) accepted = true; }
   if (saved && keepFiles && keepFiles.uid === session.user.id && keepFiles.files.length && !ctx.query.get('terms')) {
     files = keepFiles.files.slice(); crops = keepFiles.crops.slice(); storyTexts = keepFiles.storyTexts.slice(); storyOpen = keepFiles.storyOpen;
-    step = Math.min(Math.max(1, saved.step | 0), 4);
+    step = fit(saved.step);
   } else if (!saved) keepFiles = null;
   if (newTerms || preview) {
     try {
@@ -211,8 +225,8 @@ export async function submit(ctx) {
   // «Назад / На главную» над страницей не рисуется, чтобы значок не повторялся
   // 11.12.2026: слева вверху — домик и стрелка «Назад» (как на других страницах), под ними «Шаг N из 4»; второго домика справа нет.
   // «Назад» — на предыдущий шаг (данные, отметки и файлы остаются), с шага 1 — туда, откуда пришли.
-  const navLine = () => `<div class="back-bar sb-nav"><a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a><a class="nav-ic" data-sb-back href="${u(step > 1 ? '/artist/submit' : entryPath())}" aria-label="${esc(tt('Назад', 'Back'))}" title="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a></div>`;
-  const stepLine = () => `${navLine()}<p class="small muted sb-step">${esc(tt(`Шаг ${step} из 4`, `Step ${step} of 4`))}</p>${stepsBar(step, 4)}`;
+  const navLine = () => `<div class="back-bar sb-nav"><a class="nav-ic" data-home href="${u('/')}" aria-label="${esc(tt('На главную', 'Home'))}" title="${esc(tt('На главную', 'Home'))}">${ic.home}</a><a class="nav-ic" data-sb-back href="${u(pos() > 0 ? '/artist/submit' : entryPath())}" aria-label="${esc(tt('Назад', 'Back'))}" title="${esc(tt('Назад', 'Back'))}">${ic.arrowLeft}</a></div>`;
+  const stepLine = () => `${navLine()}<p class="small muted sb-step">${esc(tt(`Шаг ${pos() + 1} из ${flow.length}`, `Step ${pos() + 1} of ${flow.length}`))}</p>${stepsBar(pos() + 1, flow.length)}`;
   const head = () => `${stepLine()}<h1>${esc(TITLES[step - 1])}</h1>`;
   const thumbs = (rm) => `<div class="cells" id="prev">${files.map((f, i) => `<div class="cell"><div class="tile sb-tile" style="cursor:default"><img src="${urlOf(f)}" alt=""></div><small>${esc(crops[i] ? crops[i].original.name : f.name)}</small>${rm ? `<button class="mini-btn r" type="button" data-rm="${i}" aria-label="${esc(tt('Убрать', 'Remove'))} ${esc(f.name)}">${ic.x}</button>` : ''}
     ${rm ? `<button class="linkbtn small sb-recrop" type="button" data-recrop="${i}">${esc(tt('Изменить кадр', 'Change the frame'))}</button>` : ''}</div>`).join('')}</div>`;
@@ -262,7 +276,9 @@ export async function submit(ctx) {
       const note = `<p class="small" style="margin:0">${esc(tt('Можно добавить несколько изображений. Каждая работа рассматривается отдельно.', 'You can add several images. Each work is reviewed separately.'))}</p>`;
       const pick = (label, cls) => `<label class="btn ${cls} sb-pick">${ic.plus || ''} ${esc(label)}<input type="file" id="files" accept="image/jpeg,image/png" multiple class="sr-only"></label>`;
       const errs = `<div class="form-error" id="err" role="alert">${fileErrs.length ? `<ul class="up-errs">${fileErrs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>`;
-      body = `${head()}
+      // сокращённый путь (15.12.2026): гайд и условия — по ссылкам здесь же
+      const docs = flow.includes(1) && flow.includes(2) ? '' : `<p class="small sb-docs" style="margin:0"><a href="${u('/artist/guide')}">${esc(tt('Гайд для автора', 'Guide for authors'))}</a> · ${ed ? `<button class="linkbtn" type="button" data-full>${esc(tt('Условия участия', 'Terms of participation'))}</button>` : `<a href="${u('/terms')}">${esc(tt('Условия участия', 'Terms of participation'))}</a>`}</p>`;
+      body = `${head()}${docs}
         ${files.length ? `${thumbs(true)}
           <div class="sb-more">${pick(tt('Добавить ещё', 'Add more'), 'y-line')}</div>
           <p class="small muted" style="margin:0">${esc(tt('Вертикальный формат 7:12, JPEG или PNG, до 10 МБ на файл. Каждая работа рассматривается отдельно.', 'Vertical format 7:12, JPEG or PNG, up to 10 MB per file. Each work is reviewed separately.'))}</p>${errs}
@@ -280,11 +296,14 @@ export async function submit(ctx) {
           <p class="small muted" style="margin:0">${esc(tt('По желанию добавьте историю создания', 'If you like, add the story of how it was made'))}</p>
           ${files.map((f, i) => `<label class="field small" for="sst-${i}">${files.length > 1 ? esc(crops[i] ? crops[i].original.name : f.name) : esc(tt('Рассказ', 'Story'))}</label><textarea id="sst-${i}" data-sst="${i}" rows="4" maxlength="6000" ${busy ? 'disabled' : ''}>${esc(storyTexts[i] || '')}</textarea>`).join('')}
         </div>
+        ${tickOnSend() ? `<label class="check card-ui flat sb-tick"><input type="checkbox" id="wterms" ${checked ? 'checked' : ''} ${busy ? 'disabled' : ''}>
+          <span>${esc(ed.short.check)} <button class="linkbtn" type="button" data-full>${esc(ed.short.link)}</button></span></label>
+          ${termsMsg ? `<p class="form-error" role="alert">${esc(termsMsg)}</p>` : ''}` : ''}
         ${send.sent.length ? `<p class="small sb-sent" style="margin:0">${esc(tt(`Уже отправлено: ${send.sent.length}. Осталось: ${files.length}.`, `Already sent: ${send.sent.length}. Left: ${files.length}.`))}</p>` : ''}
         ${busy ? `<div class="upl" role="status" aria-live="polite"><div class="upl-bar"><i style="width:${pct}%"></i></div>
           <span class="small">${esc(send.total > 1 ? tt(`Файл ${send.n} из ${send.total}: `, `File ${send.n} of ${send.total}: `) : '')}${esc(send.state === 'uploading' ? tt(`загрузка ${pct}%`, `uploading ${pct}%`) : tt('сервер сохраняет изображение…', 'the server is saving the image…'))}</span></div>` : ''}
         ${send.state === 'error' ? `<div class="notice small" role="alert"><b>${esc(send.sent.length ? tt('Отправлено не всё.', 'Not everything was sent.') : tt('Не отправлено.', 'Not sent.'))}</b> ${esc(send.error)} ${esc(send.sent.length ? tt('Отправленные работы уже у кураторов. Повторите — уйдут только оставшиеся файлы.', 'The works already sent are with the curators. Retry — only the remaining files will be sent.') : tt('Файлы на месте — можно повторить: вторая подача не создастся.', 'Your files are still here — you can retry: no duplicate submission will be created.'))}</div>` : ''}
-        <div class="sb-send-acts"><button class="btn yellow" type="button" id="send" ${busy || !files.length ? 'disabled' : ''}>${esc(busy ? tt('Отправляем…', 'Sending…') : send.state === 'error' ? tt('Повторить отправку', 'Retry sending') : tt('Отправить на рассмотрение', 'Send for review'))}${!busy && files.length > 1 ? ` (${files.length})` : ''}</button>
+        <div class="sb-send-acts"><button class="btn yellow" type="button" id="send" ${busy || !files.length || (tickOnSend() && !checked && !send.sent.length) ? 'disabled' : ''}>${esc(busy ? tt('Отправляем…', 'Sending…') : send.state === 'error' ? tt('Повторить отправку', 'Retry sending') : tt('Отправить на рассмотрение', 'Send for review'))}${!busy && files.length > 1 ? ` (${files.length})` : ''}</button>
           <button class="btn light" type="button" id="back" ${busy ? 'disabled' : ''}>${esc(tt('Назад', 'Back'))}</button></div>`;
     }
     ctx.main.innerHTML = `<div class="wrap page narrow stack"><div class="card-ui ${result ? 'navy' : ''} stack sb-flow">${body}</div></div>`;
@@ -299,9 +318,9 @@ export async function submit(ctx) {
       const tc = $('#terms'); tc.onchange = () => { checked = tc.checked; tn.disabled = !checked; };
       tn.onclick = async () => {
         if (!checked) return;
-        if (preview) { step++; draw(); window.scrollTo(0, 0); return; }
+        if (preview) { go(1); draw(); window.scrollTo(0, 0); return; }
         tn.disabled = true;
-        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; step = 2; draw(); window.scrollTo(0, 0); }
+        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; go(1); draw(); window.scrollTo(0, 0); }
         catch (x) { tn.disabled = false; termsMsg = errorText(x); if (x.code === 'terms_changed') { resetTermsCache(); ed = (await loadTerms()).edition; checked = false; } draw(); }
       };
       return;
@@ -309,14 +328,15 @@ export async function submit(ctx) {
     const t = $('#terms');
     if (t) t.onchange = () => { accepted = t.checked; try { if (accepted) localStorage.setItem(TERMS_KEY, session.config.termsVersion); else localStorage.removeItem(TERMS_KEY); } catch { /* */ } $('#next').disabled = !accepted; };
     const cb = $('#crit'); if (cb && crit) mountSections(cb, crit, { compact: true, onChange: (p) => { crit.progress = p; const n = $('#next'); if (n) n.disabled = !p.done; } });
-    // шаг 2 показывается всегда, и при повторной подаче (11.12.2026): прежние отметки прочтения остаются
-    const nx = $('#next'); if (nx) nx.onclick = () => { step++; draw(); window.scrollTo(0, 0); };
-    const bk = $('#back'); if (bk) bk.onclick = () => { step--; draw(); window.scrollTo(0, 0); };
+    // шаг 2 при повторной подаче с засчитанным гайдом не показывается (15.12.2026); прежние отметки прочтения остаются
+    const nx = $('#next'); if (nx) nx.onclick = () => { go(1); draw(); window.scrollTo(0, 0); };
+    const bk = $('#back'); if (bk) bk.onclick = () => { go(-1); draw(); window.scrollTo(0, 0); };
+    const wt = $('#wterms'); if (wt) wt.onchange = () => { checked = wt.checked; termsMsg = ''; const b = $('#send'); if (b) b.disabled = !files.length || !checked; };
     const sb = $('[data-sb-back]');
     if (sb) sb.onclick = (e) => {
       e.preventDefault();
       if (send.state === 'uploading' || send.state === 'processing') return;
-      if (step > 1) { step--; draw(); window.scrollTo(0, 0); return; }
+      if (pos() > 0) { go(-1); draw(); window.scrollTo(0, 0); return; }
       // с шага 1 — туда, откуда пришли; файлы и отметки этой вкладки помнит saveSubmit
       if (history.state && history.state.depth > 0) history.back(); else ctx.navigate(entryPath());
     };
@@ -356,6 +376,15 @@ export async function submit(ctx) {
     const sd = $('#send');
     if (sd) sd.onclick = async () => {
       if (send.state === 'uploading' || send.state === 'processing') return;
+      // согласие на эту отправку — по галочке на шаге отправки (повторная подача при опубликованной редакции)
+      if (tickOnSend() && !consentId && !send.sent.length) {
+        if (!checked) return;
+        try { consentId = await accept(ed.id, 'submit'); termsMsg = ''; }
+        catch (x) {
+          if (x.code === 'terms_changed') { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } checked = false; if (!flow.includes(1)) flow.unshift(1); step = 1; termsMsg = tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.'); draw(); window.scrollTo(0, 0); return; }
+          termsMsg = errorText(x); draw(); return;
+        }
+      }
       if (!send.key) send.key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
       const withStory = storyTexts.some((x) => x && x.trim());
       const queue = files.map((f, i) => ({ f, part: partOf(f), story: storyTexts[i] || '' }));
@@ -384,7 +413,7 @@ export async function submit(ctx) {
         } catch (x) {
           // редакция изменилась или согласие не принято — вернуть к условиям (только пока ничего не отправлено:
           // после первой части подача уже создана и согласие к ней привязано)
-          if (ed && !send.sent.length && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
+          if (ed && !send.sent.length && (x.code === 'terms_changed' || x.code === 'terms_required')) { resetTermsCache(); try { ed = (await loadTerms()).edition; } catch { /* */ } consentId = null; checked = false; if (!flow.includes(1)) flow.unshift(1); step = 1; termsMsg = x.code === 'terms_changed' ? tt('Условия обновились — ознакомьтесь и подтвердите их ещё раз.', 'The terms have been updated — please read and confirm them again.') : errorText(x); Object.assign(send, { state: 'idle', error: '' }); draw(); window.scrollTo(0, 0); return; }
           const nm = crops[files.indexOf(item.f)] ? crops[files.indexOf(item.f)].original.name : item.f.name;
           Object.assign(send, { state: 'error', error: `«${(x.data && x.data.file) || nm}»: ${errorText(x)}` }); draw();
           return;
