@@ -150,4 +150,16 @@ function editionText(id, user, isAdmin) {
   return null;
 }
 
-module.exports = { DOC, VERSION, SHORT, active, current, forReader, publish, accept, check, bind, bindMore, mine, editionText, drafts, byId };
+/**
+ * Принимал ли автор действующую редакцию раньше — согласие, привязанное к отправленной работе (15.12.2026, сокращённая
+ * повторная подача). Только факт прошлого принятия: по п. «Фиксация» соглашения согласие фиксируется для каждой работы,
+ * поэтому новая подача всё равно получает свою запись по галочке (на шаге отправки), без переноса старой даты.
+ */
+function acceptedCurrent(userId) {
+  for (const lang of ['ru', 'en']) {
+    const e = current(lang); if (!e) continue;
+    if (db.prepare("SELECT 1 FROM terms_consents WHERE user_id = ? AND edition_id = ? AND purpose = 'submit' AND used_at IS NOT NULL LIMIT 1").get(userId, e.id)) return true;
+  }
+  return false;
+}
+module.exports = { acceptedCurrent, DOC, VERSION, SHORT, active, current, forReader, publish, accept, check, bind, bindMore, mine, editionText, drafts, byId };

@@ -25,11 +25,11 @@ const res = []; const ok = (c, m) => res.push((c ? 'PASS ' : 'FAIL ') + m);
     const txt = await p.locator('main').innerText();
     ok(!/→/.test(await p.locator('.folders, .list').allInnerTexts().then((a) => a.join(' '))), `${name}: нет стрелок в строках`);
     const favIc = await rows.first().locator('.ic svg path').getAttribute('d');
-    ok(titles[0] === 'Избранное' && /^M12 20\.3/.test(favIc || ''), `${name}: у «Избранного» сердечко`);
+    ok(titles[0] === 'Избранные карты' && /^M12 20\.3/.test(favIc || ''), `${name}: у «Избранных карт» сердечко`);
     await p.screenshot({ path: OUT + name + '-collections.png' });
     // клик по правой части строки (не по тексту)
     const bb = await rows.first().boundingBox(); await p.mouse.click(bb.x + bb.width - 10, bb.y + bb.height / 2);
-    await p.waitForURL(/c=/); ok(/Избранное/.test(await p.locator('h1').innerText()), `${name}: строка открывает «Избранное»`);
+    await p.waitForURL(/c=/); ok(/Избранные карты/.test(await p.locator('h1').innerText()), `${name}: строка открывает «Избранные карты»`);
     await p.goto(B + '/me/collections'); await p.waitForSelector('.my-folder');
     await p.locator('.my-folder', { hasText: 'Пробная встреча' }).click(); await p.waitForURL(/c=/);
     ok(/Пробная встреча/.test(await p.locator('h1').innerText()), `${name}: строка открывает свою подборку`);

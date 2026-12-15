@@ -2,6 +2,8 @@
 import { esc, tt, u, api, actNote } from './util.js';
 
 export const session = { user: null, config: {}, showDemo: false };
+// Первая проверка входа завершилась (15.12.2026): переходы по ролям ждут её, чтобы вошедшего не вести по гостевому пути
+let sessionDone; export const sessionReady = new Promise((r) => { sessionDone = r; });
 export const hasRole = (...roles) => !!session.user && (session.user.roles.includes('admin') || roles.some((r) => session.user.roles.includes(r)));
 
 const P = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -39,6 +41,7 @@ export const ic = {
   clip: P('<path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8"/>'),
   plane: P('<path d="M21.5 2.5L10.5 13.5"/><path d="M21.5 2.5l-7 19-4-8-8-4z"/>'),
   plus: P('<path d="M12 5v14M5 12h14"/>'),
+  folder: P('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'), // личная подборка в «Сохранённом» (15.12.2026)
   phone: P('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
   dice: '<svg viewBox="0 0 32 32" aria-hidden="true" class="die3d"><path class="f-top" d="M16 3.2 L27.6 9.6 L16 16 L4.4 9.6 Z"/><path class="f-left" d="M4.4 9.6 L16 16 L16 28.8 L4.4 22.4 Z"/><path class="f-right" d="M27.6 9.6 L16 16 L16 28.8 L27.6 22.4 Z"/><ellipse class="pip" cx="16" cy="9.6" rx="2.2" ry="1.25"/><ellipse class="pip" cx="7.6" cy="14.3" rx="1.25" ry="1.7" transform="rotate(-28 7.6 14.3)"/><ellipse class="pip" cx="12.8" cy="23.4" rx="1.25" ry="1.7" transform="rotate(-28 12.8 23.4)"/><ellipse class="pip" cx="24.6" cy="13.6" rx="1.25" ry="1.7" transform="rotate(28 24.6 13.6)"/><ellipse class="pip" cx="21.8" cy="18.6" rx="1.25" ry="1.7" transform="rotate(28 21.8 18.6)"/><ellipse class="pip" cx="19" cy="23.6" rx="1.25" ry="1.7" transform="rotate(28 19 23.6)"/></svg>',
   expand: P('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>'),
@@ -94,7 +97,8 @@ export function needLogin(main, why) {
   // Проверка входа не удалась (сеть) — сначала повтор, а не «вы не вошли» (05.12.2026)
   if (session.loadFailed) {
     main.innerHTML = `<div class="wrap page narrow"><div class="card-ui stack"><h2>${esc(tt('Не удалось проверить вход', 'Could not check your sign-in'))}</h2>
-      <p class="muted">${esc(tt('Похоже, пропала связь. Попробуйте ещё раз.', 'The connection seems to be lost. Please try again.'))}</p>
+      <p class="muted">${esc(session.loadError === 'server' ? tt('Сервер сейчас не ответил. Попробуйте ещё раз.', 'The server did not respond just now. Please try again.')
+        : tt('Похоже, пропала связь. Попробуйте ещё раз.', 'The connection seems to be lost. Please try again.'))}</p>
       <div class="row"><button class="btn yellow" type="button" data-relogin>${esc(tt('Повторить', 'Retry'))}</button></div></div></div>`;
     main.querySelector('[data-relogin]').addEventListener('click', async () => { await refreshSession(); if (window.dcRerender) window.dcRerender(); else location.reload(); });
     return;
@@ -166,11 +170,16 @@ export async function refreshSession() {
       session.user = again.user; session.showDemo = again.showDemo;
     }
     session.loadFailed = false;
-  } catch { session.loadFailed = true; /* сайт работает и без этого; экраны «нужно войти» предложат повторить */ }
+    session.loadError = '';
+  } catch (e) {
+    session.loadFailed = true; // сайт работает и без этого; экраны «нужно войти» предложат повторить
+    // сеть пропала (0) или сервер ответил отказом (503/429/5xx) — разные подсказки (15.12.2026)
+    session.loadError = e && e.status ? 'server' : 'network';
+  }
   const after = session.user ? session.user.id : null;
   // вход или выход в этой вкладке — app.js переносит данные гостя или очищает личное (personal.js)
   if (before !== after && session.loaded) window.dispatchEvent(new CustomEvent('dc-auth', { detail: { before, after } }));
-  session.loaded = true;
+  session.loaded = true; sessionDone();
 }
 
 // qrSrc — свой адрес картинки QR (по умолчанию — QR подборки slug).

@@ -14,7 +14,7 @@ const PASS = process.env.ADMIN_PASSWORD || '';
 const db = new DatabaseSync(process.env.DB);
 const res = []; const ok = (c, m) => { res.push((c ? 'PASS ' : 'FAIL ') + m); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const H = { Origin: B, 'Content-Type': 'application/json' };
-const LEAD = 'Мы собираем предварительные заявки.\nКогда их будет достаточно для запуска тиража, вы получите уведомление с ценой за колоду.'; // 14.12.2026, с новой строки
+const LEAD = 'Мы собираем предварительные заявки.\nКогда их будет достаточно для запуска тиража, вы получите уведомление с итоговой ценой.'; // 14.12.2026, с новой строки
 const CAPTION = 'Цена за одну колоду из 40 карт в твёрдой коробке.\nДоставка оплачивается отдельно.';
 const sp = (s) => s.replace(/[\s ]+/g, ' ').trim();
 const noHScroll = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

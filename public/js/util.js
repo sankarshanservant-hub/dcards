@@ -20,7 +20,22 @@ export class ApiError extends Error {
   constructor(status, code, data) { super(code); this.status = status; this.code = code; this.data = data; }
 }
 
-export async function api(path, { method = 'GET', body, form } = {}) {
+// Временный отказ сервера (15.12.2026, воспроизведено): при одновременном открытии нескольких вкладок общий лимит запросов
+// с одного адреса отвечает 503/429 — и на запрос входа, и на данные раздела. Чтение (GET) повторяем до двух раз с паузой;
+// изменяющие запросы не повторяем никогда.
+const BUSY = new Set([429, 502, 503, 504]);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function api(path, opts = {}) {
+  const get = !opts.method || opts.method === 'GET';
+  for (let attempt = 0; ; attempt++) {
+    try { return await apiOnce(path, opts); } catch (e) {
+      if (!get || attempt >= 2 || !(e instanceof ApiError) || !BUSY.has(e.status)) throw e;
+      const ra = Number(e.retryAfter); // Retry-After в секундах — не дольше 5 с
+      await pause(ra > 0 && ra <= 5 ? ra * 1000 : 600 * (attempt + 1) + Math.floor(Math.random() * 600));
+    }
+  }
+}
+async function apiOnce(path, { method = 'GET', body, form } = {}) {
   let res;
   // запрос, который не ответил за 20 с (застрявшая мобильная сеть, замороженная вкладка), — ошибка связи с «Повторить»,
   // а не бесконечная «Загрузка…»; загрузка файлов идёт через upload() и под этот предел не попадает
@@ -40,7 +55,7 @@ export async function api(path, { method = 'GET', body, form } = {}) {
   } finally { if (timer) clearTimeout(timer); }
   let data = null;
   try { data = await res.json(); } catch { /* пустой ответ */ }
-  if (!res.ok) throw new ApiError(res.status, (data && data.error) || 'server_error', data);
+  if (!res.ok) { const e = new ApiError(res.status, (data && data.error) || 'server_error', data); e.retryAfter = res.headers.get('Retry-After'); throw e; }
   return data;
 }
 

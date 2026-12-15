@@ -446,6 +446,8 @@ r.post('/api/registrations/:token/cancel', (req, res) => { const r0 = meetings.c
 // ---------- автор ----------
 // Роль автора выдаётся автоматически при первой подаче работ (правила выдачи ролей ещё уточняются).
 r.get('/api/artist/works', auth.requireUser, (req, res) => res.json({ works: works.myWorks(req.user.id), cards: works.myCards(req.user.id), criteria: works.criteriaList() }));
+// повторная подача (15.12.2026): что уже пройдено — только про себя, без кэша
+r.get('/api/artist/submit-state', auth.requireUser, (req, res) => { res.set('Cache-Control', 'no-store'); res.json(works.submitState(req.user)); });
 r.post('/api/artist/works', auth.requireUser, artistUpload.array('images', 20), wrap(async (req, res) => {
   const notes = [].concat(req.body.notes || []);
   const result = await works.submit(req.user, req.files || [], { termsAccepted: req.body.termsAccepted === 'true', termsVersion: req.body.termsVersion, notes, clientKey: req.body.clientKey, part: req.body.part, consentId: req.body.consentId });
@@ -1518,6 +1520,7 @@ r.put('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.sa
 r.delete('/api/me/images/:id', auth.requireUser, (req, res) => out(res, personal.deleteImage(req.user.id, req.params.id)));
 r.put('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, personal.savePostcard(req.user.id, { ...(req.body || {}), id: req.params.id })));
 r.delete('/api/me/postcards/:id', auth.requireUser, (req, res) => out(res, personal.deletePostcard(req.user.id, req.params.id)));
+r.post('/api/me/favorites/remove-all', auth.requireUser, (req, res) => out(res, personal.unfavoriteAll(req.user.id, (req.body || {}).code)));
 r.post('/api/me/merge', auth.requireUser, (req, res) => out(res, personal.merge(req.user.id, req.body || {})));
 r.post('/api/cards-by-codes', (req, res) => res.json({ cards: personal.cardsOf((Array.isArray((req.body || {}).codes) ? req.body.codes : []).slice(0, 200).map(String)) }));
 

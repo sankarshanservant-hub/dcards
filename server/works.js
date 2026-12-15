@@ -334,9 +334,16 @@ function decisionsLog(showDemo, limit = 100) {
       thumb: (() => { const v = db.prepare('SELECT image_thumb FROM work_versions WHERE work_id = ? AND n = ?').get(d.work_id, d.version_n); return v ? mediaUrl('thumb', v.image_thumb) : null; })() }));
 }
 function recentDecided(showDemo) {
-  // Принятые решения за последние 30 дней (период показывается кураторам явно).
+  // История рассмотрения за последние 30 дней (15.12.2026; период показывается кураторам явно): опубликованные, возвращённые,
+  // отклонённые и снятые автором работы. У снятой — фактическая дата снятия (запись автора 'withdraw'), а не дата решения куратора;
+  // снятие не решение и в статистику решений не входит (server/stats.js считает только return/reject и публикации).
+  const lastWithdraw = db.prepare("SELECT created_at, version_n FROM decisions WHERE work_id = ? AND action = 'withdraw' ORDER BY id DESC LIMIT 1");
   return db.prepare(`SELECT * FROM works WHERE (status NOT IN ('submitted','discussion') OR recommended_at IS NOT NULL) AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND ${demoWhere(showDemo, 'is_demo')} ORDER BY updated_at DESC LIMIT 200`)
-    .all().map((w) => workOut(w));
+    .all().map((w) => {
+      const out = workOut(w);
+      if (w.status === 'withdrawn') { const d = lastWithdraw.get(w.id); out.withdrawnAt = d ? d.created_at : w.updated_at; }
+      return out;
+    });
 }
 /**
  * Работа целиком. Кураторам и администратору — всё, включая открытый пересмотр с голосами. Автору — без голосов, обсуждения
@@ -489,7 +496,21 @@ function workMediaAllowed(file, user, roles) {
   return roles.includes('curator') || roles.includes('admin');
 }
 
+/**
+ * Состояние для повторной подачи (15.12.2026): была ли уже подача, засчитано ли знакомство с гайдом, принята ли действующая
+ * версия условий. Первая подача — всегда полный путь из четырёх шагов.
+ * legacy — прежние условия (config.termsVersion): их текст «согласие запомнится для следующих подач» — прежнее согласие действует;
+ * edition — опубликованная редакция соглашения: согласие фиксируется для каждой работы (perWork) — галочка остаётся на шаге отправки.
+ */
+function submitState(user) {
+  const prior = !!db.prepare('SELECT 1 FROM submissions WHERE artist_id = ? LIMIT 1').get(user.id);
+  const guideDone = !!authorGuide.progress(user.id).done;
+  if (terms.active()) return { prior, guideDone, mode: 'edition', termsAccepted: prior && terms.acceptedCurrent(user.id), perWork: true };
+  const legacy = prior && !!db.prepare('SELECT 1 FROM submissions WHERE artist_id = ? AND terms_version = ? LIMIT 1').get(user.id, config.termsVersion);
+  return { prior, guideDone, mode: 'legacy', termsAccepted: legacy, perWork: false, termsVersion: config.termsVersion };
+}
 module.exports = {
+  submitState,
   reply, criteriaList, setCriteria, submit, proposeReplacement, addVersion, myWorks, myCards, withdrawCard, withdrawWork, revokeOldVersion,
   queue, recommendedQueue, decisionsLog, recentDecided, detail, canSee, decide, adminDecide, discuss, vote, curators, workMediaAllowed,
 };

@@ -244,7 +244,7 @@ export async function myPostcards(ctx) {
   const by = new Map(cards.map((c) => [c.code, c]));
   const list = (s.postcards || []).filter((p) => by.has(p.code));
   const blobs = new Map(); const imgs = new Map();
-  ctx.back = { href: u('/me/collections'), label: tt('Мои подборки', 'My collections') };
+  ctx.back = { href: u('/me/collections'), label: tt('Сохранённое', 'Saved') };
   ctx.main.innerHTML = `<div class="wrap page stack">
     <h1 style="margin:0">${esc(tt('Мои открытки', 'My postcards'))}</h1>
     ${s.server ? '' : `<p class="vb-note">${esc(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see them on other devices.'))}</p>`}

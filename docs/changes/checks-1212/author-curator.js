@@ -80,7 +80,7 @@ const noResume = async (p, where) => ok(!(await p.locator('text=Вернутьс
     const cg = await p.evaluate(() => ({ mat: [...document.querySelectorAll('.cur-guide .ag-mat .btn')].map((b) => b.textContent.trim() + ':' + b.className), pdf: document.querySelectorAll('.cur-guide [data-pdf-dl]').length }));
     ok(cg.mat.length === 2 && /Полный гайд:.*y-line/.test(cg.mat[0]) && /Краткие критерии:.*light/.test(cg.mat[1]) && !cg.pdf, `${name}: куратор — ряд материалов, без скачивания`);
     const gap = await p.evaluate(() => { const t = document.querySelector('.cur-tabs').getBoundingClientRect(); const h = document.querySelector('.cur-tabs').nextElementSibling.getBoundingClientRect(); return Math.round(h.top - t.bottom); });
-    ok(gap >= 20, `${name}: отступ после вкладок (последняя — «Принятые решения») до «Работы на рассмотрении»: ${gap}px`);
+    ok(gap >= 20, `${name}: отступ после вкладок (последняя — «История рассмотрения») до «Работы на рассмотрении»: ${gap}px`);
     await p.screenshot({ path: G + `shots/${name}-curator.png` });
     const q = await p.evaluate(async () => (await fetch('/api/curation/queue')).json());
     const w = q.queue.find((x) => x.status === 'submitted' && !(x.versionsCount > 1) && x.kind !== 'replacement') || q.queue[0];

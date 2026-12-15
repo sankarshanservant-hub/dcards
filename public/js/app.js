@@ -1,7 +1,8 @@
 import { lang, setLang } from './i18n.js';
 import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
-import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route } from './ui.js';
+import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route, sessionReady } from './ui.js';
+import { rolePath, roleLink } from './roles.js';
 import * as pub from './views/public.js';
 import * as tool from './views/meeting-tool.js';
 import * as notif from './views/notify.js';
@@ -154,8 +155,8 @@ const PARENTS = [
   [/^\/team\/general\/announcements/, '/team/general', 'Общий чат', 'General chat'],
   [/^\/team\//, '/chats', 'К чатам', 'To chats'],
   [/^\/me\/notifications/, '/me', 'Профиль', 'Profile'],
-  [/^\/me\/postcards/, '/me/collections', 'Мои подборки', 'My collections'],
-  [/^\/me\/images/, '/me/collections', 'Мои подборки', 'My collections'],
+  [/^\/me\/postcards/, '/me/collections', 'Сохранённое', 'Saved'],
+  [/^\/me\/images/, '/me/collections', 'Сохранённое', 'Saved'],
   [/^\/me\/(exchanges|collections)/, '/me', 'Профиль', 'Profile'],
   [/^\/cards\//, '/library', 'Галерея', 'Gallery'],
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
@@ -262,6 +263,15 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   } catch { /* */ }
 });
 
+// Переход по роли (15.12.2026): адрес — в момент нажатия; пока проверка входа не завершилась — ждём её
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-role-go]');
+  if (e.defaultPrevented || !a || a.target || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  closeMenu(); dropNote();
+  const act = a.dataset.roleGo;
+  (session.loaded ? Promise.resolve() : sessionReady).then(() => navigate(rolePath(act, { here: appPath() })));
+});
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
   if (e.defaultPrevented || !a || a.target || a.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -397,7 +407,9 @@ function loginHref() {
 }
 
 function mi(href, icon, ru, en, noteRu = '', noteEn = '', hl = false, badge = '') {
-  return `<a class="mi ${hl ? 'hl' : ''}" href="${u(href)}"><span class="ic">${icon}</span><span><b>${esc(tt(ru, en))}</b>${noteRu ? `<small>${esc(tt(noteRu, noteEn))}</small>` : ''}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</a>`;
+  // href вида 'role:illustrate' — действие по роли (roles.js)
+  const at = href.startsWith('role:') ? roleLink(href.slice(5)) : `href="${u(href)}"`;
+  return `<a class="mi ${hl ? 'hl' : ''}" ${at}><span class="ic">${icon}</span><span><b>${esc(tt(ru, en))}</b>${noteRu ? `<small>${esc(tt(noteRu, noteEn))}</small>` : ''}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</a>`;
 }
 // «Поделиться приложением» (22.11.2026): публичный адрес главной, без параметров текущего экрана и личных обменов.
 // Закрытие системного меню ничего не меняет — человек остаётся на своём экране.
@@ -438,20 +450,20 @@ function openMenu() {
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
-    ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('role:illustrate', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
     ${mi('/print-request?from=menu', ic.print, 'Печатные колоды', 'Printed decks')}
     ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
-      ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
+      ${mi('/me/collections', ic.cards, 'Сохранённое', 'Saved')}
       ${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
       <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
       ${mi('/me', ic.user, 'Профиль', 'Profile')}
       ${mi('/me/notifications', ic.bell, 'Настройки уведомлений', 'Notification settings')}
       ${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration', '', '', false, session.dmUnread ? String(session.dmUnread) : '')}`
-    : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections', 'в этом браузере', 'in this browser')}
+    : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Сохранённое', 'Saved', 'в этом браузере', 'in this browser')}
       <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi(loginHref(), ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>
@@ -556,7 +568,9 @@ window.dcRerender = () => { renderChrome(); render(); };
   const fast = await Promise.race([done, new Promise((r) => setTimeout(() => r(false), 2500))]);
   const shownAs = session.user ? session.user.id : null;
   render();
-  if (!fast) done.then(() => { if ((session.user ? session.user.id : null) !== shownAs) render(); else renderChrome(); });
+  // проверка входа не удалась (повторы при отказе сервера дольше 2,5 с) — перерисовать: «Не удалось проверить вход» и «Повторить»,
+  // а не оставшееся гостевое «Нужно войти» (15.12.2026)
+  if (!fast) done.then(() => { if ((session.user ? session.user.id : null) !== shownAs || session.loadFailed) render(); else renderChrome(); });
   done.then(() => { if (session.user) setTimeout(syncPush, 1500); });
 })();
 // Вкладка вернулась из фона, а страница так и не загрузилась (запрос застрял, вкладка была заморожена) — пробуем снова.

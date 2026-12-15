@@ -5,6 +5,7 @@ import { esc, api, u, shareLink, tt, actNote, visitorId, errorText, storage } fr
 import { session } from './ui.js';
 import { QUESTION_FORMATS, START_GUIDES } from './content.js';
 import * as personal from './personal.js';
+import { favNotice, unfavMenu, collectionPicker, closeNotice } from './fav-ui.js';
 import { shareInvite, friendText, SLOGAN, sendInvite, copyInvite } from './share.js';
 
 let current = null; // открытый просмотр
@@ -398,13 +399,12 @@ export function openViewer(opts) {
           <div class="vb-nav">
             <button class="icon-btn sm plain" type="button" data-prev aria-label="${esc(t('viewer.prev'))}" title="${esc(t('viewer.prev'))}">${icons.prev}</button>
             <span class="vb-icons">
-              <button class="icon-btn sm ${fav ? 'is-on' : ''}" type="button" data-fav aria-pressed="${!!fav}" aria-label="${esc(fav ? tt('В избранном — подборки', 'In favourites — collections') : tt('В избранное', 'Add to favourites'))}" title="${esc(fav ? tt('В избранном', 'In favourites') : tt('В избранное', 'Add to favourites'))}">${fav ? icons.heartFull : icons.heart}</button>
+              <button class="icon-btn sm ${fav ? 'is-on' : ''}" type="button" data-fav aria-pressed="${!!fav}" aria-label="${esc(fav ? tt('Убрать из избранного', 'Remove from favourites') : tt('В избранное', 'Add to favourites'))}" title="${esc(fav ? tt('В избранном', 'In favourites') : tt('В избранное', 'Add to favourites'))}">${fav ? icons.heartFull : icons.heart}</button>
               <button class="icon-btn sm" type="button" data-copy aria-label="${esc(tt('Поделиться картой', 'Share the card'))}" title="${esc(tt('Поделиться картой', 'Share the card'))}">${icons.shareBox}</button>
               <button class="icon-btn sm" type="button" data-info aria-label="${esc(tt('Сведения о карте', 'About the card'))}" title="${esc(tt('Сведения о карте', 'About the card'))}" aria-expanded="${!sheet.hidden}">${icons.info}</button>
             </span>
             <button class="icon-btn sm plain" type="button" data-next aria-label="${esc(t('viewer.next'))}" title="${esc(t('viewer.next'))}">${icons.next}</button>
           </div>
-          ${ui.fav ? favPanel(c.code) : ''}
           ${shareField()}
           <div class="card-acts"><a class="btn yellow" href="${u('/play/' + c.code)}" data-xopen>${icons.pair}<span><span class="l1">${esc(tt('Отправить другу', 'Send to a friend'))}</span><span class="l2">${esc(tt('с вопросом', 'with a question'))}</span></span></a>
             <a class="btn pc-outline" href="${u('/postcard/' + c.code)}" data-xopen>${icons.mail}<span>${esc(tt('Отправить как открытку', 'Send as a postcard'))}</span></a></div>
@@ -414,14 +414,6 @@ export function openViewer(opts) {
     syncNav();
     syncBottom();
     if (keepSel && !bottom.contains(document.activeElement)) { const n = bottom.querySelector(keepSel); if (n && !n.hidden) n.focus({ preventScroll: true }); }
-  }
-  // Сердце: сразу «Избранное», затем — свои подборки (отметки, новая подборка). Убрать из избранного ≠ убрать из подборки.
-  function favPanel(code) {
-    if (!pstate) return '';
-    return `<div class="fav-pop" role="group" aria-label="${esc(tt('Подборки', 'Collections'))}">
-      ${pstate.collections.map((col) => `<label class="check"><input type="checkbox" data-col="${esc(String(col.id))}" ${col.codes.includes(code) ? 'checked' : ''}> <span>${esc(col.favorites ? tt('Избранное', 'Favourites') : col.title)} <span class="muted small">· ${col.codes.length}</span></span></label>`).join('')}
-      <form class="row" data-newcol><label class="sr-only" for="ncol">${esc(tt('Новая подборка', 'New collection'))}</label><input id="ncol" maxlength="80" placeholder="${esc(tt('Новая подборка…', 'New collection…'))}" style="flex:1;min-width:0"><button class="btn sm light" type="submit">${esc(tt('Создать', 'Create'))}</button></form>
-      <div class="row between"><a class="small" href="${u('/me/collections')}" data-xopen>${esc(tt('Мои подборки', 'My collections'))}</a><button class="link-btn" type="button" data-fav-close>${esc(tt('Готово', 'Done'))}</button></div></div>`;
   }
   // «Сыграть с другом»: черновик для друга — отдельный от личной заметки (правка или отправка заметку не меняет).
   function friendForm(c, noteVal) {
@@ -582,19 +574,6 @@ export function openViewer(opts) {
         const b = bottom.querySelector('[data-friend-send]'); if (b) b.disabled = ui.sending || !e.target.value.trim();
       } else if (e.target.matches('[data-friend-name]')) { dr.name = e.target.value; keepDrafts(); }
     });
-    bottom.addEventListener('submit', async (e) => {
-      const f = e.target.closest('[data-newcol]'); if (!f) return;
-      e.preventDefault(); const inp = f.querySelector('input'); const t0 = inp.value.trim(); if (!t0) return;
-      try { const id = await personal.createCollection(t0); await personal.toggle(id, opts.cards[index].code, true); pstate = await personal.load(); renderBottom(); focusIn('[data-fav-close]'); }
-      catch (x) { actNote(errorText(x), { error: true }); }
-    });
-    bottom.addEventListener('change', async (e) => {
-      const cb = e.target.closest('[data-col]'); if (!cb) return;
-      try { await personal.toggle(cb.dataset.col, opts.cards[index].code, cb.checked); pstate = await personal.load(); }
-      catch (x) { cb.checked = !cb.checked; actNote(x.code === 'collection_full' ? tt('В подборке уже 40 карт', 'The collection already has 40 cards') : errorText(x)); }
-      const cur = bottom.querySelector('[data-fav]'); const on = personal.isFav(pstate, opts.cards[index].code);
-      if (cur) { cur.classList.toggle('is-on', on); cur.setAttribute('aria-pressed', String(on)); cur.innerHTML = on ? icons.heartFull : icons.heart; }
-    });
     bottom.addEventListener('click', async (e) => {
       const xo = e.target.closest('a[data-xopen]');
       // переход из открытой карты (обмен, открытка, игры): новая запись истории — «Назад» вернёт к этой же карте
@@ -602,14 +581,27 @@ export function openViewer(opts) {
       const cb0 = e.target.closest('button'); const code0 = opts.cards[index].code;
       if (cb0 && (cb0.type === 'submit' || cb0.closest('form'))) return; // формы (новая подборка) — своим обработчиком submit
       if (cb0 && cb0.hasAttribute('data-fav')) {
+        // 15.12.2026: пустое сердце — сразу в избранное и уведомление «В подборку»; заполненное — снять (если карта в личных подборках —
+        // меню из трёх действий). «Избранное» хранится отдельно от подборок. Ошибка — фактическое состояние с сервера, можно повторить.
         // каждый раз из personal.load(): память там сбрасывается, если другая вкладка поменяла подборки (UX-аудит 12.12.2026, п. 4)
         try { pstate = await personal.load(); } catch (x) { actNote(errorText(x), { error: true }); return; }
-        // первое нажатие сразу сохраняет в «Избранное» и предлагает подборки; повторное — открывает или закрывает выбор подборок
-        if (!personal.isFav(pstate, code0)) { try { await personal.toggle('favorites', code0, true); pstate = await personal.load(); ui.fav = true; } catch (x) { actNote(errorText(x), { error: true }); return; } }
-        else ui.fav = !ui.fav;
-        renderBottom(); focusIn(ui.fav ? '[data-col]' : '[data-fav]'); return;
+        const after = async (fn) => {
+          try { await fn(); } catch (x) { pstate = await personal.load().catch(() => pstate); renderBottom(); focusIn('[data-fav]'); actNote(x.code === 'collection_full' ? tt('В избранном уже 40 карт', 'Favourites already have 40 cards') : errorText(x), { error: true }); return false; }
+          pstate = await personal.load().catch(() => pstate); renderBottom(); focusIn('[data-fav]'); return true;
+        };
+        if (!personal.isFav(pstate, code0)) {
+          if (await after(() => personal.toggle('favorites', code0, true))) {
+            favNotice({ onPick: () => collectionPicker(code0, { onChange: async () => { pstate = await personal.load().catch(() => pstate); const had = document.activeElement && document.activeElement.matches('[data-fav], body'); renderBottom(); if (had && !document.querySelector('.fav-back')) focusIn('[data-fav]'); } }) });
+          }
+        } else if (!personal.inPersonal(pstate, code0)) { closeNotice(); await after(() => personal.toggle('favorites', code0, false)); }
+        else {
+          closeNotice();
+          const v = await unfavMenu();
+          if (v === 'only') await after(() => personal.toggle('favorites', code0, false));
+          else if (v === 'all') await after(() => personal.unfavoriteAll(code0));
+        }
+        return;
       }
-      if (cb0 && cb0.hasAttribute('data-fav-close')) { ui.fav = false; renderBottom(); focusIn('[data-fav]'); return; }
       if (cb0 && cb0.hasAttribute('data-note-save')) {
         const dr = draft(code0); const v = dr.note != null ? dr.note : '';
         cb0.disabled = true;
@@ -697,7 +689,10 @@ export function openViewer(opts) {
     let d = detailsCache.get(code);
     const draw = (info) => {
       if (opts.cards[index].code !== code) return;
-      const author = info && info.author ? esc(info.author) : `<span class="muted">${esc(t('viewer.authorUnknown'))}</span>`;
+      // Строка «Автор» — только когда сведения о карте получены (15.12.2026, воспроизведено: в списке галереи автора нет,
+      // и до ответа сервера мелькало «будет указан»). «Будет указан» — лишь если автор действительно не указан.
+      const known = !!info && Object.prototype.hasOwnProperty.call(info, 'author');
+      const author = !known ? '' : info.author ? esc(info.author) : `<span class="muted">${esc(t('viewer.authorUnknown'))}</span>`;
       let countLine = '';
       if (opts.mode !== 'admin' && info && typeof info.selectedCount === 'number') {
         countLine = `<p class="sheet-count">${esc(info.selectedCount ? t('viewer.selectedCount', { n: info.selectedCount }) : t('viewer.selectedNone'))}</p>`;
@@ -706,7 +701,7 @@ export function openViewer(opts) {
         <div class="sheet-handle"></div>
         <dl class="sheet-list">
           <div><dt>${esc(t('viewer.code'))}</dt><dd>${esc(code)}</dd></div>
-          <div><dt>${esc(t('viewer.author'))}</dt><dd>${author}</dd></div>
+          ${known ? `<div><dt>${esc(t('viewer.author'))}</dt><dd>${author}</dd></div>` : ''}
           ${info && info.publishedAt ? `<div><dt>${esc(t('viewer.published'))}</dt><dd>${esc(dateLabel(info.publishedAt))}</dd></div>` : ''}
         </dl>
         ${countLine}
