@@ -30,7 +30,7 @@ export async function list(ctx) {
     <div class="page-head"><h1>${esc(tt('Подборки для встреч', 'Selections for meetings'))}</h1>
       <div class="sub col-intro"><p>${esc(tt('До 40 карт из галереи.', 'Up to 40 cards from the gallery.'))}</p>
         <p>${esc(tt('Участники открывают подборку по ссылке или QR-коду без регистрации.', 'Participants open the selection via link or QR code without signing up.'))}</p>
-        <p>${esc(tt('Карты из раздела «Мои подборки» сюда не попадают.', 'Cards from “My collections” are not included here.'))}</p></div></div>
+        <p>${esc(tt('Карты из раздела «Сохранённое» сюда не попадают.', 'Cards from “Saved” are not included here.'))}</p></div></div>
     <form class="card-ui flat form" id="newcol" style="padding:14px"><label class="newcol-h" for="newcol-title">${esc(tt('Название новой подборки', 'New selection title'))}</label>
       <div class="row"><input id="newcol-title" type="text" name="title" class="grow" maxlength="120" placeholder="${esc(tt('например, «Встреча 20 ноября»', 'e.g. “Meeting on 20 November”'))}" style="flex:1 1 220px"><button class="btn yellow" type="submit">${ic.plus} ${esc(tt('Создать подборку', 'Create selection'))}</button></div>
       <p class="field-error" id="newcol-err"></p></form>

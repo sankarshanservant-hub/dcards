@@ -123,17 +123,48 @@ function deleteCollection(userId, id) {
   db.prepare('DELETE FROM user_collection_cards WHERE collection_id = ?').run(c.id);
   db.prepare('DELETE FROM user_collections WHERE id = ?').run(c.id); return { ok: true };
 }
-/** Добавить/убрать карту. id 'favorites' — «Избранное». */
+const inFav = (favId, cardId) => !!db.prepare('SELECT 1 FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').get(favId, cardId);
+/**
+ * Добавить/убрать карту. id 'favorites' — «Избранное».
+ * 15.12.2026: «Избранное» хранится само по себе — не объединение подборок. Новое добавление карты в свою подборку (строки ещё не было)
+ * ставит и сердечко, если его нет; повтор, чтение, переименование, перенос гостя — сердечко не возвращают. Удаление из подборки
+ * сердечко не трогает. Ответ — { ok, favorite } — фактическое состояние сердечка этой карты.
+ */
 function toggle(userId, id, code, on) {
   const c = id === 'favorites' ? favorites(userId) : own(userId, id); if (!c) return { error: 'not_found' };
   const k = cardByCode(code); if (!k) return { error: 'not_found' };
-  if (on) {
-    const n = db.prepare('SELECT COUNT(*) AS n FROM user_collection_cards WHERE collection_id = ?').get(c.id).n;
-    if (n >= MAX && !db.prepare('SELECT 1 FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').get(c.id, k.id)) return { error: 'collection_full' };
-    db.prepare('INSERT OR IGNORE INTO user_collection_cards (collection_id, card_id, position) VALUES (?, ?, ?)').run(c.id, k.id, n);
-  } else db.prepare('DELETE FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').run(c.id, k.id);
-  db.prepare(`UPDATE user_collections SET updated_at = ${NOW} WHERE id = ?`).run(c.id);
-  return { ok: true };
+  const fav = favorites(userId);
+  let err = null;
+  db.transaction(() => {
+    if (on) {
+      const n = db.prepare('SELECT COUNT(*) AS n FROM user_collection_cards WHERE collection_id = ?').get(c.id).n;
+      if (n >= MAX && !db.prepare('SELECT 1 FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').get(c.id, k.id)) { err = 'collection_full'; return; }
+      const added = db.prepare('INSERT OR IGNORE INTO user_collection_cards (collection_id, card_id, position) VALUES (?, ?, ?)').run(c.id, k.id, n).changes;
+      if (added && !c.is_favorites && !inFav(fav.id, k.id)) {
+        const nf = db.prepare('SELECT COUNT(*) AS n FROM user_collection_cards WHERE collection_id = ?').get(fav.id).n;
+        if (nf < MAX) { db.prepare('INSERT OR IGNORE INTO user_collection_cards (collection_id, card_id, position) VALUES (?, ?, ?)').run(fav.id, k.id, nf); db.prepare(`UPDATE user_collections SET updated_at = ${NOW} WHERE id = ?`).run(fav.id); }
+      }
+    } else db.prepare('DELETE FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').run(c.id, k.id);
+    db.prepare(`UPDATE user_collections SET updated_at = ${NOW} WHERE id = ?`).run(c.id);
+  })();
+  if (err) return { error: err };
+  return { ok: true, favorite: inFav(fav.id, k.id) };
+}
+/**
+ * «Убрать из избранного и подборок» (15.12.2026): снимает сердечко и убирает карту из всех СВОИХ личных подборок. Сами подборки
+ * остаются, даже пустые. Подборки фасилитатора для встреч, открытки, образы и чужое — другие таблицы и другие user_id, не трогаются.
+ */
+function unfavoriteAll(userId, code) {
+  const k = cardByCode(code); if (!k) return { error: 'not_found' };
+  let removed = 0;
+  db.transaction(() => {
+    const ids = db.prepare('SELECT x.collection_id AS id FROM user_collection_cards x JOIN user_collections c ON c.id = x.collection_id WHERE c.user_id = ? AND x.card_id = ?').all(userId, k.id).map((r) => r.id);
+    for (const id of ids) {
+      removed += db.prepare('DELETE FROM user_collection_cards WHERE collection_id = ? AND card_id = ?').run(id, k.id).changes;
+      db.prepare(`UPDATE user_collections SET updated_at = ${NOW} WHERE id = ? AND user_id = ?`).run(id, userId);
+    }
+  })();
+  return { ok: true, favorite: false, removed };
 }
 /**
  * Перенос из браузера гостя. local: { notes: {code: {text, updatedAt}}, favorites: [code], collections: [{title, codes}] }.
@@ -175,4 +206,4 @@ function collectionCodes(userId, id) {
 }
 const cardsOf = (codes) => codes.map(cardByCode).filter(Boolean).map((k) => publicCard(k));
 
-module.exports = { cleanDesign, images, saveImage, deleteImage, postcards, savePostcard, deletePostcard, state, setNote, createCollection, renameCollection, deleteCollection, toggle, merge, collectionCodes, cardsOf, MAX };
+module.exports = { cleanDesign, images, saveImage, deleteImage, postcards, savePostcard, deletePostcard, state, setNote, createCollection, renameCollection, deleteCollection, toggle, unfavoriteAll, merge, collectionCodes, cardsOf, MAX };
