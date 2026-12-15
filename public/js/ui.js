@@ -2,6 +2,8 @@
 import { esc, tt, u, api, actNote } from './util.js';
 
 export const session = { user: null, config: {}, showDemo: false };
+// Первая проверка входа завершилась (15.12.2026): переходы по ролям ждут её, чтобы вошедшего не вести по гостевому пути
+let sessionDone; export const sessionReady = new Promise((r) => { sessionDone = r; });
 export const hasRole = (...roles) => !!session.user && (session.user.roles.includes('admin') || roles.some((r) => session.user.roles.includes(r)));
 
 const P = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -170,7 +172,7 @@ export async function refreshSession() {
   const after = session.user ? session.user.id : null;
   // вход или выход в этой вкладке — app.js переносит данные гостя или очищает личное (personal.js)
   if (before !== after && session.loaded) window.dispatchEvent(new CustomEvent('dc-auth', { detail: { before, after } }));
-  session.loaded = true;
+  session.loaded = true; sessionDone();
 }
 
 // qrSrc — свой адрес картинки QR (по умолчанию — QR подборки slug).

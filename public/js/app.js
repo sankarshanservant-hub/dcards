@@ -1,7 +1,8 @@
 import { lang, setLang } from './i18n.js';
 import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
-import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route } from './ui.js';
+import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route, sessionReady } from './ui.js';
+import { rolePath, roleLink } from './roles.js';
 import * as pub from './views/public.js';
 import * as tool from './views/meeting-tool.js';
 import * as notif from './views/notify.js';
@@ -262,6 +263,15 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('mess
   } catch { /* */ }
 });
 
+// Переход по роли (15.12.2026): адрес — в момент нажатия; пока проверка входа не завершилась — ждём её
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-role-go]');
+  if (e.defaultPrevented || !a || a.target || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  closeMenu(); dropNote();
+  const act = a.dataset.roleGo;
+  (session.loaded ? Promise.resolve() : sessionReady).then(() => navigate(rolePath(act, { here: appPath() })));
+});
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href]');
   if (e.defaultPrevented || !a || a.target || a.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -397,7 +407,9 @@ function loginHref() {
 }
 
 function mi(href, icon, ru, en, noteRu = '', noteEn = '', hl = false, badge = '') {
-  return `<a class="mi ${hl ? 'hl' : ''}" href="${u(href)}"><span class="ic">${icon}</span><span><b>${esc(tt(ru, en))}</b>${noteRu ? `<small>${esc(tt(noteRu, noteEn))}</small>` : ''}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</a>`;
+  // href вида 'role:illustrate' — действие по роли (roles.js)
+  const at = href.startsWith('role:') ? roleLink(href.slice(5)) : `href="${u(href)}"`;
+  return `<a class="mi ${hl ? 'hl' : ''}" ${at}><span class="ic">${icon}</span><span><b>${esc(tt(ru, en))}</b>${noteRu ? `<small>${esc(tt(noteRu, noteEn))}</small>` : ''}</span>${badge ? `<span class="badge">${esc(badge)}</span>` : ''}</a>`;
 }
 // «Поделиться приложением» (22.11.2026): публичный адрес главной, без параметров текущего экрана и личных обменов.
 // Закрытие системного меню ничего не меняет — человек остаётся на своём экране.
@@ -438,7 +450,7 @@ function openMenu() {
     ${mi('/games', ic.cube, 'Играть', 'Play')}
     ${mi('/stories', ic.book || ic.chats, 'Карты с историями', 'Cards with stories')}
     ${mi('/meetings', ic.calendar, 'Встречи Dialogue Flow', 'Dialogue Flow meetings')}
-    ${mi('/artist/about', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
+    ${mi('role:illustrate', ic.picPlus, 'Предложить иллюстрацию', 'Suggest an illustration')}
     ${mi('/print-request?from=menu', ic.print, 'Печатные колоды', 'Printed decks')}
     ${mi('/feedback', ic.chat, 'Отзывы', 'Feedback')}
     ${mi('/about', ic.people, 'О проекте', 'About the project')}

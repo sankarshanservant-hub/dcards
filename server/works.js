@@ -496,7 +496,21 @@ function workMediaAllowed(file, user, roles) {
   return roles.includes('curator') || roles.includes('admin');
 }
 
+/**
+ * Состояние для повторной подачи (15.12.2026): была ли уже подача, засчитано ли знакомство с гайдом, принята ли действующая
+ * версия условий. Первая подача — всегда полный путь из четырёх шагов.
+ * legacy — прежние условия (config.termsVersion): их текст «согласие запомнится для следующих подач» — прежнее согласие действует;
+ * edition — опубликованная редакция соглашения: согласие фиксируется для каждой работы (perWork) — галочка остаётся на шаге отправки.
+ */
+function submitState(user) {
+  const prior = !!db.prepare('SELECT 1 FROM submissions WHERE artist_id = ? LIMIT 1').get(user.id);
+  const guideDone = !!authorGuide.progress(user.id).done;
+  if (terms.active()) return { prior, guideDone, mode: 'edition', termsAccepted: prior && terms.acceptedCurrent(user.id), perWork: true };
+  const legacy = prior && !!db.prepare('SELECT 1 FROM submissions WHERE artist_id = ? AND terms_version = ? LIMIT 1').get(user.id, config.termsVersion);
+  return { prior, guideDone, mode: 'legacy', termsAccepted: legacy, perWork: false, termsVersion: config.termsVersion };
+}
 module.exports = {
+  submitState,
   reply, criteriaList, setCriteria, submit, proposeReplacement, addVersion, myWorks, myCards, withdrawCard, withdrawWork, revokeOldVersion,
   queue, recommendedQueue, decisionsLog, recentDecided, detail, canSee, decide, adminDecide, discuss, vote, curators, workMediaAllowed,
 };

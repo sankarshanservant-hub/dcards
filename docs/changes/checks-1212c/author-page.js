@@ -84,13 +84,17 @@ const STEPS = [
     ok((await demo('artist')) === 200, `${label}: демо-вход автора`);
     await p.goto(B + '/artist/submit'); await p.waitForSelector('.sb-flow');
     if (await p.locator('#terms').count()) { if (!(await p.isChecked('#terms'))) await p.check('#terms'); await p.click('#tnext, #next'); }
-    await p.waitForSelector('text=Шаг 2 из 4'); await p.waitForFunction(() => !document.querySelector('#next') || !document.querySelector('#next').disabled);
-    await p.click('#next'); await p.waitForSelector('text=Шаг 3 из 4');
+    // 15.12.2026: у демо-автора уже есть подачи — повторная подача короче («Шаг 1 из 2»); идём до загрузки, сколько бы ни было шагов
+    for (let i = 0; i < 3; i++) {
+      await p.waitForFunction(() => document.querySelector('#files') || (document.querySelector('#next') && !document.querySelector('#next').disabled));
+      if (await p.locator('#files').count()) break;
+      await p.click('#next');
+    }
     await p.setInputFiles('#files', sq);
     await Promise.race([p.waitForSelector('[data-apply]'), p.waitForSelector('#prev .cell img')]);
     if (await p.locator('[data-apply]').count()) await p.click('[data-apply]');
     await p.waitForSelector('#prev .cell img');
-    await p.click('#next'); await p.waitForSelector('text=Шаг 4 из 4');
+    await p.click('#next'); await p.waitForSelector('#send');
     const wr = p.waitForResponse((r) => r.url().endsWith('/api/artist/works') && r.request().method() === 'POST');
     await p.click('#send'); const wid = ((await (await wr).json()).ids || [])[0];
     ok(!!wid, `${label}: работа отправлена, №${wid}`);
