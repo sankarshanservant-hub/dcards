@@ -568,7 +568,9 @@ window.dcRerender = () => { renderChrome(); render(); };
   const fast = await Promise.race([done, new Promise((r) => setTimeout(() => r(false), 2500))]);
   const shownAs = session.user ? session.user.id : null;
   render();
-  if (!fast) done.then(() => { if ((session.user ? session.user.id : null) !== shownAs) render(); else renderChrome(); });
+  // проверка входа не удалась (повторы при отказе сервера дольше 2,5 с) — перерисовать: «Не удалось проверить вход» и «Повторить»,
+  // а не оставшееся гостевое «Нужно войти» (15.12.2026)
+  if (!fast) done.then(() => { if ((session.user ? session.user.id : null) !== shownAs || session.loadFailed) render(); else renderChrome(); });
   done.then(() => { if (session.user) setTimeout(syncPush, 1500); });
 })();
 // Вкладка вернулась из фона, а страница так и не загрузилась (запрос застрял, вкладка была заморожена) — пробуем снова.

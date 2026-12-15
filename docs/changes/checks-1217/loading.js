@@ -215,7 +215,8 @@ async function settle(p, want = 'ok', ms = 20000) {
     await pa.locator('.xch-open').first().click(); await pa.waitForURL(/\/x\//); await pa.waitForSelector('.x-page');
     ok(/Ответ Бориса/.test(await pa.locator('main').innerText()), 'завершённый обмен открыт из «Моих обменов»');
     await pa.locator('#backbar a.nav-ic:not([data-home])').click(); await pa.waitForURL(/\/me\/exchanges/);
-    ok(/\/me\/exchanges$/.test(new URL(pa.url()).pathname) && await pa.locator('.xch-open').count() >= 1, 'завершённый обмен → стрелка «Назад» → «Мои обмены»');
+    const listed = await pa.waitForSelector('.xch-open', { timeout: 10000 }).then(() => true, () => false); // список грузится после перехода
+    ok(/\/me\/exchanges$/.test(new URL(pa.url()).pathname) && listed, 'завершённый обмен → стрелка «Назад» → «Мои обмены»');
     await ca.close(); await cb.close();
   }
 
