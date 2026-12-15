@@ -8,6 +8,7 @@ import { session, hasRole, needLogin, noRole, loading, failed, demoPill, timelin
 import { langName, LANG_NAMES, priceText, whereText } from './meetings.js';
 import { pdfDownloadHtml, wirePdfDownloads } from '../pdf-download.js';
 import { tzOffset, zonedToDate, addWeeksLocal } from '../tz.js';
+import { tzSearchHtml, wireTzSearch } from '../tz-search.js';
 
 // «Asia/Bangkok» → «Bangkok»: подпись часового пояса в списке похожих городов.
 const tzCity = (tz) => String(tz).split('/').pop().replace(/_/g, ' ');
@@ -199,7 +200,7 @@ export async function meetingEditor(ctx, id) {
       <label class="field">${esc(tt('Платформа', 'Platform'))} *<select name="platformPick">${PLATFORMS.map((x) => `<option ${x === v.platform ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other" ${v.platform && !platKnown ? 'selected' : ''}>${esc(tt('Другая', 'Other'))}</option></select></label>
       <label class="field" id="plat-other" ${v.platform && !platKnown ? '' : 'hidden'}>${esc(tt('Название платформы', 'Platform name'))}<input type="text" name="platformOther" maxlength="80" value="${esc(platKnown ? '' : v.platform)}"></label>
       <label class="field">${esc(tt('Данные подключения', 'Joining details'))} <span class="hint">${esc(tt('ссылка, идентификатор, пароль — их увидят только записавшиеся', 'link, ID, password — only registered participants see them'))}</span><textarea name="joinInfo" maxlength="500" rows="3">${esc(v.joinInfo || '')}</textarea></label>
-      <label class="field">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *<select name="timezone"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''} data-tz-common>${esc(tzOptText(z, ref0))}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></label>
+      <div class="field tz-field"><label for="mf-tz">${esc(tt('Часовой пояс встречи', 'Meeting time zone'))} *</label>${tzSearchHtml()}<select name="timezone" id="mf-tz"><optgroup label="${esc(tt('Частые', 'Common'))}">${COMMON_TZ.filter((z) => tzList.includes(z) || z === 'UTC').map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''} data-tz-common>${esc(tzOptText(z, ref0))}</option>`).join('')}</optgroup><optgroup label="${esc(tt('Все пояса', 'All time zones'))}">${tzList.filter((z) => !COMMON_TZ.includes(z)).map((z) => `<option value="${esc(z)}" ${z === tz0 ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup></select></div>
       <span class="small muted">${esc(tt('Время встречи вводится в этом поясе. Участники увидят его и в своём поясе.', 'Enter the time in this zone. Participants will also see it in their own time zone.'))}</span></fieldset>
     ${whenBlock}
     <fieldset class="fs fs-plain" id="live-where" ${online0 ? 'hidden' : ''}><legend>${esc(tt('Где', 'Where'))}</legend>
@@ -290,6 +291,7 @@ export async function meetingEditor(ctx, id) {
   mf.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', syncMode));
   mf.platformPick.addEventListener('change', () => { ctx.main.querySelector('#plat-other').hidden = mf.platformPick.value !== '__other'; if (mf.platformPick.value === '__other') mf.platformOther.focus(); });
   mf.timezone.addEventListener('change', () => drawPlace(isOnline() ? 'empty' : place ? 'ok' : 'empty'));
+  { const tzs = ctx.main.querySelector('[data-tz-search]'); if (tzs) wireTzSearch(tzs, mf.timezone); }
   let timer = null; let nfTimer = null; let seq = 0;
   const lookup = () => {
     const q = `${mf.city.value.trim()}|${mf.country.value.trim()}`;

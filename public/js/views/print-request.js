@@ -129,7 +129,7 @@ export async function page(ctx) {
     // 14.12.2026: каждое предложение — с новой строки
     lead.textContent = '';
     const lines = leadText !== null ? [leadText] : [tt('Мы собираем предварительные заявки.', 'We are collecting preliminary requests.'),
-      tt('Когда их будет достаточно для запуска тиража, вы получите уведомление с ценой за колоду.', 'When there are enough of them to launch a print run, you will get a notification with the price per deck.')];
+      tt('Когда их будет достаточно для запуска тиража, вы получите уведомление с итоговой ценой.', 'When there are enough of them to launch a print run, you will get a notification with the final price.')];
     lines.forEach((t, i) => { if (i) lead.appendChild(document.createElement('br')); lead.appendChild(document.createTextNode(t)); });
   };
   drawTop();

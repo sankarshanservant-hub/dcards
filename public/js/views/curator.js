@@ -18,12 +18,12 @@ export async function queue(ctx) {
   const list = tab === 'discussion' ? disc : tab === 'recent' ? d.recent : d.queue;
   const placeholders = false;
   const rv = d.reviews || [];
-  const TABS = [['all', 'На рассмотрении', 'Under review', d.queue.length + rv.length], ['discussion', 'На обсуждении у кураторов', 'Discussed by curators', disc.length], ['recent', 'Принятые решения', 'Decisions made', d.recent.length]];
+  const TABS = [['all', 'На рассмотрении', 'Under review', d.queue.length + rv.length], ['discussion', 'На обсуждении у кураторов', 'Discussed by curators', disc.length], ['recent', 'История рассмотрения', 'Review history', d.recent.length]];
   const head = tab === 'all'
     ? [tt('Работы на рассмотрении', 'Works under review'), tt(`Ожидают решения: ${d.queue.length}`, `Awaiting a decision: ${d.queue.length}`), tt('Список общий для всех кураторов.', 'The list is shared by all curators.')]
     : tab === 'discussion'
       ? [tt('На обсуждении у кураторов', 'Discussed by curators'), tt(`Работ: ${disc.length}`, `Works: ${disc.length}`), tt('Работы, вынесенные в чат кураторов за советом. Окончательного решения по ним ещё нет.', 'Works brought to the curators’ chat for advice. No final decision yet.')]
-      : [tt('Принятые решения', 'Decisions made'), tt(`За последние 30 дней: ${d.recent.length}`, `In the last 30 days: ${d.recent.length}`), tt('Опубликованные, возвращённые на доработку и отклонённые работы.', 'Published, returned and declined works.')];
+      : [tt('История рассмотрения', 'Review history'), tt(`За последние 30 дней: ${d.recent.length}`, `In the last 30 days: ${d.recent.length}`), tt('Опубликованные, возвращённые на доработку, отклонённые и снятые автором с рассмотрения работы.', 'Published, returned for changes, declined and withdrawn-by-author works.')];
   const DEC = { withdrawn: tt('Снята автором с рассмотрения', 'Withdrawn by the author'), recommended: tt('Рекомендована к публикации', 'Recommended for publication'), published: tt('Опубликована', 'Published'), approved: tt('Опубликована', 'Published'), needs_changes: tt('Возвращена на доработку', 'Returned for changes'), rejected: tt('Отклонена', 'Declined') };
   ctx.main.innerHTML = `<div class="wrap page stack">
     <div class="page-head"><h1>${esc(tt('Кабинет куратора', 'Curator space'))}</h1></div>
@@ -41,8 +41,8 @@ export async function queue(ctx) {
     ${list.length ? `<div class="list">${list.map((w) => `<a class="work" href="${u('/curator/works/' + w.id)}" style="text-decoration:none;color:inherit">
         <div class="thumb">${w.version ? `<img src="${esc(w.version.thumb)}" alt="" loading="lazy">` : ''}</div>
         <div class="body"><div class="row" style="gap:6px">${tab === 'recent' ? `<span class="pill">${esc(DEC[w.status] || w.status)}</span>` : statusPill(WORK_STATUS, w.status)}${demoPill(w.isDemo)}${w.kind === 'replacement' ? `<span class="pill">${esc(tt('Новая версия', 'New version'))} ${esc(w.targetCard.code)}</span>` : ''}</div>
-          <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? tt('решение', 'decided') : tt('обновлено', 'updated'))} ${esc(fmtDate(w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
-      : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней решений не было.', 'No decisions in the last 30 days.'))}</p>`}
+          <b>${esc(tt('Работа', 'Work'))} №${w.id} · ${esc(w.artist)}</b><span class="small muted">${esc(tt('версия', 'version'))} ${w.versionsCount} · ${esc(tab === 'recent' ? (w.status === 'withdrawn' ? tt('снята', 'withdrawn') : tt('решение', 'decided')) : tt('обновлено', 'updated'))} ${esc(fmtDate(tab === 'recent' && w.status === 'withdrawn' && w.withdrawnAt ? w.withdrawnAt : w.updatedAt, { day: 'numeric', month: 'long', year: 'numeric' }))}</span></div></a>`).join('')}</div>`
+      : tab === 'all' && rv.length ? '' : `<p class="empty">${esc(tab === 'all' ? tt('Сейчас работ на рассмотрении нет.', 'No works are waiting now.') : tab === 'discussion' ? tt('На обсуждении работ нет.', 'No works under discussion.') : tt('За последние 30 дней рассмотренных работ нет.', 'No reviewed works in the last 30 days.'))}</p>`}
   </div>`;
   // «Истории»: новых на проверку + историй с жалобами (общий серверный счёт)
   api('/api/curation/stories/counts').then((c) => { const b = ctx.main.querySelector('[data-st-count]'); const n = (c.new || 0) + (c.complaints || 0); if (b && n) { b.hidden = false; b.textContent = String(n); } }).catch(() => {});

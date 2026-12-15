@@ -334,9 +334,16 @@ function decisionsLog(showDemo, limit = 100) {
       thumb: (() => { const v = db.prepare('SELECT image_thumb FROM work_versions WHERE work_id = ? AND n = ?').get(d.work_id, d.version_n); return v ? mediaUrl('thumb', v.image_thumb) : null; })() }));
 }
 function recentDecided(showDemo) {
-  // Принятые решения за последние 30 дней (период показывается кураторам явно).
+  // История рассмотрения за последние 30 дней (15.12.2026; период показывается кураторам явно): опубликованные, возвращённые,
+  // отклонённые и снятые автором работы. У снятой — фактическая дата снятия (запись автора 'withdraw'), а не дата решения куратора;
+  // снятие не решение и в статистику решений не входит (server/stats.js считает только return/reject и публикации).
+  const lastWithdraw = db.prepare("SELECT created_at, version_n FROM decisions WHERE work_id = ? AND action = 'withdraw' ORDER BY id DESC LIMIT 1");
   return db.prepare(`SELECT * FROM works WHERE (status NOT IN ('submitted','discussion') OR recommended_at IS NOT NULL) AND updated_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND ${demoWhere(showDemo, 'is_demo')} ORDER BY updated_at DESC LIMIT 200`)
-    .all().map((w) => workOut(w));
+    .all().map((w) => {
+      const out = workOut(w);
+      if (w.status === 'withdrawn') { const d = lastWithdraw.get(w.id); out.withdrawnAt = d ? d.created_at : w.updated_at; }
+      return out;
+    });
 }
 /**
  * Работа целиком. Кураторам и администратору — всё, включая открытый пересмотр с голосами. Автору — без голосов, обсуждения

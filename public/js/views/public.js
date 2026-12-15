@@ -109,8 +109,8 @@ export async function library(ctx) {
     const by = new Map(byDate.map((c) => [c.code, c])); return saved.map((c) => by.get(c));
   };
   cards = order === 'mix' ? mixed() : byDate;
-  // Подпись галереи (05.12.2026): общее число карт из данных и подсказка; сортировку описывает только переключатель.
-  const hintText = () => `${tt('Количество карт:', 'Number of cards:')} ${cards.length}\n${tt('Нажми на карту, чтобы рассмотреть её', 'Tap a card to see it up close')}`;
+  // Подпись галереи (15.12.2026): только число карт из данных со склонением — «40 карт»; сортировку описывает переключатель.
+  const hintText = () => (lang === 'en' ? `${cards.length} ${cards.length === 1 ? 'card' : 'cards'}` : `${cards.length} ${ruPlural(cards.length, 'карта', 'карты', 'карт')}`);
   const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const pickHtml = () => !intent ? '' : `<div class="pick-mode" role="region" aria-label="${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}">
       ${intent === 'postcard' ? (ic.mail || ic.cards) : ic.people}<b>${esc(intent === 'postcard' ? tt('Открытка', 'Postcard') : tt('Вопрос другу', 'Question to a friend'))}</b>
