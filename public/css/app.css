@@ -2584,3 +2584,28 @@ button.mc-img { display: block; width: 100%; border: 0; padding: 0; cursor: zoom
 .pr-preview .row { flex-wrap: wrap; gap: 8px; }
 .pr-runs { margin: 0 0 16px; }
 .pr-runs summary { cursor: pointer; }
+
+/* ---------- «Сохранённое», сердечко и личные подборки (15.12.2026) ---------- */
+.saved-h2 { margin: 10px 0 0; font-size: 1.05rem; }
+.saved-new .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.saved-new #nc { margin-top: 0; }
+.fav-notice { position: fixed; left: 50%; bottom: calc(16px + var(--safe-b, 0px)); transform: translateX(-50%); z-index: 160; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100vw - 24px); padding: 10px 10px 10px 16px; border-radius: 14px; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
+.fav-notice span { flex: 1 1 auto; }
+.fav-notice .btn { flex: none; }
+.fav-back { position: fixed; inset: 0; z-index: 170; background: var(--overlay); display: flex; align-items: flex-end; justify-content: center; }
+.fav-sheet { width: min(100%, 460px); max-height: 85vh; overflow: auto; background: var(--surface-2); color: var(--text); border-radius: 18px 18px 0 0;
+  padding: 8px 12px calc(14px + var(--safe-b, 0px)); box-shadow: var(--shadow); touch-action: pan-y; transition: transform .15s ease; }
+.fav-grip { display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--border-strong); margin: 2px auto 8px; }
+.fav-menu { display: flex; flex-direction: column; gap: 4px; }
+.fav-mi { display: block; width: 100%; text-align: left; white-space: normal; min-height: 48px; padding: 12px 14px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; }
+.fav-mi:hover, .fav-mi:focus-visible { background: rgba(127, 127, 127, .14); }
+.fav-mi:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fav-mi:active { background: rgba(127, 127, 127, .22); }
+.fav-mi.fav-cancel { color: var(--muted, inherit); }
+.fav-pick { display: flex; flex-direction: column; gap: 10px; }
+.fav-title { margin: 0; font-weight: 700; }
+.fav-cols { display: flex; flex-direction: column; gap: 10px; }
+.fav-new { align-self: flex-start; }
+.fav-err { margin: 0; color: var(--danger, #b42318); }
+@media (min-width: 700px) { .fav-back { align-items: center; } .fav-sheet { border-radius: 18px; } }

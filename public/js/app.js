@@ -154,8 +154,8 @@ const PARENTS = [
   [/^\/team\/general\/announcements/, '/team/general', 'Общий чат', 'General chat'],
   [/^\/team\//, '/chats', 'К чатам', 'To chats'],
   [/^\/me\/notifications/, '/me', 'Профиль', 'Profile'],
-  [/^\/me\/postcards/, '/me/collections', 'Мои подборки', 'My collections'],
-  [/^\/me\/images/, '/me/collections', 'Мои подборки', 'My collections'],
+  [/^\/me\/postcards/, '/me/collections', 'Сохранённое', 'Saved'],
+  [/^\/me\/images/, '/me/collections', 'Сохранённое', 'Saved'],
   [/^\/me\/(exchanges|collections)/, '/me', 'Профиль', 'Profile'],
   [/^\/cards\//, '/library', 'Галерея', 'Gallery'],
   [/^\/m\/\d/, '/meetings', 'Ко встречам', 'To meetings'],
@@ -445,13 +445,13 @@ function openMenu() {
     ${s ? `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>
       ${mi('/chats', ic.chats, 'Общение в чатах', 'Chats', '', '', false, session.unread ? String(session.unread) : '')}
       ${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges')}
-      ${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections')}
+      ${mi('/me/collections', ic.cards, 'Сохранённое', 'Saved')}
       ${cabinets.length ? `<div class="sec">${esc(tt('Мои кабинеты', 'My spaces'))}</div>${cabinets.join('')}` : ''}
       <div class="sec">${esc(tt('Аккаунт', 'Account'))}</div>
       ${mi('/me', ic.user, 'Профиль', 'Profile')}
       ${mi('/me/notifications', ic.bell, 'Настройки уведомлений', 'Notification settings')}
       ${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration', '', '', false, session.dmUnread ? String(session.dmUnread) : '')}`
-    : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Мои подборки', 'My collections', 'в этом браузере', 'in this browser')}
+    : `<div class="sec">${esc(tt('Личное', 'Personal'))}</div>${mi('/me/exchanges', ic.chats, 'Мои обмены', 'My exchanges', 'в этом браузере', 'in this browser')}${mi('/me/collections', ic.cards, 'Сохранённое', 'Saved', 'в этом браузере', 'in this browser')}
       <div class="sec">${esc(tt('Вход', 'Sign in'))}</div>${mi(loginHref(), ic.user, 'Войти', 'Sign in', '', '', true)}${mi('/me/messages', ic.mail, 'Написать администрации', 'Contact the administration')}`}
     ${session.config.demoMode ? `<div class="demo-box">
       <p>${esc(tt('Демо-режим прототипа: войдите под тестовой ролью, чтобы пройти её путь. Права проверяются на сервере. Демо-данные помечены и не смешиваются с настоящими.', 'Prototype demo mode: sign in as a test role to walk through its path. Permissions are checked on the server. Demo data is labelled and kept apart from real data.'))}</p>

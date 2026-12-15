@@ -3,7 +3,7 @@
 // После входа: обмены и колокольчик этого браузера переходят в аккаунт сами (/api/me/claim), а личные заметки и подборки —
 // по согласию человека (/api/me/merge: без дублей и без перезаписи разных заметок). После выхода личное гостя стирается.
 import { api, tt, actNote, storage, resetVisitor } from './util.js';
-import { session } from './ui.js';
+import { session, refreshSession } from './ui.js';
 
 const KEY = 'dc_personal';
 const MAX = 40;
@@ -21,12 +21,22 @@ function saveLocal(v) { storage.set(KEY, JSON.stringify(v)); }
 export const hasLocal = () => { const v = local(); return Object.keys(v.notes).length || v.favorites.length || v.collections.some((c) => c.codes.length) || (v.postcards || []).length || (v.images || []).length; };
 
 /** Текущее состояние в одном виде: { notes: {code: {text}}, collections: [{id, title, favorites, codes}] }. */
+// 15.12.2026 (п. 5.2): пустой список — только после успешной загрузки. Раньше: (1) при первом открытии страница могла показаться
+// гостю, пока ещё идёт проверка входа (app.js показывает страницу через 2,5 с), — и «Мои образы» брали пустое хранилище браузера;
+// (2) ошибка запроса превращалась в пустые списки и запоминалась. Теперь ждём проверку входа, а ошибку отдаём экрану («Повторить»).
+const sessionKnown = async () => {
+  for (let i = 0; !session.loaded && i < 300; i++) await new Promise((r) => setTimeout(r, 50));
+  if (session.loadFailed) await refreshSession();
+  if (!session.loaded || session.loadFailed) throw Object.assign(new Error('network'), { code: 'network' });
+};
 export async function load(force = false) {
+  await sessionKnown();
   const uid = session.user ? session.user.id : null;
   if (cache && cacheUser === uid && !force) return cache;
   if (uid) {
-    try { const s = await api('/api/me/personal'); cache = { notes: s.notes, collections: s.collections, postcards: s.postcards || [], images: s.images || [], server: true }; }
-    catch { cache = { notes: {}, collections: [{ id: 'favorites', title: tt('Избранное', 'Favourites'), favorites: true, codes: [] }], postcards: [], images: [], server: true, failed: true }; }
+    const s = await api('/api/me/personal'); // ошибка — экрану; прежний кэш не затираем
+    if ((session.user ? session.user.id : null) !== uid) return load(force);
+    cache = { notes: s.notes, collections: s.collections, postcards: s.postcards || [], images: s.images || [], server: true };
   } else {
     const v = local();
     cache = { notes: v.notes, collections: [{ id: 'favorites', title: tt('Избранное', 'Favourites'), favorites: true, codes: v.favorites }, ...v.collections.map((c) => ({ ...c, favorites: false }))], postcards: v.postcards || [], images: v.images || [], server: false };
@@ -36,6 +46,9 @@ export async function load(force = false) {
 }
 const fav = (s) => s.collections.find((c) => c.favorites);
 export const isFav = (s, code) => !!(fav(s) && fav(s).codes.includes(code));
+/** Карта есть хотя бы в одной своей личной подборке (не «Избранное», не подборки для встреч). */
+export const inPersonal = (s, code) => s.collections.some((c) => !c.favorites && c.codes.includes(code));
+const setFavLocal = (s, code, on) => { const f = fav(s); if (!f) return; const i = f.codes.indexOf(code); if (on && i < 0) f.codes.push(code); if (!on && i >= 0) f.codes.splice(i, 1); };
 
 let hinted = false;
 /** Первое сохранение у гостя: где хранится и что даёт вход. */
@@ -51,19 +64,49 @@ export async function setNote(code, text) {
   else { const v = local(); if (t) v.notes[code] = { text: t, updatedAt: new Date().toISOString() }; else delete v.notes[code]; saveLocal(v); guestHint(); }
   if (t) s.notes[code] = { text: t }; else delete s.notes[code];
 }
-/** Добавить/убрать карту в подборке ('favorites' — «Избранное»). */
+/**
+ * Добавить/убрать карту в подборке ('favorites' — «Избранное»). 15.12.2026: новое добавление в свою подборку ставит и сердечко
+ * (если его нет); удаление из подборки сердечко не трогает. «Избранное» — отдельный список, не объединение подборок.
+ * Ошибка записи — состояние перечитывается с сервера (фактическое), ошибка уходит вызвавшему, чтобы можно было повторить.
+ */
 export async function toggle(id, code, on) {
   const s = await load();
-  const c = s.collections.find((x) => String(x.id) === String(id)); if (!c) return;
-  if (on && !c.codes.includes(code) && c.codes.length >= MAX) throw Object.assign(new Error('collection_full'), { code: 'collection_full' });
-  if (s.server) { await api(`/api/me/collections/${id}/cards`, { method: 'POST', body: { code, on } }); bump(); }
-  else {
-    const v = local();
-    const list = id === 'favorites' ? v.favorites : (v.collections.find((x) => x.id === id) || {}).codes;
-    if (list) { const i = list.indexOf(code); if (on && i < 0) list.push(code); if (!on && i >= 0) list.splice(i, 1); }
-    saveLocal(v); if (on) guestHint();
+  // 'favorites' — «Избранное» и у вошедшего (у него на сервере это числовой id); раньше такая запись молча не выполнялась
+  const c = id === 'favorites' ? fav(s) : s.collections.find((x) => String(x.id) === String(id));
+  if (!c) throw Object.assign(new Error('not_found'), { code: 'not_found' });
+  const isNew = on && !c.codes.includes(code);
+  if (isNew && c.codes.length >= MAX) throw Object.assign(new Error('collection_full'), { code: 'collection_full' });
+  if (s.server) {
+    let r;
+    try { r = await api(`/api/me/collections/${id}/cards`, { method: 'POST', body: { code, on } }); }
+    catch (x) { await load(true).catch(() => {}); throw x; }
+    bump();
+    const i = c.codes.indexOf(code); if (on && i < 0) c.codes.push(code); if (!on && i >= 0) c.codes.splice(i, 1);
+    if (r && typeof r.favorite === 'boolean') setFavLocal(s, code, r.favorite);
+    return;
   }
+  const v = local();
+  const list = id === 'favorites' ? v.favorites : (v.collections.find((x) => x.id === id) || {}).codes;
+  if (list) { const i = list.indexOf(code); if (on && i < 0) list.push(code); if (!on && i >= 0) list.splice(i, 1); }
+  if (isNew && id !== 'favorites' && !v.favorites.includes(code) && v.favorites.length < MAX) v.favorites.push(code);
+  saveLocal(v); if (on) guestHint();
   const i = c.codes.indexOf(code); if (on && i < 0) c.codes.push(code); if (!on && i >= 0) c.codes.splice(i, 1);
+  if (isNew && id !== 'favorites' && v.favorites.includes(code)) setFavLocal(s, code, true);
+}
+/** «Убрать из избранного и подборок»: сердечко и все свои личные подборки; сами подборки остаются. */
+export async function unfavoriteAll(code) {
+  const s = await load();
+  if (s.server) {
+    try { await api('/api/me/favorites/remove-all', { method: 'POST', body: { code } }); }
+    catch (x) { await load(true).catch(() => {}); throw x; }
+    bump();
+  } else {
+    const v = local();
+    v.favorites = v.favorites.filter((x) => x !== code);
+    v.collections.forEach((c) => { c.codes = c.codes.filter((x) => x !== code); });
+    saveLocal(v);
+  }
+  s.collections.forEach((c) => { c.codes = c.codes.filter((x) => x !== code); });
 }
 export async function createCollection(title) {
   const s = await load(); const t = String(title || '').trim().slice(0, 80); if (!t) return null;

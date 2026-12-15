@@ -403,7 +403,7 @@ export async function myImages(ctx) {
     ctx.main.querySelector('[data-del]').onclick = async () => { if (!confirm(tt('Удалить образ?', 'Delete the image?'))) return; await personal.deleteImageNote(cur.id).catch(() => {}); ctx.navigate('/me/images', { replace: true }); };
     return;
   }
-  ctx.back = { href: u('/me/collections'), label: tt('Мои подборки', 'My collections') };
+  ctx.back = { href: u('/me/collections'), label: tt('Сохранённое', 'Saved') };
   ctx.main.innerHTML = `<div class="wrap page narrow stack">
     <h1 style="margin:0">${esc(tt('Мои образы', 'My images'))}</h1>
     ${s.server ? '' : `<p class="vb-note">${esc(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see them on other devices.'))}</p>`}

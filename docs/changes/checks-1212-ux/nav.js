@@ -24,12 +24,12 @@ const settle = (p) => p.waitForTimeout(400);
     const imgOk = im.ok();
     // п.1: список → запись → верхняя стрелка
     const backTop = async () => { await p.locator('#backbar .nav-ic:not([data-home])').first().click(); await settle(p); };
-    for (const [label, title] of [['Избранное', 'Избранное'], ['Полная', 'Полная'], ['Пустая', 'Пустая']]) {
+    for (const [label, title] of [['Избранные карты', 'Избранные карты'], ['Полная', 'Полная'], ['Пустая', 'Пустая']]) {
       await p.goto(B + '/me/collections'); await p.waitForSelector('.my-folder');
       await p.locator('.item', { hasText: label }).first().click(); await p.waitForURL(/c=/); await settle(p);
       ok(await h1(p) === title, `${name}: открыта «${label}»`);
       await backTop();
-      ok(path(p) === '/me/collections' && await h1(p) === 'Мои подборки' && await p.locator('#ren, #del, [data-rm]').count() === 0, `${name}: верхняя стрелка из «${label}» → список (адрес ${path(p)}, h1 «${await h1(p)}»)`);
+      ok(path(p) === '/me/collections' && await h1(p) === 'Сохранённое' && await p.locator('#ren, #del, [data-rm]').count() === 0, `${name}: верхняя стрелка из «${label}» → список (адрес ${path(p)}, h1 «${await h1(p)}»)`);
       // сразу соседняя запись
       const other = label === 'Полная' ? 'Пустая' : 'Полная';
       await p.locator('.item', { hasText: other }).first().click(); await p.waitForURL(/c=/); await settle(p);
@@ -39,13 +39,13 @@ const settle = (p) => p.waitForTimeout(400);
     await p.goto(B + '/me/collections'); await p.waitForSelector('.my-folder');
     await p.locator('.item', { hasText: 'Полная' }).first().click(); await p.waitForURL(/c=/); await settle(p);
     await p.goBack(); await settle(p);
-    ok(path(p) === '/me/collections' && await h1(p) === 'Мои подборки', `${name}: «Назад» браузера → список (${path(p)}, «${await h1(p)}»)`);
+    ok(path(p) === '/me/collections' && await h1(p) === 'Сохранённое', `${name}: «Назад» браузера → список (${path(p)}, «${await h1(p)}»)`);
     await p.goForward(); await settle(p);
     ok(/c=/.test(path(p)) && await h1(p) === 'Полная', `${name}: «Вперёд» браузера → подборка (${path(p)}, «${await h1(p)}»)`);
     // новая вкладка — сразу запись, без истории
     const p2 = await c.newPage(); await p2.goto(B + '/me/collections?c=' + full.id); await p2.waitForSelector('main h1'); await settle(p2);
     await p2.locator('#backbar .nav-ic:not([data-home])').first().click(); await settle(p2);
-    ok(path(p2) === '/me/collections' && await h1(p2) === 'Мои подборки', `${name}: новая вкладка с подборкой → верхняя стрелка → список`);
+    ok(path(p2) === '/me/collections' && await h1(p2) === 'Сохранённое', `${name}: новая вкладка с подборкой → верхняя стрелка → список`);
     await p2.close();
     // образы
     if (imgOk) {
@@ -85,29 +85,30 @@ const settle = (p) => p.waitForTimeout(400);
   for (const [name, opts] of [['iphone', devices['iPhone 13']], ['desktop', { viewport: { width: 1363, height: 936 } }]]) {
     const c = await br.newContext({ ...opts, locale: 'ru-RU' }); const A = await c.newPage(); const errs = []; A.on('pageerror', (e) => errs.push(e.message));
     await A.goto(B + '/library'); await A.waitForSelector('.tile'); await settle(A);
-    const Bp = await c.newPage(); await Bp.goto(B + '/me/collections'); await Bp.waitForSelector('#nct');
+    const Bp = await c.newPage(); await Bp.goto(B + '/me/collections'); await Bp.waitForSelector('#ncb'); await Bp.click('#ncb');
     // заранее сохранённое «Избранное» — в A
     await A.locator('.tile').nth(5).click(); await A.waitForSelector('[data-fav]');
     const code = await A.evaluate(() => new URL(location.href).searchParams.get('card'));
     // B создаёт подборку
     await Bp.fill('#nct', 'Из вкладки Б'); await Bp.click('#nc button[type=submit]'); await Bp.waitForSelector('.item:has-text("Из вкладки Б")');
-    await A.click('[data-fav]'); await A.waitForSelector('[data-col]'); // первое нажатие: в избранное + меню
-    const has = await A.locator('label.check', { hasText: 'Из вкладки Б' }).count();
-    ok(has === 1, `${name}: гость — подборка из вкладки Б видна в меню сердца вкладки А`);
+    // 15.12.2026: первое нажатие — в избранное и уведомление «В подборку»; выбор подборок — отдельным окном (fav-ui.js)
+    await A.click('[data-fav]'); await A.waitForSelector('[data-fav-pick]'); await A.click('[data-fav-pick]'); await A.waitForSelector('.fav-pick');
+    const has = await A.locator('.fav-pick label.check', { hasText: 'Из вкладки Б' }).count();
+    ok(has === 1, `${name}: гость — подборка из вкладки Б видна в выборе подборок вкладки А`);
     if (has) {
-      await A.locator('label.check', { hasText: 'Из вкладки Б' }).locator('input').check(); await settle(A);
-      await A.click('[data-fav-close]'); await A.click('[data-fav]'); await A.waitForSelector('[data-col]');
-      const lab = A.locator('label.check', { hasText: 'Из вкладки Б' });
-      ok(await lab.locator('input').isChecked() && /· 1/.test(await lab.innerText()), `${name}: повторное меню — отметка и счётчик 1 («${(await lab.innerText()).trim()}»)`);
+      await A.locator('.fav-pick label.check', { hasText: 'Из вкладки Б' }).locator('input').check(); await settle(A);
+      const lab = A.locator('.fav-pick label.check', { hasText: 'Из вкладки Б' });
+      ok(await lab.locator('input').isChecked() && /· 1/.test(await lab.innerText()), `${name}: отметка и счётчик 1 («${(await lab.innerText()).trim()}»)`);
+      await A.click('.fav-pick [data-done]'); await settle(A);
       ok(new URL(A.url()).searchParams.get('card') === code, `${name}: открытая карта осталась ${code}`);
       await Bp.reload(); await Bp.locator('.item', { hasText: 'Из вкладки Б' }).click(); await Bp.waitForURL(/c=/); await settle(Bp);
       ok(await Bp.locator('[data-i]').count() === 1, `${name}: в Б в подборке ровно 1 карта`);
-      // переименование в Б → A видит новое имя
+      // переименование в Б → A видит новое имя (выбор подборок из «Избранных карт» вкладки А)
       Bp.once('dialog', (d) => d.accept('Переименована в Б')); await Bp.click('#ren'); await settle(Bp);
-      await A.click('[data-fav-close]'); await A.click('[data-fav]'); await A.waitForSelector('[data-col]');
-      ok(await A.locator('label.check', { hasText: 'Переименована в Б' }).count() === 1, `${name}: после переименования в Б меню А показывает новое имя`);
-      const favLab = A.locator('label.check', { hasText: 'Избранное' });
-      ok(await favLab.locator('input').isChecked(), `${name}: «Избранное» на месте и с этой картой`);
+      await A.click('[data-fav]'); await A.waitForSelector('.fav-menu'); await A.keyboard.press('Escape'); await settle(A); // карта в подборке — меню снятия; отмена
+      ok(await A.locator('[data-fav]').getAttribute('aria-pressed') === 'true', `${name}: «Избранное» на месте и с этой картой`);
+      await A.goto(B + '/me/collections?c=favorites'); await A.waitForSelector('[data-pick]'); await A.locator('[data-pick]').first().click(); await A.waitForSelector('.fav-pick');
+      ok(await A.locator('.fav-pick label.check', { hasText: 'Переименована в Б' }).count() === 1, `${name}: после переименования в Б выбор подборок в А показывает новое имя`);
     }
     ok(!errs.length, `${name}: гость — без ошибок JS ${errs.join('; ')}`);
     await c.close();

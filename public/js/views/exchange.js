@@ -1,4 +1,4 @@
-// Обмен с другом (/x/<ссылка>), колокольчик (/bell), «Мои обмены», «Мои подборки» (18.11.2026).
+// Обмен с другом (/x/<ссылка>), колокольчик (/bell), «Мои обмены», «Сохранённое» (18.11.2026; до 15.12.2026 — «Мои подборки»).
 import { lang } from '../i18n.js';
 import { esc, tt, u, shareLink, api, errorText, actNote, storage, fmtDate, cityCase, ruPlural } from '../util.js';
 import { ic, loading, failed, session } from '../ui.js';
@@ -8,6 +8,7 @@ import { SLOGAN, sendButton, sendInvite, copyInvite, saveImage, sendStoryAsk } f
 import { pushSupport, enablePush, currentSubscription } from '../push.js';
 import { storyCanvas } from '../story.js';
 import * as personal from '../personal.js';
+import { collectionPicker, unfavMenu } from '../fav-ui.js';
 import { bellText } from '../bell-i18n.js';
 
 // «для Ани», «для Бориса»: простые правила склонения одного слова; не вышло — без имени
@@ -512,9 +513,13 @@ export async function myExchanges(ctx) {
 // 07.12.2026: пустое состояние — заголовок и кнопка по ширине текста; ведёт в галерею без параметров
 const EMPTY_X = () => `<div class="empty stack xch-empty"><b>${esc(tt('Обменов пока нет', 'No exchanges yet'))}</b><div><a class="btn y-outline xch-empty-btn" href="${u('/library')}">${esc(tt('Отправить карту другу', 'Send a card to a friend'))}</a></div></div>`;
 
-// ---------- мои подборки ----------
+// ---------- «Сохранённое» (до 15.12.2026 — «Мои подборки»; адрес /me/collections прежний) ----------
+// Порядок (решение владельца 15.12.2026): «Избранные карты» (сердце), «Мои открытки», «Мои образы», «Мои подборки» — заголовок,
+// личные подборки с папками и «+ Создать подборку» (поле — по нажатию), строка о подборках для встреч.
 // сердечко «Избранного» — в стиле значков ui.js (линия, viewBox 24)
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
+const SAVED = () => tt('Сохранённое', 'Saved');
+const FAVS = () => tt('Избранные карты', 'Favourite cards');
 export async function myCollections(ctx) {
   loading(ctx.main);
   let s; let cards;
@@ -522,38 +527,58 @@ export async function myCollections(ctx) {
   if (!ctx.alive()) return;
   const by = new Map(cards.map((c) => [c.code, c]));
   const open = ctx.query.get('c');
-  // папки одного уровня (23.11.2026): «Избранное» и подборки, «Мои открытки», «Мои образы»
   // 12.12.2026: у всех строк — пиктограмма одной ширины (названия на одной вертикали), без стрелок и миниатюр; строка целиком — ссылка
   const folder = (href, icon, title, n) => `<a class="item my-folder" href="${u(href)}"><span class="ic">${icon}</span><span class="body"><b>${esc(title)}</b><span class="small">${esc(String(n))}</span></span></a>`;
-  const draw = () => {
+  const nCards = (n) => tt(`${n} ${ruPlural(n, 'карта', 'карты', 'карт')}`, `${n} ${n === 1 ? 'card' : 'cards'}`);
+  const colItem = (c) => (c ? folder('/me/collections?c=' + encodeURIComponent(c.id), c.favorites ? HEART : (ic.folder || ic.cards || ''), c.favorites ? FAVS() : c.title, nCards(c.codes.length)) : '');
+  const reload = async () => { try { s = await personal.load(); } catch (x) { actNote(errorText(x), { error: true }); } };
+  const draw = (focusSel) => {
     const cur = open && s.collections.find((c) => String(c.id) === open);
     const fav = s.collections.find((c) => c.favorites); const rest = s.collections.filter((c) => !c.favorites);
-    const colItem = (c) => (c ? folder('/me/collections?c=' + encodeURIComponent(c.id), c.favorites ? HEART : (ic.cards || ''), c.favorites ? tt('Избранное', 'Favourites') : c.title,
-      tt(`${c.codes.length} ${ruPlural(c.codes.length, 'карта', 'карты', 'карт')}`, `${c.codes.length} ${c.codes.length === 1 ? 'card' : 'cards'}`)) : '');
     if (cur) {
       const list = cur.codes.map((k) => by.get(k)).filter(Boolean);
-      ctx.back = { href: u('/me/collections'), label: tt('Мои подборки', 'My collections') };
+      ctx.back = { href: u('/me/collections'), label: SAVED() };
       ctx.main.innerHTML = `<div class="wrap page stack">
-        <div class="row between"><h1 style="margin:0">${esc(cur.favorites ? tt('Избранное', 'Favourites') : cur.title)}</h1><span class="muted">${list.length} / ${personal.MAX_CARDS}</span></div>
+        <div class="row between"><h1 style="margin:0">${esc(cur.favorites ? FAVS() : cur.title)}</h1><span class="muted">${list.length} / ${personal.MAX_CARDS}</span></div>
         <div class="row">${list.length >= 2 ? `<a class="btn yellow sm" href="${u('/group?collection=' + encodeURIComponent(cur.id))}">${ic.people} ${esc(tt('Играть компанией', 'Play with friends'))}</a>` : ''}
           ${cur.favorites ? '' : `<button class="btn sm light" type="button" id="ren">${esc(tt('Переименовать', 'Rename'))}</button><button class="btn sm light" type="button" id="del">${esc(tt('Удалить подборку', 'Delete collection'))}</button>`}</div>
         ${list.length ? `<div class="grid">${list.map((c, i) => `<div class="cell"><button class="tile" type="button" data-i="${i}" aria-label="${esc(c.code)}"><img src="${esc(c.thumb)}" alt="" loading="lazy"></button>
-          <button class="mini-btn r" type="button" data-rm="${esc(c.code)}" aria-label="${esc(cur.favorites ? tt('Убрать из избранного', 'Remove from favourites') : tt('Убрать из этой подборки', 'Remove from this collection'))}" title="${esc(cur.favorites ? tt('Убрать из избранного', 'Remove from favourites') : tt('Убрать из подборки', 'Remove from collection'))}">${ic.x}</button></div>`).join('')}</div>`
+          ${cur.favorites ? `<button class="mini-btn l" type="button" data-pick="${esc(c.code)}" aria-label="${esc(tt(`${c.code}: в подборку`, `${c.code}: to a collection`))}" title="${esc(tt('В подборку', 'To a collection'))}">${ic.folder || ic.plus}</button>` : ''}
+          <button class="mini-btn r" type="button" data-rm="${esc(c.code)}" aria-label="${esc(cur.favorites ? tt(`${c.code}: убрать из избранного`, `${c.code}: remove from favourites`) : tt(`${c.code}: убрать из этой подборки`, `${c.code}: remove from this collection`))}" title="${esc(cur.favorites ? tt('Убрать из избранного', 'Remove from favourites') : tt('Убрать из подборки', 'Remove from collection'))}">${ic.x}</button></div>`).join('')}</div>`
           : `<p class="empty">${esc(tt('Здесь пока пусто. Нажми на сердце у карты в галерее.', 'Empty for now. Tap the heart on a card in the gallery.'))}</p>`}</div>`;
       ctx.main.querySelectorAll('[data-i]').forEach((b) => b.onclick = () => openViewer({ cards: list, index: Number(b.dataset.i), mode: 'library' }));
-      ctx.main.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => { await personal.toggle(cur.id, b.dataset.rm, false).catch((x) => actNote(errorText(x), { error: true })); draw(); });
-      const rn = ctx.main.querySelector('#ren'); if (rn) rn.onclick = async () => { const t0 = prompt(tt('Новое название', 'New name'), cur.title); if (t0 && t0.trim()) { await personal.renameCollection(cur.id, t0); draw(); } };
-      const dl = ctx.main.querySelector('#del'); if (dl) dl.onclick = async () => { if (confirm(tt('Удалить подборку? Карты останутся в галерее и в избранном.', 'Delete the collection? The cards stay in the gallery and in favourites.'))) { await personal.deleteCollection(cur.id); ctx.navigate('/me/collections'); } };
+      // «В подборку» у карт «Избранных» — распределить сохранённую раньше карту (15.12.2026)
+      ctx.main.querySelectorAll('[data-pick]').forEach((b) => b.onclick = () => collectionPicker(b.dataset.pick, { onChange: reload }));
+      ctx.main.querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
+        const code = b.dataset.rm;
+        if (cur.favorites && personal.inPersonal(s, code)) {
+          const v = await unfavMenu(); if (!v) return;
+          try { if (v === 'all') await personal.unfavoriteAll(code); else await personal.toggle('favorites', code, false); } catch (x) { actNote(errorText(x), { error: true }); }
+        } else await personal.toggle(cur.id, code, false).catch((x) => actNote(errorText(x), { error: true }));
+        await reload(); draw();
+      });
+      const rn = ctx.main.querySelector('#ren'); if (rn) rn.onclick = async () => { const t0 = prompt(tt('Новое название', 'New name'), cur.title); if (t0 && t0.trim()) { await personal.renameCollection(cur.id, t0).catch((x) => actNote(errorText(x), { error: true })); draw(); } };
+      const dl = ctx.main.querySelector('#del'); if (dl) dl.onclick = async () => { if (confirm(tt('Удалить подборку? Карты останутся в галерее и в избранном.', 'Delete the collection? The cards stay in the gallery and in favourites.'))) { try { await personal.deleteCollection(cur.id); } catch (x) { actNote(errorText(x), { error: true }); return; } ctx.navigate('/me/collections'); } };
       return;
     }
-    ctx.main.innerHTML = `<div class="wrap page stack"><h1 style="margin:0">${esc(tt('Мои подборки', 'My collections'))}</h1>
+    const fac = session && session.user && (session.user.roles || []).some((r) => r === 'facilitator' || r === 'admin');
+    const facName = esc(tt('Подборки для встреч', 'Selections for meetings'));
+    ctx.main.innerHTML = `<div class="wrap page stack"><h1 style="margin:0">${esc(SAVED())}</h1>
       ${s.server ? '' : `<p class="vb-note">${esc(tt('Сохранено в этом браузере. Войдите, чтобы видеть на других устройствах.', 'Saved in this browser. Sign in to see them on other devices.'))}</p>`}
-      <form class="row" id="nc"><label class="sr-only" for="nct">${esc(tt('Название новой подборки', 'New collection name'))}</label><input id="nct" maxlength="80" placeholder="${esc(tt('Новая подборка…', 'New collection…'))}" style="flex:1;min-width:0"><button class="btn sm" type="submit">${esc(tt('Создать', 'Create'))}</button></form>
       <div class="list folders">${colItem(fav)}${folder('/me/postcards', ic.mail || ic.cards, tt('Мои открытки', 'My postcards'), (s.postcards || []).length)}${folder('/me/images', ic.picPlus || ic.cards, tt('Мои образы', 'My images'), (s.images || []).length)}</div>
-      ${rest.length ? `<h2 class="small muted" style="margin:6px 0 0">${esc(tt('Мои подборки карт', 'My card collections'))}</h2><div class="list">${rest.map(colItem).join('')}</div>` : ''}
-      ${(() => { const fac = session && session.user && (session.user.roles || []).some((r) => r === 'facilitator' || r === 'admin'); const name = esc(tt('Подборки для встреч', 'Selections for meetings')); return `<p class="small muted me-fac-note" style="margin:4px 0 0">${fac ? `<a href="${u('/facilitator/collections')}">${name}</a>` : name} ${esc(tt('— в кабинете фасилитатора.', 'are in the facilitator space.'))}</p>`; })()}
+      <h2 class="saved-h2">${esc(tt('Мои подборки', 'My collections'))}</h2>
+      ${rest.length ? `<div class="list folders">${rest.map(colItem).join('')}</div>` : ''}
+      <div class="saved-new"><button class="btn sm light" type="button" id="ncb">${ic.plus} <span>${esc(tt('Создать подборку', 'Create a collection'))}</span></button>
+        <form class="row" id="nc" hidden><label class="sr-only" for="nct">${esc(tt('Название новой подборки', 'New collection name'))}</label><input id="nct" maxlength="80" style="flex:1;min-width:0"><button class="btn sm" type="submit">${esc(tt('Создать', 'Create'))}</button></form></div>
+      <p class="small muted me-fac-note" style="margin:4px 0 0">${fac ? `<a href="${u('/facilitator/collections')}">${facName}</a>` : facName} ${esc(tt('— в кабинете фасилитатора.', 'are in the facilitator space.'))}</p>
     </div>`;
-    ctx.main.querySelector('#nc').onsubmit = async (e) => { e.preventDefault(); const t0 = ctx.main.querySelector('#nct').value; if (!t0.trim()) return; await personal.createCollection(t0); draw(); };
+    ctx.main.querySelector('#ncb').onclick = () => { ctx.main.querySelector('#ncb').hidden = true; const f = ctx.main.querySelector('#nc'); f.hidden = false; f.querySelector('input').focus(); };
+    ctx.main.querySelector('#nc').onsubmit = async (e) => {
+      e.preventDefault(); const inp = ctx.main.querySelector('#nct'); if (!inp.value.trim()) { inp.focus(); return; }
+      try { await personal.createCollection(inp.value); } catch (x) { actNote(errorText(x), { error: true }); return; }
+      draw('#ncb');
+    };
+    if (focusSel) { const n = ctx.main.querySelector(focusSel); if (n) n.focus(); }
   };
   draw();
 }
