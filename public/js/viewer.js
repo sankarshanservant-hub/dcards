@@ -689,7 +689,10 @@ export function openViewer(opts) {
     let d = detailsCache.get(code);
     const draw = (info) => {
       if (opts.cards[index].code !== code) return;
-      const author = info && info.author ? esc(info.author) : `<span class="muted">${esc(t('viewer.authorUnknown'))}</span>`;
+      // Строка «Автор» — только когда сведения о карте получены (15.12.2026, воспроизведено: в списке галереи автора нет,
+      // и до ответа сервера мелькало «будет указан»). «Будет указан» — лишь если автор действительно не указан.
+      const known = !!info && Object.prototype.hasOwnProperty.call(info, 'author');
+      const author = !known ? '' : info.author ? esc(info.author) : `<span class="muted">${esc(t('viewer.authorUnknown'))}</span>`;
       let countLine = '';
       if (opts.mode !== 'admin' && info && typeof info.selectedCount === 'number') {
         countLine = `<p class="sheet-count">${esc(info.selectedCount ? t('viewer.selectedCount', { n: info.selectedCount }) : t('viewer.selectedNone'))}</p>`;
@@ -698,7 +701,7 @@ export function openViewer(opts) {
         <div class="sheet-handle"></div>
         <dl class="sheet-list">
           <div><dt>${esc(t('viewer.code'))}</dt><dd>${esc(code)}</dd></div>
-          <div><dt>${esc(t('viewer.author'))}</dt><dd>${author}</dd></div>
+          ${known ? `<div><dt>${esc(t('viewer.author'))}</dt><dd>${author}</dd></div>` : ''}
           ${info && info.publishedAt ? `<div><dt>${esc(t('viewer.published'))}</dt><dd>${esc(dateLabel(info.publishedAt))}</dd></div>` : ''}
         </dl>
         ${countLine}

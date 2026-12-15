@@ -97,7 +97,8 @@ export function needLogin(main, why) {
   // Проверка входа не удалась (сеть) — сначала повтор, а не «вы не вошли» (05.12.2026)
   if (session.loadFailed) {
     main.innerHTML = `<div class="wrap page narrow"><div class="card-ui stack"><h2>${esc(tt('Не удалось проверить вход', 'Could not check your sign-in'))}</h2>
-      <p class="muted">${esc(tt('Похоже, пропала связь. Попробуйте ещё раз.', 'The connection seems to be lost. Please try again.'))}</p>
+      <p class="muted">${esc(session.loadError === 'server' ? tt('Сервер сейчас не ответил. Попробуйте ещё раз.', 'The server did not respond just now. Please try again.')
+        : tt('Похоже, пропала связь. Попробуйте ещё раз.', 'The connection seems to be lost. Please try again.'))}</p>
       <div class="row"><button class="btn yellow" type="button" data-relogin>${esc(tt('Повторить', 'Retry'))}</button></div></div></div>`;
     main.querySelector('[data-relogin]').addEventListener('click', async () => { await refreshSession(); if (window.dcRerender) window.dcRerender(); else location.reload(); });
     return;
@@ -169,7 +170,12 @@ export async function refreshSession() {
       session.user = again.user; session.showDemo = again.showDemo;
     }
     session.loadFailed = false;
-  } catch { session.loadFailed = true; /* сайт работает и без этого; экраны «нужно войти» предложат повторить */ }
+    session.loadError = '';
+  } catch (e) {
+    session.loadFailed = true; // сайт работает и без этого; экраны «нужно войти» предложат повторить
+    // сеть пропала (0) или сервер ответил отказом (503/429/5xx) — разные подсказки (15.12.2026)
+    session.loadError = e && e.status ? 'server' : 'network';
+  }
   const after = session.user ? session.user.id : null;
   // вход или выход в этой вкладке — app.js переносит данные гостя или очищает личное (personal.js)
   if (before !== after && session.loaded) window.dispatchEvent(new CustomEvent('dc-auth', { detail: { before, after } }));
