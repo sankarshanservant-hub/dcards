@@ -1,5 +1,5 @@
 import { lang, setLang } from './i18n.js';
-import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage } from './util.js';
+import { esc, tt, u, shareLink, api, BASE, actNote, flushNote, dropNote, errorText, storage, APP_TITLE, pageTitle } from './util.js';
 import { isViewerOpen, handleViewerPopState, closeViewer } from './viewer.js';
 import { session, hasRole, ic, rolesText, refreshSession, skipSiteAutoLogin, route, sessionReady } from './ui.js';
 import { rolePath, roleLink } from './roles.js';
@@ -222,10 +222,18 @@ main.addEventListener = function (type, fn, opts) {
   if (!o.signal) o.signal = routeAbort.signal;
   return baseAdd.call(this, type, fn, o);
 };
+// Заголовок вкладки — по первому заголовку экрана (pageTitle в util.js). Страницу по ссылке (обмен, открытка, карта) сервер
+// отдаёт со своим заголовком для превью: если у экрана заголовка нет, на этом адресе он остаётся.
+const served = { path: location.pathname, title: document.title };
+function setTitle() {
+  const h = main.querySelector('h1');
+  const t = pageTitle(h ? h.textContent : '');
+  document.title = t === APP_TITLE && location.pathname === served.path ? served.title : t;
+}
 async function render() {
   routeAbort.abort(); routeAbort = new AbortController(); backBar.innerHTML = '';
   const token = ++renderToken; route.token = token;
-  if (appPath() !== curPath) { prevPath = curPath; curPath = appPath(); }
+  if (appPath() !== curPath) { if (curPath !== null) document.title = APP_TITLE; prevPath = curPath; curPath = appPath(); } // новый экран — прежний заголовок вкладки не остаётся
   renderedPath = location.pathname; renderedSearch = location.search;
   document.body.classList.remove('has-choice-bar');
   renderChrome();
@@ -238,11 +246,12 @@ async function render() {
   for (const [re, view] of routes) {
     const m = path.match(re);
     if (m) {
-      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (ctx.alive()) flushNote(); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
+      try { await view(ctx, ...m.slice(1).map(decodeURIComponent)); addBackLink(path, ctx); if (ctx.alive()) setTitle(); if (ctx.alive()) flushNote(); if (location.hash && ctx.alive()) { let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* неверная кодировка в адресе — без прокрутки */ } const t = id && document.getElementById(id); if (t) t.scrollIntoView({ block: 'start' }); } } catch (e) { console.error(e); if (ctx.alive()) main.innerHTML = `<div class="wrap page"><p class="error-box">${esc(errorText(e))}</p></div>`; }
       return;
     }
   }
   main.innerHTML = `<div class="wrap page narrow"><h1>${esc(tt('Страница не найдена', 'Page not found'))}</h1><p><a href="${u('/')}">Dialogue Cards</a></p></div>`;
+  setTitle();
 }
 
 export function navigate(path, { replace = false } = {}) {
