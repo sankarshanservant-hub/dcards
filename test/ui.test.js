@@ -33,3 +33,13 @@ test('заголовок вкладки — по экрану', async () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
   assert.ok(/document\.title = /.test(app) && (app.match(/setTitle\(\)/g) || []).length >= 3, 'app.js: заголовок вкладки ставит роутер');
 });
+
+test('кнопки шапки: область нажатия — не меньше 44 px при любом размере кружка', () => {
+  const fs = require('fs');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'app.css'), 'utf8');
+  assert.match(css, /--tap:\s*44px/);
+  const rule = css.split('\n').find((l) => l.includes('.bell-btn::after'));
+  assert.ok(rule, 'накладка области нажатия есть');
+  for (const sel of ['.top .lang::after', '.theme-btn::after', '.acct::after', '.bell-btn::after', '.signin-btn::after']) assert.ok(rule.includes(sel), `${sel} — с накладкой`);
+  assert.ok(/position:\s*absolute/.test(rule) && rule.includes('var(--tap)'), 'накладка считается от --tap');
+});

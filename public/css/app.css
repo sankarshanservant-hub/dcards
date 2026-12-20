@@ -930,6 +930,11 @@ html:not([data-feel="old"]) .sheet-menu.menu-feel .panel { will-change: transfor
   .brand .brand-name { font-size: .92rem; }
 }
 @media (max-width: 350px) { .brand img { display: none; } }
+/* Область нажатия кнопок шапки — не меньше 44 px (--tap). Сам кружок остаётся прежним (42 px, на узком экране 38 px), поэтому
+   шапка на 360 px не растёт: прозрачная накладка выступает за край кнопки, нажатие по ней получает сама кнопка.
+   Отступы считаются от внутренней границы кнопки; у широкой «Войти» накладка добавляет только высоту. */
+.top .lang, .theme-btn, .acct, .signin-btn { position: relative; }
+.top .lang::after, .theme-btn::after, .acct::after, .bell-btn::after, .signin-btn::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--tap)) / 2)); }
 
 /* главная 18.11: «Что ты здесь видишь?», «Сыграть с другом» с инструкцией на месте */
 .home-q { font-size: clamp(1.3rem, 4.6vw, 1.8rem); margin: 6px 0 0; }
