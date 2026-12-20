@@ -12,6 +12,17 @@ export const shareLink = (p) => (SHARE || location.origin + BASE) + p;
 /** Текст на текущем языке: tt('по-русски', 'in English'). */
 export const tt = (ru, en) => (lang === 'en' ? en : ru);
 
+// Заголовок вкладки — по экрану: «<заголовок страницы> · Dialogue Cards», чтобы страницы различались во вкладках, истории и
+// закладках. Без заголовка страницы (и на главной, где он совпадает с названием) — просто название приложения; заголовок,
+// в котором название уже есть («Вход в Dialogue Cards»), остаётся как есть, без повтора.
+export const APP_TITLE = 'Dialogue Cards';
+export function pageTitle(heading) {
+  const h = String(heading ?? '').replace(/\s+/g, ' ').trim();
+  if (!h) return APP_TITLE;
+  const short = h.length > 70 ? h.slice(0, 69).trimEnd() + '…' : h;
+  return short.includes(APP_TITLE) ? short : `${short} · ${APP_TITLE}`;
+}
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }

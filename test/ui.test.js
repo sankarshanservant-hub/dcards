@@ -17,3 +17,19 @@ test('timeline: подпись — обычный текст, ссылка эк�
   assert.ok(html.includes('<a href="/cards/DC-1&quot;x">Карта DC-1</a>'));
   assert.equal((html.match(/class="small"/g) || []).length, 2, 'пустая подпись не выводится');
 });
+
+test('заголовок вкладки — по экрану', async () => {
+  const { pageTitle, APP_TITLE } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'js', 'util.js')).href);
+  assert.equal(pageTitle('Галерея карт'), 'Галерея карт · Dialogue Cards');
+  assert.equal(pageTitle('  DC-0001\n  демо '), 'DC-0001 демо · Dialogue Cards', 'пробелы и переносы разметки схлопываются');
+  assert.equal(pageTitle(''), APP_TITLE, 'экран без заголовка — название приложения');
+  assert.equal(pageTitle(null), APP_TITLE);
+  assert.equal(pageTitle('Dialogue Cards'), 'Dialogue Cards', 'главная — без повтора названия');
+  assert.equal(pageTitle('Вход в Dialogue Cards'), 'Вход в Dialogue Cards', 'название уже в заголовке — без повтора');
+  const long = pageTitle('я'.repeat(200));
+  assert.ok(long.length < 100 && long.endsWith('… · Dialogue Cards'), 'длинный заголовок обрезается');
+  // роутер ставит заголовок после отрисовки экрана и на «Страница не найдена»
+  const fs = require('fs');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+  assert.ok(/document\.title = /.test(app) && (app.match(/setTitle\(\)/g) || []).length >= 3, 'app.js: заголовок вкладки ставит роутер');
+});
