@@ -4,6 +4,9 @@
 // - «Глаз-алмаз» другу и отправленные открытки без аккаунта (ни у отправителя, ни у ответивших) — через год после создания;
 // - комнаты игр компанией: закончившиеся или заброшенные — через 30 дней;
 // - уведомления колокольчика гостей — через год; истёкшие сессии и коды входа — сразу после срока.
+// - журнал писем (адрес, тема, текст) — 30 дней;
+// - записи на встречу без аккаунта — через 90 дней после даты встречи имя, почта и контакт стираются, сама строка
+//   остаётся (число записавшихся на прошедшую дату не меняется).
 // Общий счётчик «Выбрали для разговора» не меняется: выборы хранятся отдельно (talk_choices) и не удаляются.
 const db = require('./db');
 
@@ -14,7 +17,7 @@ const has = (table) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 't
 function run(now = Date.now()) {
   const yearAgo = iso(now - 365 * DAY);
   const monthAgo = iso(now - 30 * DAY);
-  const out = { exchanges: 0, groups: 0, eagle: 0, postcards: 0, rooms: 0, notifications: 0, sessions: 0, codes: 0, requests: 0 };
+  const out = { exchanges: 0, groups: 0, eagle: 0, postcards: 0, rooms: 0, notifications: 0, sessions: 0, codes: 0, requests: 0, letters: 0, guests: 0 };
   db.transaction(() => {
     if (has('exchanges')) {
       const ids = db.prepare(`SELECT id FROM exchanges WHERE updated_at < ? AND a_user_id IS NULL AND b_user_id IS NULL AND target_user_id IS NULL`).all(yearAgo).map((x) => x.id);
@@ -51,6 +54,12 @@ function run(now = Date.now()) {
       db.prepare('DELETE FROM legacy_sessions_used WHERE expires_at <= ?').run(now);
     }
     out.codes = Number(db.prepare('DELETE FROM login_codes WHERE expires_at < ?').run(iso(now - DAY)).changes);
+    if (has('outbox')) out.letters = Number(db.prepare('DELETE FROM outbox WHERE created_at < ?').run(monthAgo).changes);
+    if (has('registrations')) {
+      out.guests = Number(db.prepare(`UPDATE registrations SET name = '', email = '', contact = ''
+        WHERE user_id IS NULL AND (name <> '' OR email <> '' OR contact <> '')
+          AND date_id IN (SELECT id FROM meeting_dates WHERE starts_at < ?)`).run(iso(now - 90 * DAY)).changes);
+    }
     if (has('registration_requests')) out.requests = Number(db.prepare('DELETE FROM registration_requests WHERE expires_at < ?').run(iso(now - DAY)).changes);
   })();
   return out;
