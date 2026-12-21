@@ -11,18 +11,23 @@ if (config.smtpUrl) {
 
 const insert = db.prepare('INSERT INTO outbox (to_email, subject, body, status, error) VALUES (?, ?, ?, ?, ?)');
 
-/** html — необязательная HTML-версия письма (кнопка); текстовая версия уходит всегда. */
-async function send(to, subject, body, html) {
+/**
+ * html — необязательная HTML-версия письма (кнопка); текстовая версия уходит всегда.
+ * log — что записать в журнал вместо темы и текста письма: { subject, body }. Письмо с кодом входа в журнал
+ * целиком не пишется — в журнале остаётся только отметка, что оно было.
+ */
+async function send(to, subject, body, html, { log } = {}) {
+  const ls = log ? log.subject : subject; const lb = log ? log.body : body;
   if (!transport) {
-    insert.run(to, subject, body, 'demo', null);
+    insert.run(to, ls, lb, 'demo', null);
     return { sent: false, demo: true, subject, body };
   }
   try {
     await transport.sendMail({ from: config.mailFrom, to, subject, text: body, ...(html ? { html } : {}) });
-    insert.run(to, subject, body, 'sent', null);
+    insert.run(to, ls, lb, 'sent', null);
     return { sent: true, demo: false, subject };
   } catch (e) {
-    insert.run(to, subject, body, 'failed', String(e.message || e).slice(0, 300));
+    insert.run(to, ls, lb, 'failed', String(e.message || e).slice(0, 300));
     return { sent: false, demo: false, failed: true, subject };
   }
 }

@@ -112,6 +112,8 @@ const Q = {
   // истории к картам: публикации и правки — по человеку и адресу; жалобы — по человеку/браузеру и адресу
   stWhoH: limits.win(HOUR, 30), stWhoD: limits.win(DAY, 100), stIpH: limits.win(HOUR, 120),
   scWhoH: limits.win(HOUR, 20), scIpH: limits.win(HOUR, 60),
+  // запрос кода входа — по адресу посетителя (с запасом на встречу, где все в одной сети); по адресу почты — счёт в auth.js
+  codeIpQ: limits.win(15 * MIN, 40), codeIpD: limits.win(DAY, 300),
 };
 const exchangeQuota = limits.guard((req) => [[Q.exIpH, req.ip], [Q.exIpD, req.ip], [Q.exWhoH, who(req)], [Q.exWhoD, who(req)]]);
 const answerQuota = limits.guard((req) => [[Q.ansIpH, req.ip], [Q.ansIpD, req.ip]]);
@@ -198,11 +200,12 @@ r.patch('/api/me', auth.requireUser, (req, res) => {
 
 // ---------- вход ----------
 // Ответы входа по коду одинаковы для новых и известных адресов: есть ли аккаунт, видно только после верного кода.
-r.post('/api/auth/request', wrap(async (req, res) => {
+r.post('/api/auth/request', limits.guard((req) => [[Q.codeIpQ, req.ip], [Q.codeIpD, req.ip]]), wrap(async (req, res) => {
   if (!emailLoginEnabled()) return bad(res, 'mail_not_configured', 503);
   const email = String(req.body.email || '').trim().toLowerCase();
   if (!auth.EMAIL_RE.test(email)) return bad(res, 'bad_email');
   const result = await auth.requestCode(email, req.body.lang === 'en' ? 'en' : 'ru');
+  if (result.limited) return limits.tooMany(res, result.retryAfter);
   res.json({ sent: result.sent, demo: result.demo, failed: !!result.failed, demoCode: result.code });
 }));
 r.post('/api/auth/verify', (req, res) => {

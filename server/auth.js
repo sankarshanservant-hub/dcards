@@ -193,7 +193,21 @@ const requireRole = (...roles) => (req, res, next) => {
 };
 
 // ---------- вход по коду ----------
+// Писем с кодом на один адрес: не больше 3 за 15 минут и 10 за сутки. Счёт — по таблице login_codes, поэтому
+// перезапуск службы его не обнуляет. Сверх предела новый код не создаётся и прежний остаётся действительным.
+const CODE_LIMITS = [[15 * 60 * 1000, 3], [24 * 3600 * 1000, 10]];
+const codesSince = db.prepare('SELECT COUNT(*) AS n, MIN(created_at) AS first FROM login_codes WHERE email = ? AND created_at > ?');
+/** null — письмо можно отправить; иначе число секунд, через которое можно снова. */
+function codeWait(email, now = Date.now()) {
+  for (const [ms, max] of CODE_LIMITS) {
+    const r = codesSince.get(email, new Date(now - ms).toISOString());
+    if (r.n >= max) return Math.max(1, Math.ceil((Date.parse(r.first) + ms - now) / 1000));
+  }
+  return null;
+}
 async function requestCode(email, lang = 'ru') {
+  const wait = codeWait(email);
+  if (wait) return { limited: true, retryAfter: wait };
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
   db.prepare(`UPDATE login_codes SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = ? AND used_at IS NULL`).run(email);
   db.prepare('INSERT INTO login_codes (email, code_hash, expires_at) VALUES (?, ?, ?)')
@@ -202,7 +216,10 @@ async function requestCode(email, lang = 'ru') {
   const body = lang === 'en'
     ? `Your sign-in code: ${code}\nIt is valid for 15 minutes. If you did not request it, ignore this email.`
     : `Ваш код входа: ${code}\nКод действует 15 минут. Если вы не запрашивали вход, просто не отвечайте на это письмо.`;
-  const result = await mail.send(email, subject, body);
+  // в журнал писем код не попадает: там остаётся только отметка о письме
+  const result = await mail.send(email, subject, body, null, {
+    log: { subject: lang === 'en' ? 'Dialogue Cards sign-in code' : 'Код входа в Dialogue Cards', body: '' },
+  });
   return { ...result, code: result.demo ? code : undefined };
 }
 
