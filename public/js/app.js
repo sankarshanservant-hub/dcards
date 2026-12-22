@@ -344,6 +344,9 @@ window.addEventListener('dc-auth', async (e) => {
   refreshBell(true);
 });
 
+// сохранённое без входа только что перенесено в аккаунт — открытое «Личное» перерисовать
+window.addEventListener('dc-personal', () => { if (/^\/me\//.test(appPath())) render(); });
+
 function renderChrome() {
   const p = appPath();
   const link = (href, ru, en, on) => `<a href="${u(href)}" class="${on ? 'on' : ''}">${esc(tt(ru, en))}</a>`;

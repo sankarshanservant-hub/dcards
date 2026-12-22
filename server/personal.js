@@ -204,6 +204,26 @@ function collectionCodes(userId, id) {
   const c = id === 'favorites' ? favorites(userId) : own(userId, id); if (!c) return null;
   return db.prepare("SELECT k.code FROM user_collection_cards x JOIN cards k ON k.id = x.card_id WHERE x.collection_id = ? AND k.status = 'published'").all(c.id).map((r) => r.code);
 }
+// Черновик истории (22.12.2026): начатое на одном устройстве — на всех устройствах вошедшего. Один на человека; побеждает более
+// поздняя правка (at — время правки в браузере), пустой текст — отметка «опубликован или стёрт», чтобы старая копия не вернулась.
+db.exec(`CREATE TABLE IF NOT EXISTS user_story_drafts (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id), data TEXT NOT NULL, at INTEGER NOT NULL
+);`);
+function storyDraft(userId) {
+  const r = db.prepare('SELECT data, at FROM user_story_drafts WHERE user_id = ?').get(userId);
+  return { ok: true, draft: r ? { ...JSON.parse(r.data), at: r.at } : null };
+}
+function saveStoryDraft(userId, d) {
+  const src = d && typeof d === 'object' ? d : {}; const at = Math.min(Math.floor(Number(src.at)) || 0, Date.now());
+  if (at <= 0) return { error: 'bad_request' };
+  const data = JSON.stringify({
+    code: /^DC-\d{4,6}$/.test(String(src.code || '')) ? String(src.code) : null,
+    text: String(src.text || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, 6000),
+    clientId: String(src.clientId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64), creation: src.creation === true,
+  });
+  db.prepare('INSERT INTO user_story_drafts (user_id, data, at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, at = excluded.at WHERE excluded.at >= at').run(userId, data, at);
+  return storyDraft(userId);
+}
 const cardsOf = (codes) => codes.map(cardByCode).filter(Boolean).map((k) => publicCard(k));
 
-module.exports = { cleanDesign, images, saveImage, deleteImage, postcards, savePostcard, deletePostcard, state, setNote, createCollection, renameCollection, deleteCollection, toggle, unfavoriteAll, merge, collectionCodes, cardsOf, MAX };
+module.exports = { cleanDesign, images, saveImage, deleteImage, postcards, savePostcard, deletePostcard, state, setNote, createCollection, renameCollection, deleteCollection, toggle, unfavoriteAll, merge, collectionCodes, storyDraft, saveStoryDraft, cardsOf, MAX };
