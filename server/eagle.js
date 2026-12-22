@@ -66,7 +66,7 @@ function create(user, visitor, { token, qid, name, answer, ver }, isDemo = false
     .run(token, card.code, it.id, it.v, it.q, it.a, n, a, visitor || null, user ? user.id : null, isDemo || (user && user.is_demo) ? 1 : 0);
   return { ok: true, secret: token };
 }
-const replyOf = (x, visitor) => (visitor ? db.prepare('SELECT * FROM eagle_replies WHERE x_id = ? AND visitor = ?').get(x.id, visitor) : null);
+const replyOf = (x, visitor, user) => db.prepare('SELECT * FROM eagle_replies WHERE x_id = ? AND (visitor = ? OR user_id = ?) ORDER BY id').get(x.id, visitor || '', user ? user.id : -1);
 /** Что видит открывший ссылку. Вопрос — только после «Запомнил» (look=1), правильный ответ и чужие ответы — после своего. */
 function view(token, user, visitor, { look = false } = {}) {
   const x = byToken(token); if (!x) return null;
@@ -76,7 +76,7 @@ function view(token, user, visitor, { look = false } = {}) {
     const rs = db.prepare('SELECT name, answer, created_at FROM eagle_replies WHERE x_id = ? ORDER BY id').all(x.id);
     return { ...out, phase: 'result', question: x.question, answer: x.answer, answers: [{ name: x.from_name, text: x.from_answer, me: true }, ...rs.map((r) => ({ name: r.name, text: r.answer }))], replies: rs.length };
   }
-  const r = replyOf(x, visitor);
+  const r = replyOf(x, visitor, user);
   if (r) return { ...out, phase: 'result', question: x.question, answer: x.answer, answers: [{ name: x.from_name, text: x.from_answer }, { name: r.name, text: r.answer, me: true }] };
   return look ? { ...out, phase: 'ask', question: x.question } : { ...out, phase: 'look' };
 }
@@ -85,7 +85,7 @@ function reply(token, user, visitor, { name, answer }) {
   const x = byToken(token); if (!x) return { error: 'not_found' };
   if (!visitor) return { error: 'bad_visitor' };
   if (isMine(x, user, visitor)) return { error: 'eagle_own_task' };
-  const was = replyOf(x, visitor);
+  const was = replyOf(x, visitor, user);
   if (was) return { ok: true, repeated: true, x };
   const n = clean(name, 40); if (!n) return { error: 'live_name_required' };
   const a = clean(answer, 300); if (!a) return { error: 'answer_required' };
@@ -93,4 +93,11 @@ function reply(token, user, visitor, { name, answer }) {
   return { ok: true, x, name: n };
 }
 
-module.exports = { parse, forCards, create, view, reply, item, version, byToken, _setBank: (text) => { bank = parse(text); } };
+/** После входа: свои задания и ответы этого браузера — в аккаунт, видны на всех устройствах человека. */
+function claim(visitor, userId) {
+  if (!visitor) return 0;
+  return db.prepare('UPDATE eagle_x SET from_user = ? WHERE from_visitor = ? AND from_user IS NULL').run(userId, visitor).changes
+    + db.prepare('UPDATE eagle_replies SET user_id = ? WHERE visitor = ? AND user_id IS NULL').run(userId, visitor).changes;
+}
+
+module.exports = { parse, forCards, create, view, reply, claim, item, version, byToken, _setBank: (text) => { bank = parse(text); } };

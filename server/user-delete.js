@@ -88,6 +88,7 @@ const PLAN = [
   ['userCollections', 'DELETE FROM user_collections WHERE user_id = ?'],
   ['userNotes', 'DELETE FROM user_notes WHERE user_id = ?'],
   ['userImages', 'DELETE FROM user_images WHERE user_id = ?'],
+  ['userStoryDrafts', 'DELETE FROM user_story_drafts WHERE user_id = ?'],
   ['userPostcards', 'DELETE FROM user_postcards WHERE user_id = ?'],
   ['hidden', 'DELETE FROM x_hidden WHERE user_id = ?'],
   ['notifications', 'DELETE FROM notifications WHERE user_id = ?'],

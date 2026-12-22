@@ -5,15 +5,13 @@
 import { esc, tt, u, api, actNote, errorText, fmtDate } from '../util.js';
 import { session, ic, loading, failed } from '../ui.js';
 import { openViewer, isViewerOpen } from '../viewer.js';
+import { localDraft, freshDraft, saveDraft } from '../personal.js';
 
-const DRAFT = 'dc_story_draft';
 // Список карт для окна выбора (05.12.2026): загружается заранее, при открытии раздела, и запоминается — окно открывается
 // сразу с картами, без мигания «Загрузка…». Если сеть медленная — заготовка сетки той же высоты.
 let cardsCache = null; let cardsReq = null;
 const loadCards = () => { if (cardsCache) return Promise.resolve(cardsCache); if (!cardsReq) cardsReq = api('/api/cards').then((d) => { cardsCache = d.cards; return cardsCache; }).catch((e) => { cardsReq = null; throw e; }); return cardsReq; };
 const prefetchCards = () => { loadCards().catch(() => {}); };
-const lsGet = () => { try { return JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch { return null; } };
-const lsSet = (v) => { try { if (v) localStorage.setItem(DRAFT, JSON.stringify(v)); else localStorage.removeItem(DRAFT); } catch { /* */ } };
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
 const when = (iso) => fmtDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
 const num = (code) => String(code || '').replace(/^DC-0*/, '');
@@ -26,14 +24,16 @@ const countText = (n) => tt(`${n} ${n % 10 === 1 && n % 100 !== 11 ? 'истор
 /** Панель написания истории. Если карта не выбрана — сначала выбор карты внутри раздела. onDone(code) — после публикации.
  *  «Другая карта» есть всегда, кроме «От автора» (creation): там рассказ привязан к своей карте. */
 async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
-  const prev = lsGet();
-  const draft = { code: code || (prev && prev.code) || null, text: prev && (!code || prev.code === code) ? prev.text || '' : '', clientId: prev && prev.clientId && (!code || prev.code === code) ? prev.clientId : newId(), creation: creation || !!(prev && prev.creation && prev.code === code) };
+  // черновик с другого устройства ждём недолго; пришёл позже — подставим, пока человек не начал писать
+  let late = true; const fresh = freshDraft().then((v) => { late = false; return v; });
+  const from = (prev) => ({ code: code || (prev && prev.code) || null, text: prev && (!code || prev.code === code) ? prev.text || '' : '', clientId: prev && prev.clientId && (!code || prev.code === code) ? prev.clientId : newId(), creation: creation || !!(prev && prev.creation && prev.code === code) });
+  const draft = from(await Promise.race([fresh, new Promise((r) => setTimeout(() => r(localDraft()), 700))]));
   let cards = cardsCache; let q = ''; let sending = false; let err = '';
   const el = document.createElement('div'); el.className = 'st-pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', tt('Написать историю', 'Write a story'));
   const close = () => { el.remove(); document.body.classList.remove('no-scroll'); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => { if (e.key === 'Escape' && !isViewerOpen()) close(); }; // Esc в полноэкранном просмотре закрывает только просмотр
-  const save = () => lsSet(draft.text.trim() || draft.code ? draft : null);
+  const save = () => saveDraft(draft.text.trim() || draft.code ? draft : null);
   const pickHtml = () => {
     const list = (cards || []).filter((c) => !q || c.code.toLowerCase().includes(q) || num(c.code) === q.replace(/^dc-?0*/, '') || String(c.author || '').toLowerCase().includes(q));
     return `<div class="st-bar"><b>${esc(tt('Выберите карту', 'Choose a card'))}</b><button class="icon-btn" type="button" data-x aria-label="${esc(tt('Закрыть', 'Close'))}">${ic.close}</button></div>
@@ -90,7 +90,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
       sending = true; err = ''; draw();
       try {
         await api('/api/stories', { method: 'POST', body: { code: draft.code, text: draft.text, clientId: draft.clientId, creation: draft.creation } });
-        const done = draft.code; lsSet(null); close(); actNote(tt('История опубликована', 'Story published'));
+        const done = draft.code; saveDraft(null); close(); actNote(tt('История опубликована', 'Story published'));
         // 12.12.2026: открыли со страницы карты, но выбрали другую — ведём на страницу той карты, к которой ушла история
         if (code && done !== code) ctx.navigate('/stories/' + done);
         else if (onDone) onDone(done);
@@ -106,6 +106,7 @@ async function openWriter(ctx, { code = null, creation = false, onDone } = {}) {
   document.body.appendChild(el); document.body.classList.add('no-scroll'); document.addEventListener('keydown', onKey);
   el.addEventListener('click', (e) => { if (e.target === el) close(); });
   draw();
+  if (late) { const was = draft.text; fresh.then((v) => { if (el.isConnected && !sending && draft.text === was && v && v.text && v.text !== was) { Object.assign(draft, from(v)); draw(); } }); }
   if (!cards) {
     loadCards().then((list) => { cards = list; if (el.isConnected && !el.querySelector('#st-text:focus')) draw(); })
       .catch((x) => { if (!draft.code) { cards = []; actNote(errorText(x), { error: true }); if (el.isConnected) draw(); } });

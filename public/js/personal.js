@@ -2,7 +2,7 @@
 // Гость — в этом браузере (localStorage, ключ dc_personal); вошедший — на сервере, видно на всех его устройствах.
 // После входа: обмены и колокольчик этого браузера переходят в аккаунт сами (/api/me/claim), а личные заметки и подборки —
 // по согласию человека (/api/me/merge: без дублей и без перезаписи разных заметок). После выхода личное гостя стирается.
-import { api, tt, actNote, storage, resetVisitor } from './util.js';
+import { api, tt, esc, actNote, storage, resetVisitor } from './util.js';
 import { session, refreshSession } from './ui.js';
 
 const KEY = 'dc_personal';
@@ -159,22 +159,75 @@ export async function deleteImageNote(id) {
   s.images = (s.images || []).filter((x) => x.id !== id);
 }
 
-/** После входа: обмены и колокольчик браузера — в аккаунт; личные данные — спросить и перенести. */
+// ---------- черновик истории (22.12.2026): сразу в браузере, у вошедшего — ещё и на сервере, для других его устройств ----------
+const DRAFT = 'dc_story_draft';
+let draftTimer = 0;
+export function localDraft() { try { const v = JSON.parse(storage.get(DRAFT) || 'null'); return v && typeof v === 'object' ? { ...v, at: v.at || 1 } : null; } catch { return null; } }
+const keepDraft = (v) => storage.set(DRAFT, JSON.stringify(v));
+async function pushDraft() {
+  clearTimeout(draftTimer); draftTimer = 0;
+  const v = localDraft(); if (!session.user || !v || !v.at || v.saved === v.at) return;
+  try { await api('/api/me/story-draft', { method: 'PUT', body: v }); } catch { return; } // нет сети — уйдёт при следующей правке или открытии
+  const now = localDraft(); if (now && now.at === v.at) keepDraft({ ...now, saved: v.at });
+}
+/** Сохранить черновик; null — опубликован. На сервер — не чаще раза в полторы секунды. */
+export function saveDraft(d) {
+  keepDraft({ code: null, text: '', ...(d || {}), at: Date.now() });
+  if (!session.user) return;
+  clearTimeout(draftTimer); draftTimer = setTimeout(pushDraft, d ? 1500 : 0);
+}
+/** Самый свежий черновик: этого браузера или аккаунта; своё более новое — отправить. */
+export async function freshDraft() {
+  if (session.user) {
+    try {
+      const r = (await api('/api/me/story-draft')).draft; const v = localDraft();
+      if (r && r.at > ((v && v.at) || 0)) keepDraft({ ...r, saved: r.at }); else pushDraft();
+    } catch { /* нет сети — свой */ }
+  }
+  return localDraft();
+}
+
+/** Свой экран вопроса (решение владельца 22.12.2026): показываем сами карты — видно, свои ли они; на общем компьютере их
+ *  мог отметить другой человек. «Не сейчас», Esc и касание мимо — всё остаётся в браузере, спросим при следующем входе. */
+function askMove(v) {
+  const rows = [[v.favorites.length, tt('Избранное', 'Favourites')], [v.collections.length, tt('Подборки', 'Collections')], [(v.postcards || []).length, tt('Открытки', 'Postcards')], [(v.images || []).length, tt('Образы', 'Images')]].filter(([n]) => n);
+  const codes = [...new Set([...v.favorites, ...v.collections.flatMap((c) => c.codes), ...(v.postcards || []).map((p) => p.code), ...(v.images || []).map((p) => p.code)])].slice(-5).reverse();
+  return new Promise((resolve) => {
+    const opener = document.activeElement;
+    const el = document.createElement('div'); el.className = 'send-pop move-pop'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'move-h');
+    el.innerHTML = `<div class="send-pop-in"><h2 id="move-h">${esc(tt('Перенести сохранённое в аккаунт?', 'Move what you saved to your account?'))}</h2>
+      <div class="move-cards" aria-hidden="true"></div>
+      <ul class="move-list">${rows.map(([n, t]) => `<li>${esc(t)} <b>${n}</b></li>`).join('')}</ul>
+      <p class="small muted">${esc(tt('Это отмечено в этом браузере до входа. В аккаунте будет видно на всех ваших устройствах. Если компьютер общий и карты не ваши — не переносите.', 'This was saved in this browser before you signed in. In your account you will see it on all your devices. If the computer is shared and the cards are not yours, do not move them.'))}</p>
+      <button class="btn yellow" type="button" data-yes>${esc(tt('Перенести', 'Move'))}</button><button class="btn dark" type="button" data-no>${esc(tt('Не сейчас', 'Not now'))}</button></div>`;
+    const done = (yes) => { el.remove(); document.body.classList.remove('no-scroll'); document.removeEventListener('keydown', onKey); if (opener && document.contains(opener)) opener.focus({ preventScroll: true }); resolve(yes); };
+    const btns = [...el.querySelectorAll('button')];
+    const onKey = (e) => {
+      if (e.key === 'Escape') done(false);
+      else if (e.key === 'Tab') { e.preventDefault(); btns[document.activeElement === btns[0] ? 1 : 0].focus(); }
+    };
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-no]')) done(false); else if (e.target.closest('[data-yes]')) done(true); });
+    document.body.appendChild(el); document.body.classList.add('no-scroll'); document.addEventListener('keydown', onKey); btns[0].focus();
+    api('/api/cards-by-codes', { method: 'POST', body: { codes } }).then((r) => { const box = el.querySelector('.move-cards'); (r.cards || []).forEach((c) => { const i = new Image(); i.alt = ''; i.src = c.thumb; box.append(i); }); }).catch(() => {});
+  });
+}
+
+/** После входа: обмены, колокольчик, задания «Глаз-алмаз» и черновик истории — в аккаунт; личные данные — спросить и перенести. */
 export async function afterLogin() {
   cache = null; storage.set('dc_via_invite', ''); // вошедшим — обычный подвал
   try { await api('/api/me/claim', { method: 'POST' }); } catch { /* не страшно */ }
+  await freshDraft();
   if (!hasLocal()) return;
   const v = local();
   const n = Object.keys(v.notes).length; const f = v.favorites.length; const c = v.collections.length; const pc = (v.postcards || []).length + (v.images || []).length;
   if (!f && !c && !pc && n) { await api('/api/me/merge', { method: 'POST', body: { notes: v.notes } }).catch(() => {}); storage.set(KEY, ''); return; } // заметки скрыты в интерфейсе — переносим молча, чтобы не потерялись
-  const ok = confirm(tt(`В этом браузере сохранено: в избранном — ${f}, подборок — ${c}, открыток и образов — ${pc}. Перенести в аккаунт, чтобы видеть их на других устройствах? Ничего не перезапишется.`,
-    `This browser has ${f} favourites, ${c} collections and ${pc} postcards and images. Move them to your account to see them on other devices? Nothing will be overwritten.`));
-  if (!ok) return;
+  if (document.querySelector('.move-pop')) return; // вопрос уже на экране
+  if (!await askMove(v) || !session.user) return;
   try {
     await api('/api/me/merge', { method: 'POST', body: { notes: v.notes, favorites: v.favorites, collections: v.collections.map((x) => ({ title: x.title, codes: x.codes })), postcards: v.postcards || [], images: v.images || [] } });
-    storage.set(KEY, ''); actNote(tt('Перенесено в аккаунт', 'Moved to your account'));
+    storage.set(KEY, ''); cache = null; bump(); window.dispatchEvent(new Event('dc-personal')); actNote(tt('Перенесено в аккаунт', 'Moved to your account'));
   } catch { actNote(tt('Не удалось перенести — данные остались в браузере.', 'Could not move — the data stays in this browser.')); }
 }
 /** Выход: на общем устройстве следующий человек не видит личного предыдущего (новый идентификатор браузера). */
-export function afterLogout() { cache = null; resetVisitor(); try { sessionStorage.clear(); } catch { /* */ } }
+export function afterLogout() { cache = null; const d = localDraft(); if (d && d.saved === d.at) storage.set(DRAFT, ''); /* уже в аккаунте; не отправленный — не теряем */ resetVisitor(); try { sessionStorage.clear(); } catch { /* */ } }
 export const MAX_CARDS = MAX;
